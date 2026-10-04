@@ -1148,35 +1148,21 @@ func (s *Service) reportTodayReRead(ctx context.Context, pending *database.WFHRe
 
 // settleDate settles all pending requests for a single date.
 func (s *Service) settleDate(ctx context.Context, date string, pending []database.WFHRequest) error {
-	// Count total active members.
-	members, err := s.db.GetActiveTeamMembers(ctx)
+	cohort, err := s.NewCohort(ctx, date)
 	if err != nil {
 		return err
 	}
-	totalActive := len(members)
+	totalActive := len(cohort.All)
 	if totalActive == 0 {
 		return nil
 	}
 
-	onLeaveIDs, err := s.leaveMemberIDsForDate(ctx, date)
-	if err != nil {
-		return err
-	}
-
-	// Count already-approved WFH (from previously settled requests not in this batch).
-	// Recurring occurrences are materialized as approved rows too, so they're
-	// counted here and naturally subtract from the available on-site slots.
-	approvedWFH, err := s.db.GetWFHRequestsByDateAndStatus(ctx, date, database.WFHStatusApproved)
-	if err != nil {
-		return err
-	}
-
-	// Compute the minimum on-site headcount.
+	// Compute the minimum on-site headcount and the slots already used
+	// (any leave row plus any approved WFH for the date). Recurring-WFH
+	// occurrences are materialized as approved rows too, so they're
+	// counted in SlotsUsed and naturally subtract from availableSlots.
 	minOnsite := s.MinOnsiteCount(totalActive)
-
-	// How many members are already unavailable for on-site duty?
-	// Use unique member IDs to avoid double counting leave + WFH overlap.
-	slotsUsed := countUniqueMembers(onLeaveIDs, memberIDsFromWFHRequests(approvedWFH))
+	slotsUsed := cohort.SlotsUsed()
 	availableSlots := max(totalActive-slotsUsed-minOnsite, 0)
 
 	// Sort pending requests by priority: fewest period-days used → earliest created_at.
@@ -1357,16 +1343,6 @@ func memberIDsFromWFHRequests(requests []database.WFHRequest) map[string]struct{
 		ids[requests[i].MemberID] = struct{}{}
 	}
 	return ids
-}
-
-func countUniqueMembers(sets ...map[string]struct{}) int {
-	unique := make(map[string]struct{})
-	for _, set := range sets {
-		for id := range set {
-			unique[id] = struct{}{}
-		}
-	}
-	return len(unique)
 }
 
 // MinOnsiteCount computes the minimum on-site count from config.

@@ -569,14 +569,18 @@ func filterAdminActionable(requests []database.WFHRequest) []database.WFHRequest
 // after enrichWFHRequests wraps each row in enrichedWFHRequest
 // (which doesn't carry MemberName on its own). The pointer arg
 // avoids the rangeValCopy lint when the WFHRequest struct grows.
+//
+// Uses GetMemberByID (O(log n) via the primary key) rather than
+// scanning the active-member set (O(n) per call, O(n*m) when
+// called in a loop). The admin page renders many rows, so the
+// previous scan was the dominant cost on large teams. Silently
+// no-ops on a missing member, same as before.
 func enrichWithMemberName(ctx context.Context, db *database.DB, req *database.WFHRequest) {
-	members, _ := db.GetActiveTeamMembers(ctx)
-	for _, m := range members {
-		if m.ID == req.MemberID {
-			req.MemberName = m.Name
-			return
-		}
+	m, err := db.GetMemberByID(ctx, req.MemberID)
+	if err != nil {
+		return
 	}
+	req.MemberName = m.Name
 }
 
 // handleWFHAdminWithdraw handles the admin withdrawal of an approved WFH request.

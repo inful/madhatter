@@ -556,15 +556,16 @@ func (s *Service) settleAssignmentPass(ctx context.Context, today, cutoff time.T
 // scheduler's BackfillCoPresence pass (the authoritative
 // eventually-consistent source).
 //
-// Implementation: read the on-site set for date (active -
-// leave - permanent WFH - approved WFH), generate all C(n, 2)
-// unordered pairs, write each via InsertWFHCoPresencePair
-// (the (inserted, err)-returning variant — RecordWFHCoPresencePair
-// is the error-only convenience used by tests). The bool lets us
-// count actual writes per call without a second SELECT. INSERT OR
-// IGNORE — idempotent. The UNIQUE constraint guarantees
-// correctness across concurrent writers; the CHECK constraint
-// enforces canonical (a < b) ordering at the storage layer.
+// Implementation: build a Cohort snapshot for date (active -
+// leave - permanent WFH - approved WFH), then enumerate all
+// C(n, 2) unordered pairs from the on-site IDs and write each
+// via InsertWFHCoPresencePair (the (inserted, err)-returning
+// variant — RecordWFHCoPresencePair is the error-only convenience
+// used by tests). The bool lets us count actual writes per call
+// without a second SELECT. INSERT OR IGNORE — idempotent. The
+// UNIQUE constraint guarantees correctness across concurrent
+// writers; the CHECK constraint enforces canonical (a < b)
+// ordering at the storage layer.
 //
 // Returns the number of pairs actually written (i.e., not
 // skipped as duplicates). The pair count for an empty
@@ -578,11 +579,11 @@ func (s *Service) WriteCoPresenceForPastDate(ctx context.Context, dateStr string
 	if !s.pastDateGuard(date) {
 		return 0, nil
 	}
-	onSite, err := s.onSiteCohortIDs(ctx, dateStr)
+	cohort, err := s.NewCohort(ctx, dateStr)
 	if err != nil {
 		return 0, err
 	}
-	return s.writeCoPresencePairs(ctx, dateStr, onSite)
+	return s.writeCoPresencePairs(ctx, dateStr, cohort.OnSiteIDs())
 }
 
 // pastDateGuard returns true when the given date is strictly
@@ -593,44 +594,6 @@ func (s *Service) pastDateGuard(date time.Time) bool {
 	nowUTC := time.Now().UTC()
 	today := time.Date(nowUTC.Year(), nowUTC.Month(), nowUTC.Day(), 0, 0, 0, 0, time.UTC)
 	return date.UTC().Before(today)
-}
-
-// onSiteCohortIDs returns the IDs of members who were on-site
-// for date: active - leave - permanent WFH - approved WFH. Used
-// by both the picker (to compute onSite and candidates) and
-// the co-presence writer (to enumerate C(n, 2) pairs). Returns
-// IDs in no particular order.
-func (s *Service) onSiteCohortIDs(ctx context.Context, dateStr string) ([]string, error) {
-	members, err := s.db.GetActiveTeamMembers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	onLeaveIDs, err := s.leaveMemberIDsForDate(ctx, dateStr)
-	if err != nil {
-		return nil, err
-	}
-	approvedWFH, err := s.db.GetWFHRequestsByDateAndStatus(ctx, dateStr, database.WFHStatusApproved)
-	if err != nil {
-		return nil, err
-	}
-	permanentIDs := permanentWFHMemberIDs(members)
-	approvedIDSet := memberIDsFromWFHRequests(approvedWFH)
-
-	var onSite []string
-	for i := range members {
-		m := members[i]
-		if _, onLeave := onLeaveIDs[m.ID]; onLeave {
-			continue
-		}
-		if _, perm := permanentIDs[m.ID]; perm {
-			continue
-		}
-		if _, wfh := approvedIDSet[m.ID]; wfh {
-			continue
-		}
-		onSite = append(onSite, m.ID)
-	}
-	return onSite, nil
 }
 
 // minPairSize is the minimum cohort size for which co-presence

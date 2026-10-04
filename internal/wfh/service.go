@@ -1283,66 +1283,11 @@ func (s *Service) ResolveMemberName(ctx context.Context, memberID string) string
 // method so the web layer doesn't have to re-implement the
 // picker's eligibility rules.
 func (s *Service) EligibleSwapTargets(ctx context.Context, dateStr, requesterID string) ([]database.TeamMember, error) {
-	members, err := s.db.GetActiveTeamMembers(ctx)
+	cohort, err := s.NewCohort(ctx, dateStr)
 	if err != nil {
 		return nil, err
 	}
-	onLeaveIDs, err := s.leaveMemberIDsForDate(ctx, dateStr)
-	if err != nil {
-		return nil, err
-	}
-	approvedWFH, err := s.db.GetWFHRequestsByDateAndStatus(ctx, dateStr, database.WFHStatusApproved)
-	if err != nil {
-		return nil, err
-	}
-	approvedIDs := memberIDsFromWFHRequests(approvedWFH)
-
-	out := make([]database.TeamMember, 0, len(members))
-	for i := range members {
-		m := members[i]
-		if !m.IsActive {
-			continue
-		}
-		if m.ID == requesterID {
-			continue
-		}
-		if m.IsExemptFromAssignment {
-			continue
-		}
-		if _, onLeave := onLeaveIDs[m.ID]; onLeave {
-			continue
-		}
-		if _, wfh := approvedIDs[m.ID]; wfh {
-			continue
-		}
-		out = append(out, m)
-	}
-	return out, nil
-}
-
-// leaveMemberIDsForDate returns the set of team-member IDs on leave for date.
-// Recurring-WFH availability is no longer tracked here — the materializer
-// inserts those occurrences as approved wfh_requests rows, so they appear
-// in the approved-WFH set that settleDate counts separately.
-func (s *Service) leaveMemberIDsForDate(ctx context.Context, date string) (map[string]struct{}, error) {
-	leaveRecords, err := s.db.GetLeaveByDate(ctx, date)
-	if err != nil {
-		return nil, err
-	}
-
-	ids := make(map[string]struct{}, len(leaveRecords))
-	for i := range leaveRecords {
-		ids[leaveRecords[i].MemberID] = struct{}{}
-	}
-	return ids, nil
-}
-
-func memberIDsFromWFHRequests(requests []database.WFHRequest) map[string]struct{} {
-	ids := make(map[string]struct{}, len(requests))
-	for i := range requests {
-		ids[requests[i].MemberID] = struct{}{}
-	}
-	return ids
+	return cohort.EligibleSwapTargets(requesterID), nil
 }
 
 // MinOnsiteCount computes the minimum on-site count from config.

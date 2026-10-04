@@ -172,6 +172,33 @@ func (c *Cohort) OnSiteIDsCapped(n int) []string {
 	return c.onSiteIDs[:n]
 }
 
+// PickerCohortIDs returns the first n member IDs that the
+// picker's co-presence score uses as the comparison set. Unlike
+// OnSiteIDs, this projection does NOT subtract approved WFH —
+// the co-presence score is about long-term team connection, so
+// approved-WFH members remain in the cohort (they're still
+// team members who are typically on-site other days). On-leave
+// and permanent-WFH members ARE subtracted, matching the
+// previous Service.pickerCohortIDs implementation exactly so
+// the picker migration is behavior-identical.
+func (c *Cohort) PickerCohortIDs(n int) []string {
+	out := make([]string, 0, n)
+	for i := range c.All {
+		id := c.All[i].ID
+		if _, onLeave := c.OnLeave[id]; onLeave {
+			continue
+		}
+		if _, permanent := c.PermanentWFH[id]; permanent {
+			continue
+		}
+		out = append(out, id)
+		if len(out) >= n {
+			break
+		}
+	}
+	return out
+}
+
 // Candidates returns the active members who could be assigned WFH:
 // NOT permanent WFH, NOT exempt from assignment, NOT on leave, and
 // NOT already approved WFH. This is the picker's candidate pool.

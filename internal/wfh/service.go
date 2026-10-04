@@ -1210,20 +1210,6 @@ func (s *Service) settleDate(ctx context.Context, date string, pending []databas
 	return nil
 }
 
-// permanentWFHMemberIDs extracts the set of permanent-WFH member
-// IDs from a slice of TeamMember. Permanent-WFH members never come
-// on-site, so they're subtracted from the on-site count but also
-// excluded from the picker candidate pool (assignCandidates).
-func permanentWFHMemberIDs(members []database.TeamMember) map[string]struct{} {
-	ids := make(map[string]struct{}, len(members))
-	for i := range members {
-		if members[i].IsPermanentWFH {
-			ids[members[i].ID] = struct{}{}
-		}
-	}
-	return ids
-}
-
 // denialReason returns a human-readable explanation for a request
 // being denied at settlement. The wording is generic enough to be
 // useful regardless of the specific floor value, and the user can

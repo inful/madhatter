@@ -54,38 +54,28 @@ func (s *Service) AssignWFHForDate(ctx context.Context, date string) error {
 // AssignWFHForDate; once those pass, this method does the actual
 // work.
 func (s *Service) runPicker(ctx context.Context, date string) error {
-	members, err := s.db.GetActiveTeamMembers(ctx)
+	cohort, err := s.NewCohort(ctx, date)
 	if err != nil {
 		return err
 	}
-	if len(members) == 0 {
+	if len(cohort.All) == 0 {
 		return nil
 	}
-	onLeaveIDs, err := s.leaveMemberIDsForDate(ctx, date)
-	if err != nil {
-		return err
-	}
-	approvedWFH, err := s.db.GetWFHRequestsByDateAndStatus(ctx, date, database.WFHStatusApproved)
-	if err != nil {
-		return err
-	}
-	permanentWFHIDs := permanentWFHMemberIDs(members)
-	approvedIDs := memberIDsFromWFHRequests(approvedWFH)
-	onSite := len(members) - countUniqueMembers(onLeaveIDs, permanentWFHIDs, approvedIDs)
 
+	onSite := len(cohort.OnSite())
 	capLimit := s.cfg.SeatCap
 	if onSite <= capLimit {
 		return nil
 	}
 	excess := onSite - capLimit
 
-	candidates := s.assignCandidates(members, onLeaveIDs, approvedIDs)
+	candidates := cohort.Candidates()
 	if excess > len(candidates) {
 		s.logCapShortFall(date, excess, len(candidates))
 		excess = len(candidates)
 	}
 
-	ordered, err := s.orderByPickerPriority(ctx, candidates, date)
+	ordered, err := s.orderByPickerPriority(ctx, candidates, cohort)
 	if err != nil {
 		return err
 	}
@@ -164,34 +154,6 @@ func (s *Service) insertPicks(ctx context.Context, date string, picks []database
 	return nil
 }
 
-// assignCandidates returns the set of active members who can be
-// assigned: not permanent WFH, not exempt from assignment, not on
-// leave, not already WFH (any origin) for the date, and have no
-// existing wfh_requests row for the date.
-func (s *Service) assignCandidates(members []database.TeamMember, onLeaveIDs, approvedIDs map[string]struct{}) []database.TeamMember {
-	out := make([]database.TeamMember, 0, len(members))
-	for i := range members {
-		m := &members[i]
-		if !m.IsActive {
-			continue
-		}
-		if m.IsPermanentWFH {
-			continue
-		}
-		if m.IsExemptFromAssignment {
-			continue
-		}
-		if _, onLeave := onLeaveIDs[m.ID]; onLeave {
-			continue
-		}
-		if _, alreadyWFH := approvedIDs[m.ID]; alreadyWFH {
-			continue
-		}
-		out = append(out, *m)
-	}
-	return out
-}
-
 // orderByPickerPriority sorts the candidate pool by
 // (periodWFHCount ASC, score ASC, name ASC).
 //
@@ -211,8 +173,8 @@ func (s *Service) assignCandidates(members []database.TeamMember, onLeaveIDs, ap
 // Co-presence is gated on cfg.CoPresenceEnabled. When false, every
 // candidate scores horizon_days + 1 (the sentinel) and the picker
 // degenerates to (periodWFHCount, name).
-func (s *Service) orderByPickerPriority(ctx context.Context, candidates []database.TeamMember, date string) ([]database.TeamMember, error) {
-	scored, err := s.scoreCandidates(ctx, candidates, date)
+func (s *Service) orderByPickerPriority(ctx context.Context, candidates []database.TeamMember, cohort *Cohort) ([]database.TeamMember, error) {
+	scored, err := s.scoreCandidates(ctx, candidates, cohort)
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +190,7 @@ func (s *Service) orderByPickerPriority(ctx context.Context, candidates []databa
 // score for each candidate. Extracted from orderByPickerPriority
 // to keep that function's cyclomatic complexity under the
 // 10-branch budget.
-func (s *Service) scoreCandidates(ctx context.Context, candidates []database.TeamMember, date string) ([]pickerScored, error) {
+func (s *Service) scoreCandidates(ctx context.Context, candidates []database.TeamMember, cohort *Cohort) ([]pickerScored, error) {
 	nowUTC := time.Now().UTC()
 	start, end, err := s.ComputePeriodBounds(nowUTC)
 	if err != nil {
@@ -237,10 +199,7 @@ func (s *Service) scoreCandidates(ctx context.Context, candidates []database.Tea
 	startStr := start.Format("2006-01-02")
 	endStr := end.Format("2006-01-02")
 
-	cohortIDs, err := s.pickerCohortIDs(ctx, date, candidates)
-	if err != nil {
-		return nil, err
-	}
+	cohortIDs := cohort.PickerCohortIDs(coPresenceCohortCap)
 	horizonStart := nowUTC.AddDate(0, 0, -s.cfg.CoPresenceHorizonDays)
 
 	scored := make([]pickerScored, len(candidates))
@@ -299,34 +258,9 @@ func sortScored(scored []pickerScored) {
 	})
 }
 
-// pickerCohortIDs returns the cohort for the co-presence score.
-// Per section 4 of plans/assigned-wfh-plan.md the cohort is
-// "members getting on-site today" — every member who COULD be on-site.
-// That includes the candidates themselves (the picker hasn't decided
-// yet whether to assign them WFH), capped at coPresenceCohortCap to
-// fit the SQL's fixed IN-list placeholder count.
-func (s *Service) pickerCohortIDs(ctx context.Context, date string, _ []database.TeamMember) ([]string, error) {
-	members, err := s.db.GetActiveTeamMembers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	cohortIDs := make([]string, 0, len(members))
-	onLeaveIDs, err := s.leaveMemberIDsForDate(ctx, date)
-	if err != nil {
-		return nil, err
-	}
-	permanentIDs := permanentWFHMemberIDs(members)
-	for i := range members {
-		if _, onLeave := onLeaveIDs[members[i].ID]; onLeave {
-			continue
-		}
-		if _, permanent := permanentIDs[members[i].ID]; permanent {
-			continue
-		}
-		cohortIDs = append(cohortIDs, members[i].ID)
-		if len(cohortIDs) >= coPresenceCohortCap {
-			break
-		}
-	}
-	return cohortIDs, nil
-}
+// pickerCohortIDs was removed in the Cohort refactor. The picker
+// now uses (*Cohort).PickerCohortIDs(n), which preserves the
+// previous behavior exactly (active - leave - permanent WFH,
+// capped at n, NOT subtracting approved WFH — the co-presence
+// score is about long-term team connection, not today's exact
+// on-site set).

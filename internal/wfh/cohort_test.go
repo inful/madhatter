@@ -34,7 +34,7 @@ func seedPickerWFH(t *testing.T, ctx context.Context, db *database.DB, memberID,
 // fresh Service bound to a fresh DB. The picker config is
 // irrelevant for the Cohort tests (Cohort doesn't read
 // cfg) but we use the pickerTestConfig so a test that
-// later crosses into picker behaviour doesn't have to
+// later crosses into picker behavior doesn't have to
 // rewire the config.
 func cohortTestService(t *testing.T) (*Service, *database.DB, func()) {
 	t.Helper()
@@ -111,7 +111,7 @@ func TestNewCohort_ExcludesInactiveMembers(t *testing.T) {
 // WFH service's view of "on leave": any leave row for the
 // date counts, regardless of leave status. The dashboard's
 // "confirmed leave" view (status in {pending, assigned}) is a
-// different contract and is intentionally not modelled here.
+// different contract and is intentionally not modeled here.
 func TestNewCohort_LeaveRowsCountedRegardlessOfStatus(t *testing.T) {
 	ctx := context.Background()
 	svc, db, cleanup := cohortTestService(t)
@@ -309,7 +309,7 @@ func TestCohort_OnSiteIDs_MatchesOnSite(t *testing.T) {
 }
 
 // TestCohort_OnSiteIDsCapped_TruncatesAtN pins the
-// co-presence cap behaviour: the picker passes a small N
+// co-presence cap behavior: the picker passes a small N
 // (coPresenceCohortCap=3) to fit the SQL's fixed IN-list
 // placeholder count. The projection truncates cleanly.
 func TestCohort_OnSiteIDsCapped_TruncatesAtN(t *testing.T) {
@@ -331,6 +331,47 @@ func TestCohort_OnSiteIDsCapped_TruncatesAtN(t *testing.T) {
 	capped := c.OnSiteIDsCapped(3)
 	assert.Len(t, capped, 3, "cap=3 must return exactly 3 IDs")
 	assert.Subset(t, full, capped, "capped IDs must be a prefix of the full list")
+}
+
+// TestCohort_PickerCohortIDs_PreservesCurrentBehavior pins the
+// picker cohort contract used by the co-presence SQL filter:
+// active - leave - permanent WFH (NOT subtract approved WFH).
+// The approved-WFH members are intentionally part of the
+// "could be on-site" cohort for co-presence scoring — the
+// score is about long-term team connection, not today's exact
+// on-site set. This is the contract the previous
+// Service.pickerCohortIDs method implemented inline; preserving
+// it here means the picker migration is behavior-identical.
+func TestCohort_PickerCohortIDs_PreservesCurrentBehavior(t *testing.T) {
+	ctx := context.Background()
+	svc, db, cleanup := cohortTestService(t)
+	defer cleanup()
+
+	alice := seedPickerMember(t, ctx, db, "Alice", "alice@example.com")
+	bob := seedPickerMember(t, ctx, db, "Bob", "bob@example.com")
+	carol := seedPickerMember(t, ctx, db, "Carol", "carol@example.com")
+	dave := seedPickerMember(t, ctx, db, "Dave", "dave@example.com")
+	seedPickerMember(t, ctx, db, "Erin", "erin@example.com")
+	permanent := seedPickerMember(t, ctx, db, "Frank", "frank@example.com")
+	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, permanent, true))
+
+	date := pickerFutureDate(t, 1)
+	// Bob is approved WFH today; he must STILL appear in the
+	// picker cohort because approved WFH is not subtracted
+	// (different from OnSiteIDs, which DOES exclude approved WFH).
+	seedPickerWFH(t, ctx, db, bob, date, database.WFHStatusApproved)
+	// Carol is on leave; she must NOT appear.
+	seedPickerLeave(t, ctx, db, carol, date, "assigned")
+
+	c, err := svc.NewCohort(ctx, date)
+	require.NoError(t, err)
+
+	pickerCohort := c.PickerCohortIDs(3)
+	assert.ElementsMatch(t, []string{alice, bob, dave}, pickerCohort,
+		"picker cohort: active - leave - permanent (NOT subtract approved WFH), capped at 3")
+	assert.NotContains(t, pickerCohort, carol, "on-leave members are excluded")
+	assert.NotContains(t, pickerCohort, permanent, "permanent WFH members are excluded")
+	assert.Len(t, pickerCohort, 3, "capped at 3")
 }
 
 // TestCohort_Candidates_FiltersByContract pins the picker
@@ -402,7 +443,7 @@ func TestCohort_Candidates_FiltersByContract(t *testing.T) {
 // TestCohort_EligibleSwapTargets_FiltersByContract pins the
 // swap dropdown filter: same as Candidates but ALSO excludes
 // the requester. Pinned in subtests so a future regression
-// is easy to localise.
+// is easy to localize.
 func TestCohort_EligibleSwapTargets_FiltersByContract(t *testing.T) {
 	t.Run("excludes requester", func(t *testing.T) {
 		ctx := context.Background()

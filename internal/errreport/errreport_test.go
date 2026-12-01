@@ -1,6 +1,7 @@
 package errreport
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -220,4 +221,88 @@ func TestCapture_NilErrorIsIgnored(t *testing.T) {
 
 	flush(t)
 	assert.Empty(t, tracker.received(), "a nil error must not be reported")
+}
+
+// requestHeaders pulls the request headers out of an envelope. An
+// envelope is a header line, an item header line and then the item's
+// JSON payload, so the payload is the third line.
+func requestHeaders(t *testing.T, envelope string) map[string]any {
+	t.Helper()
+
+	lines := strings.Split(envelope, "\n")
+	require.GreaterOrEqual(t, len(lines), 3, "the envelope must carry a payload")
+
+	var event struct {
+		Request struct {
+			Headers map[string]any `json:"headers"`
+		} `json:"request"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(lines[2]), &event))
+
+	return event.Request.Headers
+}
+
+// TestMiddleware_AuthorizationHeaderIsNotReported pins that the
+// REST API's bearer token never reaches the tracker. sentry-go
+// strips the Cookie header but keeps Authorization, so the
+// middleware has to remove it itself.
+func TestMiddleware_AuthorizationHeaderIsNotReported(t *testing.T) {
+	tracker, dsn := newFakeTracker(t)
+	initReporting(t, dsn)
+
+	handler := Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/leave", nil)
+	request.Header.Set("Authorization", "Bearer super-secret-api-token")
+	request.Header.Set("X-Real-Header", "keep-me")
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	flush(t)
+	envelopes := tracker.received()
+	require.Len(t, envelopes, 1, "the failure must still be reported")
+	assert.NotContains(t, envelopes[0], "super-secret-api-token",
+		"the bearer token must not be in the event")
+
+	headers := requestHeaders(t, envelopes[0])
+	assert.NotContains(t, headers, "Authorization",
+		"the Authorization header must not be in the event")
+	assert.Contains(t, headers, "X-Real-Header",
+		"the headers that are not credentials must still be there")
+}
+
+// TestMiddleware_CookieHeaderIsNotReported pins that the web UI's
+// session cookie does not reach the tracker either.
+func TestMiddleware_CookieHeaderIsNotReported(t *testing.T) {
+	tracker, dsn := newFakeTracker(t)
+	initReporting(t, dsn)
+
+	handler := Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/team", nil)
+	request.AddCookie(&http.Cookie{
+		Name:     "session_token",
+		Value:    "super-secret-session",
+		Secure:   true,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	flush(t)
+	envelopes := tracker.received()
+	require.Len(t, envelopes, 1, "the failure must still be reported")
+	assert.NotContains(t, envelopes[0], "super-secret-session",
+		"the session cookie must not be in the event")
+
+	headers := requestHeaders(t, envelopes[0])
+	assert.NotContains(t, headers, "Cookie",
+		"the Cookie header must not be in the event")
 }

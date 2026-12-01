@@ -422,6 +422,215 @@
                 font-size: clamp(1.1rem, 1.8vw, 1.4rem);
             }
         }
+
+        /* ============================================================
+           Christmas theme (1-25 December).
+
+           The whole theme hangs off one .is-christmas class on
+           <body>, which the base template adds while the seasonal
+           gate is open (CHRISTMAS_THEME_ENABLED, default on). Every
+           rule below is scoped to that class, so the rest of the
+           year renders exactly as it always has.
+
+           The palette is driven by the two --gradient-* custom
+           properties base.html already defines. Re-pointing them
+           on .is-christmas re-skins the page background AND every
+           card header (both read the same variables), so the
+           festive palette costs two declarations instead of a
+           duplicated gradient.
+           ============================================================ */
+        body.is-christmas {
+            --gradient-start: #0b3d2e;
+            --gradient-end: #8c1c2b;
+            --xmas-gold: #f2c14e;
+        }
+
+        /* Falling snow. Two layers of radial-gradient dots in
+           repeating tiles, drifting down at different speeds so
+           the fall doesn't read as one rigid sheet. Each tile is
+           translated by a whole number of its own heights, which
+           keeps the loop seamless. pointer-events:none keeps the
+           layers inert. */
+        body.is-christmas::before,
+        body.is-christmas::after {
+            content: "";
+            position: fixed;
+            inset: 0;
+            z-index: 2;
+            pointer-events: none;
+        }
+
+        body.is-christmas::before {
+            background-image:
+                radial-gradient(circle at 18% 24%, rgba(255, 255, 255, 0.85) 2px, transparent 2.6px),
+                radial-gradient(circle at 63% 11%, rgba(255, 255, 255, 0.55) 1.5px, transparent 2px),
+                radial-gradient(circle at 37% 66%, rgba(255, 255, 255, 0.7) 1.7px, transparent 2.2px),
+                radial-gradient(circle at 86% 58%, rgba(255, 255, 255, 0.45) 1.3px, transparent 1.8px);
+            background-size: 380px 380px;
+            animation: xmas-snowfall 17s linear infinite;
+        }
+
+        body.is-christmas::after {
+            background-image:
+                radial-gradient(circle at 28% 12%, rgba(255, 255, 255, 0.6) 1.2px, transparent 1.6px),
+                radial-gradient(circle at 72% 42%, rgba(255, 255, 255, 0.5) 1.1px, transparent 1.5px),
+                radial-gradient(circle at 12% 74%, rgba(255, 255, 255, 0.65) 1.3px, transparent 1.7px),
+                radial-gradient(circle at 48% 88%, rgba(255, 255, 255, 0.4) 1px, transparent 1.4px),
+                radial-gradient(circle at 92% 20%, rgba(255, 255, 255, 0.55) 1.2px, transparent 1.6px);
+            /* Half the slow tile's height, so the shared keyframe's
+               380px travel is exactly two of these tiles. */
+            background-size: 190px 190px;
+            animation: xmas-snowfall 9s linear infinite;
+        }
+
+        @keyframes xmas-snowfall {
+            from { background-position: 0 0; }
+            to   { background-position: 0 380px; }
+        }
+
+        /* Gold rim around the main card. */
+        body.is-christmas .hero {
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35), 0 0 0 3px rgba(242, 193, 78, 0.45);
+        }
+
+        /* Bulma's primary button is turquoise; the festive palette
+           swaps it for cranberry. #8c1c2b under white text clears
+           WCAG AA for normal text (6.6:1). */
+        body.is-christmas .button.is-primary {
+            background-color: #8c1c2b;
+            border-color: #8c1c2b;
+            color: #fff;
+        }
+
+        body.is-christmas .button.is-primary:hover,
+        body.is-christmas .button.is-primary:focus {
+            background-color: #6f1622;
+            border-color: #6f1622;
+            color: #fff;
+        }
+
+        /* The HAT banner lives inside a card header, so its labels
+           sit on the festive gradient instead of on white. The
+           dashboard's purple and dark-grey labels lose their
+           contrast there, so the festive mode repaints them in
+           gold and white. (These classes belong to the dashboard
+           template; the override stays here with the rest of the
+           theme, so the whole theme is in one place.) */
+        body.is-christmas .hat-banner-header-icon,
+        body.is-christmas .hat-banner-header-label {
+            color: var(--xmas-gold, #f2c14e);
+        }
+
+        body.is-christmas .hat-banner-header-name {
+            color: #fff;
+        }
+
+        body.is-christmas .hat-banner-header-status {
+            color: #fde68a;
+        }
+
+        /* The page title is Bulma's turquoise on white, which
+           clashes with the festive palette and sits at 1.8:1 —
+           well under the WCAG AA threshold. Deep green on white
+           is 9:1 and matches the banner. Bulma's has-text-*
+           helpers carry !important, so the override needs it
+           too. */
+        body.is-christmas .has-text-primary {
+            color: #14532d !important;
+        }
+
+        /* Informational notices pick up the seasonal palette.
+           #14532d on #dcfce7 is 8:1. */
+        body.is-christmas .notification.is-info.is-light {
+            background-color: #dcfce7;
+            color: #14532d;
+        }
+
+        /* The active tab keeps Bulma's turquoise underline, which
+           is the one remaining piece of the standard palette that
+           fights the festive one. */
+        body.is-christmas .tabs li.is-active a {
+            border-bottom-color: #8c1c2b;
+            color: #8c1c2b;
+        }
+
+        /* The greeting banner that opens every page in season. */
+        .xmas-banner {
+            display: flex;
+            align-items: center;
+            gap: 0.85rem;
+            padding: 0.95rem 1.1rem;
+            margin-bottom: 1.25rem;
+            background: linear-gradient(135deg, #14532d 0%, #166534 45%, #8c1c2b 100%);
+            color: #fff;
+            border: 1px solid rgba(242, 193, 78, 0.55);
+            border-radius: 10px;
+            box-shadow: 0 4px 18px rgba(20, 83, 45, 0.35);
+            font-weight: 600;
+            animation: xmas-banner-in 0.55s cubic-bezier(0.16, 1, 0.3, 1) 1;
+        }
+
+        .xmas-banner-emoji {
+            font-size: 1.8rem;
+            line-height: 1;
+            animation: xmas-twinkle 2.4s ease-in-out infinite;
+        }
+
+        .xmas-banner-emoji:last-child {
+            margin-left: auto;
+        }
+
+        .xmas-banner-body {
+            flex: 1 1 auto;
+        }
+
+        .xmas-banner-title {
+            font-size: 1.1rem;
+            font-weight: 700;
+            color: var(--xmas-gold, #f2c14e);
+        }
+
+        .xmas-banner-subtitle {
+            font-size: 0.85rem;
+            font-weight: 500;
+            color: #f0fdf4;
+            margin-top: 0.1rem;
+        }
+
+        @keyframes xmas-banner-in {
+            0%   { transform: translateY(-12px) scale(0.97); opacity: 0; }
+            100% { transform: translateY(0)     scale(1);    opacity: 1; }
+        }
+
+        @keyframes xmas-twinkle {
+            0%, 100% { opacity: 0.75; }
+            50%      { opacity: 1; }
+        }
+
+        /* The login card is narrower than the hero that wraps it,
+           so the banner is narrowed to match rather than spanning
+           the full hero width. */
+        body.is-login .xmas-banner {
+            max-width: 500px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+
+        /* The theme is decorative. With the OS-level reduced-motion
+           preference set, the snow stops falling entirely and the
+           banner stops animating — the same contract the
+           dashboard's canvas-confetti effects honour. */
+        @media (prefers-reduced-motion: reduce) {
+            body.is-christmas::before,
+            body.is-christmas::after {
+                display: none;
+            }
+
+            .xmas-banner,
+            .xmas-banner-emoji {
+                animation: none;
+            }
+        }
     </style>
     {{if .Template}}
         {{render (printf "%s_styles" .Template) .}}
@@ -429,11 +638,33 @@
         {{template "login_styles" .}}
     {{end}}
 </head>
-<body class="has-gradient {{if not .Template}}is-login{{end}}{{if .Tab}} tab-{{.Tab}}{{end}}">
+<body class="has-gradient {{if not .Template}}is-login{{end}}{{if .Tab}} tab-{{.Tab}}{{end}}{{if xmasTheme (currentDayFromData .)}} is-christmas{{end}}">
     <section class="section">
         <div class="hero" {{if .Template}}{{renderAttrOptional (printf "%s_hero_attrs" .Template) .}}{{end}}>
             <div class="hero-body">
                 <div class="container">
+                    {{/*
+                        Festive greeting. Renders on every page while
+                        the seasonal gate is open (1-25 December, and
+                        only while CHRISTMAS_THEME_ENABLED is on). The
+                        .is-christmas class on <body> carries the
+                        festive palette and the falling snow; this
+                        banner is the greeting that goes with it.
+
+                        It sits inside the container rather than
+                        inside <main> so the login page gets it too
+                        — the whole site dresses up together.
+                    */}}
+                    {{if xmasTheme (currentDayFromData .)}}
+                    <div class="xmas-banner">
+                        <span class="xmas-banner-emoji" aria-hidden="true">🎄</span>
+                        <div class="xmas-banner-body">
+                            <div class="xmas-banner-title">Merry Christmas!</div>
+                            <div class="xmas-banner-subtitle">Thanks for keeping support covered all year &mdash; enjoy the break!</div>
+                        </div>
+                        <span class="xmas-banner-emoji" aria-hidden="true">✨</span>
+                    </div>
+                    {{end}}
                     {{if .Template}}
                         <main>
                             {{template "global_user_menu" .}}

@@ -137,7 +137,7 @@ func Middleware(next http.Handler) http.Handler {
 			hub = sentry.CurrentHub().Clone()
 			r = r.WithContext(sentry.SetHubOnContext(r.Context(), hub))
 		}
-		hub.Scope().SetRequest(r)
+		hub.Scope().SetRequest(scrubCredentials(r))
 
 		ctx := r.Context()
 		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
@@ -194,6 +194,29 @@ func report(ctx context.Context, err error, flag *reportFlag) {
 	}
 
 	hub.CaptureException(err)
+}
+
+// scrubCredentials returns the request as the event should carry
+// it: without the credentials the SDK does not strip itself.
+//
+// sentry-go always drops the Cookie header and, with the default
+// data-collection settings, does not collect cookies at all — so the
+// web UI's session cookie never leaves the app. It does NOT drop
+// Authorization: the REST API authenticates with "Authorization:
+// Bearer <token>", and that token would be stored verbatim in every
+// event for a failed API call. A tracker is a place a credential
+// should not sit in, so the header is removed here.
+//
+// The request is only copied when it actually carries the header,
+// so the common (cookie-authenticated web) request pays nothing.
+func scrubCredentials(r *http.Request) *http.Request {
+	if r.Header.Get("Authorization") == "" && r.Header.Get("Proxy-Authorization") == "" {
+		return r
+	}
+	scrubbed := r.Clone(r.Context())
+	scrubbed.Header.Del("Authorization")
+	scrubbed.Header.Del("Proxy-Authorization")
+	return scrubbed
 }
 
 // statusRecorder remembers the status code the handler wrote, so

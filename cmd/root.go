@@ -14,6 +14,7 @@ import (
 	"github.com/inful/madhatter/internal/api"
 	"github.com/inful/madhatter/internal/calendar"
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/errreport"
 	"github.com/inful/madhatter/internal/holiday"
 	"github.com/inful/madhatter/internal/rota"
 	"github.com/inful/madhatter/internal/wfh"
@@ -164,6 +165,13 @@ func Execute() {
 }
 
 func serveCommand(ctx context.Context, db *database.DB) {
+	// Error reporting first: a tracker that is unreachable must not
+	// stop the rota from serving. A failure here is logged and the
+	// server starts without reporting.
+	if err := errreport.Init(); err != nil {
+		log.Printf("Error reporting disabled: %v\n", err)
+	}
+
 	// Run the cover reassignment before bringing the server up. The
 	// operation is idempotent on a steady-state rota, so this is a
 	// no-op when nothing has changed; when the algorithm HAS changed

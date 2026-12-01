@@ -4,6 +4,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+
+	"github.com/inful/madhatter/internal/errreport"
 )
 
 // httpError is the standard error responder for every handler
@@ -35,6 +37,12 @@ func httpError(w http.ResponseWriter, r *http.Request, status int, publicMsg str
 		if isServerError(status) {
 			slog.ErrorContext(r.Context(), publicMsg,
 				"status", status, "error", internalErr)
+			// Report the internal error to the error tracker. The
+			// event carries the real cause — the constraint name,
+			// the query — which the public response deliberately
+			// does not. The middleware's status check sees the flag
+			// this sets and does not report the same failure twice.
+			errreport.Capture(r.Context(), internalErr)
 		} else {
 			slog.WarnContext(r.Context(), publicMsg,
 				"status", status, "error", internalErr)

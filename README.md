@@ -15,7 +15,8 @@ A comprehensive support duty management system with automatic scheduling, leave 
 - **No-one-WFH day marker**: When today has zero WFH rows and at least one person at work, an informational "No one is WFH today" banner appears with an 🏢 "All in" chip in the matrix column header. Mutually exclusive with the full-team banner (gold wins).
 - **Birthday celebrations** ([issue #60](https://github.com/inful/madhatter/issues/60)): Optional birthdates trigger a 🎂 banner (any active birthday in the next 7 days) and a one-time confetti blast (exact day). Year is stored but never reaches the calendar. Gated by `BIRTHDAY_CONFETTI_ENABLED`, respects `prefers-reduced-motion: reduce`.
 - **Fun effects on the dashboard** ([issue #59](https://github.com/inful/madhatter/issues/59)): Confetti burst when the full team is on-site, December snow, autumnal-equinox falling leaves. Each has its own operator gate (`CONFETTI_ENABLED`, `SNOW_ENABLED`, `LEAVES_ENABLED`). All respect `prefers-reduced-motion: reduce`.
-- **Christmas theme**: From 1 to 25 December MadHatter dresses up — every page (dashboard, team, leave, swaps, WFH, calendar, login) turns green and cranberry, gold accents the card rims and buttons, snow falls across the screen, and a "Merry Christmas" banner greets you on every page. The window is calendar-driven, so it switches itself off on the 26th. Gated by `CHRISTMAS_THEME_ENABLED`; respects `prefers-reduced-motion: reduce`.
+- **Christmas theme**: From 1 to 25 December MadHatter dresses up — every page (dashboard, team, leave, swaps, WFH, calendar, login) turns green and cranberry, gold accents the card rims and buttons, snow falls across the screen, the top hat becomes a Santa hat, and a "Merry Christmas" banner greets you on every page. The window is calendar-driven, so it switches itself off on the 26th. Gated by `CHRISTMAS_THEME_ENABLED`; respects `prefers-reduced-motion: reduce`.
+- **Error reporting**: Panics, 5xx responses and server errors are reported to a Sentry-compatible tracker (Sentry or a self-hosted Rustrak) with the request that failed and the internal cause. Off unless `SENTRY_DSN` is set. See [Error reporting](#error-reporting).
 
 ### User Interface
 - **Web dashboard**: HTMX-based responsive server-side-rendered UI (no SPA framework).
@@ -229,7 +230,7 @@ At least one provider must be configured for production authentication.
 | `LEAVES_ENABLED` | `true` | Enables a storm of falling leaf emojis (🌿 herb, 🍁 maple, 🍂 fallen, 🍃 wind-fluttering) on the dashboard on the autumnal equinox (September 23) when the entire team is on-site on a business day. Uses `confetti.shapeFromText` to rasterise the emojis into particle sprites; respects `prefers-reduced-motion`. |
 | `BIRTHDAY_CONFETTI_ENABLED` | `true` | Enables the birthday confetti blast on the dashboard when a member has a birthday today (issue #60 follow-up). The blast fires from the top corners with pink + gold particles interleaved with 🎂 cake and 💗 heart shapes. Distinct from the full-team confetti burst (different origin, smaller particle count, distinct shape set); both can fire on the same day. Respects `prefers-reduced-motion: reduce`. |
 | `CALENDAR_BIRTHDAYS_ENABLED` | `true` | Emits one `🎂 <member>'s birthday` all-day VEVENT per active member whose birthdate is set, with `RRULE:FREQ=YEARLY` so the event recurs every year on the calendar client (issue #60 follow-up). The year of birth never reaches the .ics output — only MM-DD lands in the SUMMARY. Set to `false` to disable the feature without touching the other event kinds (HAT / leave / WFH / holiday). |
-| `CHRISTMAS_THEME_ENABLED` | `true` | Enables the Christmas theme between **1 and 25 December inclusive** — the window is calendar-driven, so it switches itself on and off without an operator action. The theme re-skins every page (dashboard, team, leave, swaps, WFH, calendar, login): a deep-green-to-cranberry gradient in place of the purple one, gold accents on the card rims and primary buttons, a CSS-only falling-snow overlay, and a "Merry Christmas" banner. Set to `false` to keep the standard theme all year. The snow is CSS-only (no extra asset, no JavaScript) and is switched off entirely when `prefers-reduced-motion: reduce` is set. |
+| `CHRISTMAS_THEME_ENABLED` | `true` | Enables the Christmas theme between **1 and 25 December inclusive** — the window is calendar-driven, so it switches itself on and off without an operator action. The theme re-skins every page (dashboard, team, leave, swaps, WFH, calendar, login): a deep-green-to-cranberry gradient in place of the purple one, gold accents on the card rims and primary buttons, a CSS-only falling-snow overlay, a Santa hat in place of the top hat, and a "Merry Christmas" banner. Set to `false` to keep the standard theme all year. The snow is CSS-only (no extra asset, no JavaScript) and is switched off entirely when `prefers-reduced-motion: reduce` is set. |
 
 #### Calendar and meetings
 
@@ -276,6 +277,39 @@ for the full reference (what fires when, the unsubscribe flow, the
 | `NOTIFY_OUTBOX_POLL_INTERVAL` | `30s` | How often the outbox worker checks for due rows. |
 | `NOTIFY_OUTBOX_MAX_ATTEMPTS` | `5` | After this many failures an outbox row is marked `dead`. |
 | `NOTIFY_OUTBOX_BACKOFF_BASE` | `30s` | First retry delay. Subsequent retries double, capped at 1h. |
+
+#### Error reporting
+
+Runtime failures are reported to a Sentry-compatible error tracker —
+Sentry itself, or a self-hosted [Rustrak](https://github.com/rustrak/rustrak-server)
+instance, which speaks the same ingest API. The integration lives in
+[`internal/errreport/`](internal/errreport/).
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `SENTRY_DSN` | none | The tracker DSN. Reporting is **off** when this is unset — the SDK is never initialised and every capture path is a no-op. A DSN is a project identifier, not a credential (Sentry treats it as public), but it is read from the environment so the same binary can report to a different tracker per deployment. |
+| `SENTRY_ENVIRONMENT` | `production` | Environment tag on the events, so a staging instance and the production one can be told apart in the tracker. |
+
+What is reported (see [`internal/errreport/errreport.go`](internal/errreport/errreport.go)):
+
+- **Panics** in a request handler. The panic is recovered, reported with
+  its stack, and turned into a `500` — previously the connection simply
+  died and the failure was only ever a line in the log.
+- **5xx responses** that nothing reported itself. The REST API returns
+  its errors through huma, which has no hook for this.
+- **Server errors from the web layer** with the *internal* cause attached
+  (the constraint name, the query), which the public response
+  deliberately does not carry.
+
+Exactly one event is produced per failure — a handler that reported its
+own error is not reported again by the status check.
+
+The scope is the request path only. A panic in a background worker (the
+WFH settlement scheduler, the holiday fetcher, the session and leave
+cleanup tasks, the notification worker) takes the process down, the
+orchestrator restarts the container, and the failure is loud; recovering
+it would instead leave the worker silently stopped, which is worse than
+the crash it replaces.
 
 #### Rate limiting
 

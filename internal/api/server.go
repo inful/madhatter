@@ -23,6 +23,7 @@ import (
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/database/sqlc"
+	"github.com/inful/madhatter/internal/errreport"
 	"github.com/inful/madhatter/internal/holiday"
 	"github.com/inful/madhatter/internal/notify"
 	"github.com/inful/madhatter/internal/notify/channels"
@@ -106,6 +107,13 @@ func NewServer(db *database.DB, development bool) (*Server, error) {
 	}
 
 	router := chi.NewRouter()
+
+	// Error reporting wraps everything, including the web routes
+	// mounted below and the REST API registered through huma. It is
+	// registered first so it is the outermost middleware: a panic
+	// anywhere below it is recovered, reported, and turned into a
+	// 500 instead of killing the connection.
+	router.Use(errreport.Middleware)
 
 	// Setup authentication components
 	authManager, authMiddleware, sessionManager, err := setupAuth(db, development)

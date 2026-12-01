@@ -1,0 +1,222 @@
+// Package errreport reports runtime failures to a Sentry-compatible
+// error tracker — Sentry itself, or a self-hosted Rustrak instance
+// (Rustrak speaks the Sentry ingest API, so the same DSN and the
+// same SDK work against both).
+//
+// Reporting is off unless SENTRY_DSN is set. With an empty DSN the
+// Sentry client is never initialized and every function here is a
+// no-op, so a deployment that never heard of Sentry behaves exactly
+// as it did before: no network calls, no goroutines, no allocations
+// beyond a context value.
+//
+// The scope is the request path only. A panic in a background worker
+// (the WFH settlement scheduler, the holiday fetcher, the session
+// and leave cleanup tasks, the notification worker) takes the
+// process down, the orchestrator restarts the container, and the
+// failure is loud — recovering it would instead leave the worker
+// silently stopped, which is a worse failure than the crash it
+// replaces. What the request path needs is the opposite: a failed
+// request leaves the process healthy, so today it is only ever a
+// line in the log.
+package errreport
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"runtime/debug"
+	"sync/atomic"
+
+	"github.com/getsentry/sentry-go"
+	"github.com/inful/madhatter/internal/version"
+)
+
+const (
+	// envDSN is the Sentry DSN. It is the project identifier, not a
+	// credential — Sentry treats it as public — but it is still read
+	// from the environment so the same binary can report to a
+	// different tracker per deployment.
+	envDSN = "SENTRY_DSN"
+	// envEnvironment names the environment the events are tagged
+	// with, so a staging instance and the production one can be
+	// told apart in the tracker.
+	envEnvironment = "SENTRY_ENVIRONMENT"
+	// defaultEnvironment is used when envEnvironment is unset.
+	defaultEnvironment = "production"
+)
+
+// enabled records whether reporting is on. It is the single gate
+// every capture path checks, so a deployment without a DSN never
+// reaches the SDK at all.
+var enabled atomic.Bool
+
+// flagKey is the context key for the per-request report flag.
+type flagKey struct{}
+
+// reportFlag records whether the current request has already been
+// reported. It is shared by pointer through the request context so
+// the handler that reports its own error and the middleware that
+// checks the response status agree on a single event per failure.
+type reportFlag struct {
+	reported bool
+}
+
+// Init initializes error reporting from the environment.
+//
+//	SENTRY_DSN         the tracker DSN; empty leaves reporting off
+//	SENTRY_ENVIRONMENT environment tag; defaults to "production"
+//
+// The release is taken from the build identity (the same string the
+// page footer shows), so an event can be tied to the exact binary
+// that produced it.
+//
+// An empty DSN is not an error: it means reporting is off.
+func Init() error {
+	dsn := os.Getenv(envDSN)
+	if dsn == "" {
+		enabled.Store(false)
+		slog.Info("error reporting disabled", "reason", envDSN+" is not set")
+		return nil
+	}
+
+	environment := os.Getenv(envEnvironment)
+	if environment == "" {
+		environment = defaultEnvironment
+	}
+
+	err := sentry.Init(sentry.ClientOptions{
+		Dsn:         dsn,
+		Environment: environment,
+		Release:     version.Current(),
+		// Every captured error carries the stack of the call site
+		// that produced it, so an issue can be traced to a line.
+		AttachStacktrace: true,
+	})
+	if err != nil {
+		enabled.Store(false)
+		return fmt.Errorf("initialize error reporting: %w", err)
+	}
+
+	enabled.Store(true)
+	slog.Info("error reporting enabled", "environment", environment, "release", version.Current())
+	return nil
+}
+
+// Enabled reports whether error reporting is active. When it is
+// not, Capture and the middleware do nothing.
+func Enabled() bool {
+	return enabled.Load()
+}
+
+// Middleware wires error reporting into every HTTP request. It:
+//
+//   - puts a request scope on the request context, so an event
+//     carries the URL, method and headers of the request that failed
+//   - recovers panics, reports them, and turns them into a 500
+//     instead of letting the connection die mid-response
+//   - reports 5xx responses that nothing reported itself (the REST
+//     API returns its errors through huma, which has no hook for
+//     this)
+//
+// Exactly one event is produced per failure: Capture sets the flag
+// on the request context, so a handler that reported its own error
+// is not reported a second time by the status check below.
+func Middleware(next http.Handler) http.Handler {
+	//nolint:contextcheck // The handler signature is fixed by net/http, so the closure cannot take a context parameter. The context it works with is r.Context() and is passed down explicitly.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		flag := &reportFlag{}
+		r = r.WithContext(context.WithValue(r.Context(), flagKey{}, flag))
+
+		// The hub carries the scope the event is built from. One is
+		// cloned per request so concurrent requests cannot see each
+		// other's scope.
+		hub := sentry.GetHubFromContext(r.Context())
+		if hub == nil {
+			hub = sentry.CurrentHub().Clone()
+			r = r.WithContext(sentry.SetHubOnContext(r.Context(), hub))
+		}
+		hub.Scope().SetRequest(r)
+
+		ctx := r.Context()
+		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+
+		defer func(ctx context.Context) {
+			if recovered := recover(); recovered != nil {
+				err := fmt.Errorf("panic: %v", recovered)
+				slog.ErrorContext(ctx, "panic recovered",
+					"panic", recovered, "stack", string(debug.Stack()))
+				report(ctx, err, flag)
+				http.Error(recorder, "Internal server error.", http.StatusInternalServerError)
+				return
+			}
+			if recorder.status >= http.StatusInternalServerError && !flag.reported {
+				report(ctx, fmt.Errorf("HTTP %d response", recorder.status), flag)
+			}
+		}(ctx)
+
+		next.ServeHTTP(recorder, r)
+	})
+}
+
+// Capture reports err to the error tracker, using the request scope
+// on ctx when the context carries one. It is the call sites' way of
+// reporting a failure they already know about — the web layer's
+// error funnel uses it so the event carries the internal error, not
+// just "HTTP 500".
+//
+// Capture is a no-op when reporting is off or when err is nil.
+func Capture(ctx context.Context, err error) {
+	if err == nil || !Enabled() {
+		return
+	}
+	flag, _ := ctx.Value(flagKey{}).(*reportFlag)
+	report(ctx, err, flag)
+}
+
+// report sends err to the tracker and marks the request as reported.
+// It is the single place that talks to the SDK.
+func report(ctx context.Context, err error, flag *reportFlag) {
+	if flag != nil {
+		flag.reported = true
+	}
+	if !Enabled() {
+		return
+	}
+
+	hub := sentry.GetHubFromContext(ctx)
+	if hub == nil {
+		hub = sentry.CurrentHub()
+	}
+	if hub == nil {
+		return
+	}
+
+	hub.CaptureException(err)
+}
+
+// statusRecorder remembers the status code the handler wrote, so
+// the middleware can tell a 500 from a 200 after the fact.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+// WriteHeader records the status code before passing it on.
+func (s *statusRecorder) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+// Write records an implicit 200 and passes the body on.
+func (s *statusRecorder) Write(b []byte) (int, error) {
+	return s.ResponseWriter.Write(b)
+}
+
+// Flush keeps the http.Flusher contract for handlers that stream.
+func (s *statusRecorder) Flush() {
+	if flusher, ok := s.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}

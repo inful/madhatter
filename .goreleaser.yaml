@@ -57,7 +57,11 @@ changelog:
   sort: asc
   filters:
     exclude:
-      - "^docs:"
-      - "^test:"
-      - "^chore:"
-      - "^ci:"
+      # The scoped Conventional Commit form ("docs(planning): …")
+      # does not match a bare "^docs:" pattern, so scoped commits
+      # were leaking into the release notes. The optional group
+      # matches both "docs:" and "docs(scope):".
+      - '^docs(\(.*\))?:'
+      - '^test(\(.*\))?:'
+      - '^chore(\(.*\))?:'
+      - '^ci(\(.*\))?:'

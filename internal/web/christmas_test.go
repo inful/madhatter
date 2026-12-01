@@ -1,0 +1,138 @@
+package web
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// TestIsChristmasSeason pins the festive window: 1 December
+// through 25 December, inclusive. Both bounds are pinned
+// explicitly because they are the two boundaries most likely to
+// drift — the theme must be on for Christmas Day itself and off
+// again on the 26th.
+func TestIsChristmasSeason(t *testing.T) {
+	tests := []struct {
+		name string
+		date time.Time
+		want bool
+	}{
+		{"FirstDay", time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC), true},
+		{"MidWindow", time.Date(2026, time.December, 15, 12, 0, 0, 0, time.UTC), true},
+		{"ChristmasDay", time.Date(2026, time.December, 25, 23, 59, 0, 0, time.UTC), true},
+		{"DayAfterWindow", time.Date(2026, time.December, 26, 0, 0, 0, 0, time.UTC), false},
+		{"DayBeforeWindow", time.Date(2026, time.November, 30, 0, 0, 0, 0, time.UTC), false},
+		{"January", time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC), false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, isChristmasSeason(tt.date))
+		})
+	}
+}
+
+// renderBaseForChristmas renders the base template against the
+// given page date and returns the HTML. The base template is what
+// carries the festive body class and the greeting banner, so it
+// is the only template the theme test needs. The gate is resolved
+// when parseTemplates runs, so an env var set by the caller is
+// picked up by the render.
+func renderBaseForChristmas(t *testing.T, day string) string {
+	t.Helper()
+
+	tmpl, err := parseTemplates()
+	require.NoError(t, err)
+
+	var buf bytes.Buffer
+	require.NoError(t, tmpl.ExecuteTemplate(&buf, "base", map[string]any{"Today": day}))
+	return buf.String()
+}
+
+// bodyClassOf returns the class attribute of the rendered <body>
+// tag. The festive class is also named in the theme's CSS rules,
+// so asserting on the whole document would match the stylesheet
+// rather than the element.
+func bodyClassOf(t *testing.T, body string) string {
+	t.Helper()
+
+	start := strings.Index(body, "<body ")
+	require.NotEqual(t, -1, start, "rendered page must contain a <body> tag")
+
+	tag := body[start:]
+	end := strings.Index(tag, ">")
+	require.NotEqual(t, -1, end, "the <body> tag must be closed")
+	tag = tag[:end]
+
+	classStart := strings.Index(tag, `class="`)
+	require.NotEqual(t, -1, classStart, "the <body> tag must carry a class attribute")
+
+	rest := tag[classStart+len(`class="`):]
+	classEnd := strings.Index(rest, `"`)
+	require.NotEqual(t, -1, classEnd, "the class attribute must be closed")
+
+	return rest[:classEnd]
+}
+
+// TestChristmasTheme_RendersInsideSeason pins the positive case:
+// on a day inside the festive window the page carries the
+// .is-christmas body class and the greeting banner.
+func TestChristmasTheme_RendersInsideSeason(t *testing.T) {
+	body := renderBaseForChristmas(t, "2026-12-01")
+
+	assert.Contains(t, bodyClassOf(t, body), "is-christmas",
+		"the body must carry the festive class inside the season")
+	assert.Contains(t, body, "xmas-banner",
+		"the greeting banner must render inside the season")
+	assert.Contains(t, body, "Merry Christmas!",
+		"the greeting banner must carry the festive copy")
+}
+
+// TestChristmasTheme_AbsentOutsideSeason pins the negative case:
+// outside the window the page keeps the standard theme and shows
+// no banner. The body class is checked on the element (not the
+// whole document) because the CSS rules name the class all year
+// round.
+func TestChristmasTheme_AbsentOutsideSeason(t *testing.T) {
+	for _, day := range []string{"2026-11-30", "2026-12-26", "2027-01-01"} {
+		body := renderBaseForChristmas(t, day)
+
+		assert.NotContains(t, bodyClassOf(t, body), "is-christmas",
+			"the body must not carry the festive class on %s", day)
+		assert.NotContains(t, body, "Merry Christmas!",
+			"the greeting banner must not render on %s", day)
+	}
+}
+
+// TestChristmasTheme_EnvGateDisablesTheme pins the operator
+// kill-switch: with CHRISTMAS_THEME_ENABLED=false the theme is
+// off even in the middle of December.
+func TestChristmasTheme_EnvGateDisablesTheme(t *testing.T) {
+	t.Setenv("CHRISTMAS_THEME_ENABLED", "false")
+
+	body := renderBaseForChristmas(t, "2026-12-15")
+
+	assert.NotContains(t, bodyClassOf(t, body), "is-christmas",
+		"the operator gate must switch the festive class off")
+	assert.NotContains(t, body, "Merry Christmas!",
+		"the operator gate must switch the greeting banner off")
+}
+
+// TestChristmasTheme_UnparseableDateFallsBackToServerClock pins
+// the fallback: a page that renders no usable date still gets the
+// right season from the server clock rather than erroring out.
+func TestChristmasTheme_UnparseableDateFallsBackToServerClock(t *testing.T) {
+	tmpl, err := parseTemplates()
+	require.NoError(t, err)
+
+	var buf bytes.Buffer
+	require.NoError(t, tmpl.ExecuteTemplate(&buf, "base", map[string]any{"Today": "not-a-date"}))
+	body := buf.String()
+
+	assert.Contains(t, body, "is-christmas",
+		"an unparseable date must fall back to the server clock, not disable the theme")
+}

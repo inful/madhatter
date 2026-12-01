@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"time"
 
+	"github.com/inful/madhatter/internal/envutil"
 	"github.com/inful/madhatter/internal/version"
 )
 
@@ -15,6 +16,13 @@ var templateFS embed.FS
 
 func parseTemplates() (*template.Template, error) {
 	var tmpl *template.Template
+
+	// The festive-theme gate is resolved here, once, because
+	// parseTemplates runs at Handler construction — the same point
+	// the other operator toggles (CONFETTI_ENABLED, SNOW_ENABLED,
+	// …) are resolved. The theme is on by default; operators turn
+	// it off with CHRISTMAS_THEME_ENABLED=false.
+	christmasEnabled := envutil.Bool("CHRISTMAS_THEME_ENABLED", true)
 
 	funcMap := template.FuncMap{
 		// version returns the build identity of the running
@@ -41,6 +49,16 @@ func parseTemplates() (*template.Template, error) {
 		// matches the server-rendered schedule date when
 		// available, falling back to the client clock otherwise.
 		"currentDayFromData": currentDayFromDataForTemplate,
+		// xmasTheme reports whether the festive theme applies to
+		// the page being rendered: the operator gate
+		// (CHRISTMAS_THEME_ENABLED, resolved once at construction
+		// above, default on) AND the calendar window (1-25
+		// December inclusive). The argument is the page's
+		// YYYY-MM-DD "today" — the same value the current-day
+		// meta tag carries. An unparseable value falls back to
+		// the server clock so a page that renders no usable date
+		// still gets the right season instead of an error.
+		"xmasTheme": xmasThemeForTemplate(christmasEnabled),
 		// csrfToken is the template helper that injects the
 		// current request's CSRF cookie value as a hidden
 		// form field. Form templates use it as
@@ -117,6 +135,30 @@ func parseTemplates() (*template.Template, error) {
 // the rest of the page's date arithmetic.
 func currentDayForTemplate() string {
 	return time.Now().Format("2006-01-02")
+}
+
+// xmasThemeForTemplate returns the template helper that reports
+// whether the festive theme applies to the page being rendered.
+// The operator gate is captured once, at Handler construction;
+// the calendar window is evaluated per render against the page's
+// "today" so a long-lived server picks the season up without a
+// restart.
+//
+// The day argument is the page's YYYY-MM-DD date — the same value
+// the current-day meta tag carries. An unparseable value falls
+// back to the server clock: a page that renders no usable date
+// still gets the right season rather than an error.
+func xmasThemeForTemplate(enabled bool) func(day string) bool {
+	return func(day string) bool {
+		if !enabled {
+			return false
+		}
+		t, err := time.Parse(time.DateOnly, day)
+		if err != nil {
+			t = time.Now()
+		}
+		return isChristmasSeason(t)
+	}
 }
 
 // currentDayFromDataForTemplate returns data["Today"] when

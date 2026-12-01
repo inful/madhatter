@@ -136,3 +136,18 @@ func TestChristmasTheme_UnparseableDateFallsBackToServerClock(t *testing.T) {
 	assert.Contains(t, body, "is-christmas",
 		"an unparseable date must fall back to the server clock, not disable the theme")
 }
+
+// TestChristmasTheme_SantaHatRulePresent pins the festive hat.
+// FontAwesome Free ships no Santa-hat glyph, so the fa-hat-wizard
+// ::before pseudo-element is replaced by an inline SVG of one. The
+// rule lives in the base template's festive CSS block, so it is
+// present on every page — but only applies while the body carries
+// the .is-christmas class.
+func TestChristmasTheme_SantaHatRulePresent(t *testing.T) {
+	body := renderBaseForChristmas(t, "2026-12-01")
+
+	assert.Contains(t, body, "body.is-christmas .fa-hat-wizard::before",
+		"the festive CSS must swap the top hat for a Santa hat")
+	assert.Contains(t, body, "data:image/svg+xml",
+		"the Santa hat must be an inline SVG — FontAwesome has no Santa-hat glyph")
+}

@@ -178,14 +178,22 @@ func serveCommand(ctx context.Context, db *database.DB) {
 	// (e.g. a bug-fix deploy), the existing on-disk covers converge
 	// to the new algorithm's output before the first request is
 	// served. Disable with --reassign-covers=false for debugging.
-	if CLI.Serve.ReassignCovers {
-		runCoverReassignment(ctx, db)
-	}
-
-	server, err := api.NewServer(db, CLI.Serve.Development) //nolint:contextcheck // ctx is reserved for the long-running server lifecycle; the constructor uses its own short-lived contexts
+	//
+	// The reassignment runs after the server is constructed so it
+	// can use the server's holiday service: the holiday set decides
+	// the working-day counts that drive the rotation, and an empty
+	// set (the fetch had not finished yet) would rewrite covers the
+	// server would not have.
+	//nolint:contextcheck // ctx is reserved for the long-running server lifecycle; the constructor uses its own short-lived contexts
+	server, err := api.NewServer(db, CLI.Serve.Development)
 	if err != nil {
 		log.Fatalf("Failed to create server: %v\n", err)
 	}
+
+	if CLI.Serve.ReassignCovers {
+		runCoverReassignment(ctx, db, server.HolidayChecker())
+	}
+
 	log.Printf("Starting server on port %s\n", CLI.Serve.Port)
 	if CLI.Serve.Development {
 		log.Println("! DEVELOPMENT MODE ENABLED - Using fake OAuth authentication")
@@ -268,7 +276,24 @@ func scheduleGenerateCommand(ctx context.Context, db *database.DB) {
 	endDate, _ := time.Parse("2006-01-02", CLI.Schedule.Generate.End)
 
 	engine := rota.NewEngine(db)
-	err := engine.GenerateSchedule(ctx, startDate, endDate)
+
+	// The holiday set decides which days are working days. Without
+	// it the engine hands out HAT duty on Christmas Eve and New
+	// Year's Day — and those rows then stick, because the fill
+	// path keeps the dates that already have an assignment. The
+	// service fetches synchronously, so the set is loaded before
+	// the schedule is written.
+	//nolint:contextcheck // holiday service goroutines are fire-and-forget; the call chain through InitializeHolidayService does not accept a context.
+	holidayService, err := holiday.InitializeHolidayService(db)
+	if err != nil {
+		log.Printf("Holiday service init failed (continuing without holidays): %v\n", err)
+		holidayService = nil
+	} else {
+		engine.SetHolidayChecker(holidayService.ShouldSkipDate)
+	}
+
+	err = engine.GenerateSchedule(ctx, startDate, endDate)
+	stopHolidayService(holidayService)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
@@ -370,14 +395,21 @@ func calendarExportCommand(ctx context.Context, db *database.DB) {
 // to recover from manual cover edits or to confirm a deploy.
 func reassignCoversCommand(ctx context.Context, db *database.DB) {
 	//nolint:contextcheck // holiday service goroutines are fire-and-forget; the call chain through InitializeHolidayService does not accept a context.
-	maintenance, stop := buildReassignmentMaintenance(db)
+	holidayService, err := holiday.InitializeHolidayService(db)
+	if err != nil {
+		log.Printf("Reassignment: holiday service init failed (continuing without): %v\n", err)
+		holidayService = nil
+	}
+
+	maintenance := buildReassignmentMaintenance(db, holidayCheckerFor(holidayService))
 
 	result, err := maintenance.ReassignCovers(ctx)
-	stop()
 	if err != nil {
+		stopHolidayService(holidayService)
 		fmt.Fprintf(os.Stderr, "Reassignment failed: %v\n", err)
 		os.Exit(1)
 	}
+	stopHolidayService(holidayService)
 	log.Printf("Reassignment: %d leaves processed, %d covers changed\n",
 		result.LeavesProcessed, result.CoversChanged)
 }
@@ -388,10 +420,12 @@ func reassignCoversCommand(ctx context.Context, db *database.DB) {
 // cheap no-op, and a freshly-deployed binary with a new algorithm
 // will self-heal into the new output before the server accepts its
 // first request. An error is logged and startup continues.
-func runCoverReassignment(ctx context.Context, db *database.DB) {
-	//nolint:contextcheck // holiday service goroutines are fire-and-forget; the call chain through InitializeHolidayService does not accept a context.
-	maintenance, stop := buildReassignmentMaintenance(db)
-	defer stop()
+//
+// The holiday checker comes from the live server: the hook must
+// resolve the same working days the server does, or it would
+// rewrite covers the server would not have.
+func runCoverReassignment(ctx context.Context, db *database.DB, holidayChecker func(time.Time) bool) {
+	maintenance := buildReassignmentMaintenance(db, holidayChecker)
 
 	result, err := maintenance.ReassignCovers(ctx)
 	if err != nil {
@@ -410,13 +444,36 @@ func runCoverReassignment(ctx context.Context, db *database.DB) {
 		result.LeavesProcessed, result.CoversChanged)
 }
 
+// holidayCheckerFor returns the checker of a holiday service, or nil
+// when there is no service (no HOLIDAY_URLS configured, or the
+// service failed to initialize). A nil checker means "no holidays",
+// which is the behavior of a database without a holiday service.
+func holidayCheckerFor(service *holiday.Service) func(time.Time) bool {
+	if service == nil {
+		return nil
+	}
+	return service.ShouldSkipDate
+}
+
+// stopHolidayService releases the holiday service background
+// goroutine. A "scheduler is not running" error means the service
+// was never started (no HOLIDAY_URLS configured) — a normal no-op,
+// not a failure worth logging.
+func stopHolidayService(service *holiday.Service) {
+	if service == nil {
+		return
+	}
+	if stopErr := service.Stop(); stopErr != nil && !isNoOpHolidayStopErr(stopErr) {
+		log.Printf("Holiday service stop failed: %v\n", stopErr)
+	}
+}
+
 // buildReassignmentMaintenance constructs a *rota.ScheduleMaintenance
 // configured to match what api.NewServer wires up for the live server:
-// holiday service initialized from the database, holiday checker
-// attached on the engine. The reassignment runner must use the same
-// configuration as production or it would diverge on any leave that
-// spans a holiday — a leave that the live server would skip would
-// get a cover from the cmd-side runner.
+// holiday checker attached on the engine. The reassignment runner must
+// use the same configuration as production or it would diverge on any
+// leave that spans a holiday — a leave that the live server would skip
+// would get a cover from the cmd-side runner.
 //
 // Note: the returned maintenance is intentionally NOT wired with a
 // notifier. The reassignment follows the same HandleLeaveChange
@@ -426,29 +483,12 @@ func runCoverReassignment(ctx context.Context, db *database.DB) {
 // CoverAssigned events. The cmd runner is for catch-up / self-heal
 // runs that shouldn't spam the cover assignee with notifications
 // every time a deploy reconverges the rota.
-//
-// The returned stop function releases the holiday service background
-// goroutine (if any). Callers must invoke it before the process exits.
-func buildReassignmentMaintenance(db *database.DB) (*rota.ScheduleMaintenance, func()) {
+func buildReassignmentMaintenance(db *database.DB, holidayChecker func(time.Time) bool) *rota.ScheduleMaintenance {
 	maintenance := rota.NewScheduleMaintenance(db)
-	holidayService, err := holiday.InitializeHolidayService(db)
-	if err != nil {
-		log.Printf("Cover reassignment: holiday service init failed (continuing without): %v\n", err)
-		return maintenance, func() {}
+	if holidayChecker != nil {
+		maintenance.SetHolidayChecker(holidayChecker)
 	}
-	if holidayService != nil {
-		maintenance.SetHolidayChecker(holidayService.ShouldSkipDate)
-	}
-	return maintenance, func() {
-		if holidayService != nil {
-			// Service.Stop() returns "scheduler is not running" when
-			// HOLIDAY_URLS was empty (no scheduler was started). That's
-			// a normal no-op case, not a failure to log about.
-			if stopErr := holidayService.Stop(); stopErr != nil && !isNoOpHolidayStopErr(stopErr) {
-				log.Printf("Cover reassignment: holiday service stop failed: %v\n", stopErr)
-			}
-		}
-	}
+	return maintenance
 }
 
 // isNoOpHolidayStopErr reports whether a holiday.Service.Stop error

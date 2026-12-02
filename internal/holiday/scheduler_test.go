@@ -99,6 +99,27 @@ func TestScheduler_StartPerformsInitialFetch(t *testing.T) {
 	assert.Equal(t, 1, status.URLCount)
 }
 
+// TestScheduler_StartPopulatesStoreSynchronously pins the property
+// the rota depends on: when Start returns, the holiday set is
+// already loaded.
+//
+// With an asynchronous first fetch the store was empty for the first
+// moments of the process, and everything that computed working days
+// right after startup — the cover reassignment hook, the first
+// schedule fill — did so without holidays. The same date then
+// resolved to a different member depending on whether the fetch had
+// finished.
+func TestScheduler_StartPopulatesStoreSynchronously(t *testing.T) {
+	urls := []string{iCalServer(t).URL}
+	store := NewStore()
+	sched := NewScheduler(store, urls)
+	t.Cleanup(func() { _ = sched.Stop() })
+
+	require.NoError(t, sched.Start())
+
+	assert.Equal(t, 1, store.GetCount(), "the holiday store must be populated when Start returns")
+}
+
 func TestScheduler_FetchErrorPreservesExistingHolidays(t *testing.T) {
 	server := errorServer(t, http.StatusNotFound)
 	store := NewStore()

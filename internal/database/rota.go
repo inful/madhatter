@@ -184,7 +184,8 @@ func (db *DB) WriteReassignmentAnchor(ctx context.Context, reassignDate time.Tim
 // (last_date, last_index). Returns sql.ErrNoRows if no R1
 // assignment has been written yet. The R1 state lives in its own
 // table (r1_rotation_state) so its write rules don't collide with
-// the cover rotation's.
+// the cover rotation's. The table holds a single row (id = 1), so
+// this is either that row or no rows at all.
 func (db *DB) GetR1RotationState(ctx context.Context) (time.Time, int, error) {
 	row, err := db.queries.GetR1RotationState(ctx)
 	if err != nil {
@@ -194,8 +195,8 @@ func (db *DB) GetR1RotationState(ctx context.Context) (time.Time, int, error) {
 }
 
 // UpsertR1RotationState writes the R1 rotation state. The table
-// holds at most one row, so this either inserts the first row or
-// replaces the existing one.
+// holds a single row (id = 1), so this either inserts the first row
+// or updates the existing one.
 func (db *DB) UpsertR1RotationState(ctx context.Context, date time.Time, index int) error {
 	return db.queries.UpsertR1RotationState(ctx, sqlc.UpsertR1RotationStateParams{
 		LastDate:  date,

@@ -761,7 +761,16 @@ func (e *Engine) processLeaveDate(ctx context.Context, d time.Time, members []da
 		return "", nil //nolint:nilerr // no cover available is a valid outcome, not an error
 	}
 
-	if err := e.createCoverAssignment(ctx, dateStr, cover.ID, originalAssignmentID); err != nil {
+	// The reassign path keeps an existing cover unless the person
+	// covering can no longer serve: the two paths compute the
+	// cover from different rotation anchors, so a hook that
+	// re-points a cover the ad-hoc path chose would change the
+	// HAT for a day for no reason — the symptom this whole
+	// exercise is about.
+	actualCoverID, err := e.createCoverAssignment(ctx, dateStr, cover.ID, originalAssignmentID, src, func(memberID string) bool {
+		return e.coverCanServe(memberID, members, allLeaves)
+	})
+	if err != nil {
 		return "", err
 	}
 
@@ -769,9 +778,30 @@ func (e *Engine) processLeaveDate(ctx context.Context, d time.Time, members []da
 		return "", err
 	}
 
-	e.recordActualCoverSlotFor(ctx, d, members, cover.ID, src)
+	e.recordActualCoverSlotFor(ctx, d, members, actualCoverID, src)
 
-	return cover.ID, nil
+	return actualCoverID, nil
+}
+
+// coverCanServe reports whether the member can still cover the day
+// they are covering: they must be an active team member and must
+// not be on leave that day. A cover that fails this check is
+// re-pointed, because it names someone who cannot take the duty.
+func (e *Engine) coverCanServe(
+	memberID string,
+	members []database.TeamMember,
+	leaves []database.LeaveRecord,
+) bool {
+	if e.findMemberIndex(members, memberID) < 0 {
+		// Not an active team member any more.
+		return false
+	}
+	for i := range leaves {
+		if leaves[i].MemberID == memberID {
+			return false
+		}
+	}
+	return true
 }
 
 // computeRotationIndex picks the right compute helper for the source.
@@ -860,6 +890,19 @@ func (e *Engine) ensureOriginalAssignment(ctx context.Context, dateStr string, l
 // multiple paths (web form, API, manual reprocess, HandleLeaveChange
 // reconcile) and any of them may run more than once for the same leave.
 //
+// The reassign path (the startup hook and the reassign-covers command)
+// keeps an existing cover as long as the person covering can still
+// serve — canServe says so. The two paths read different rotation
+// anchors, so a hook that re-pointed a cover the ad-hoc path chose
+// would swap the HAT for a day on every deploy for no reason. A cover
+// that cannot serve (the member left the team, or is on leave that
+// day) is still re-pointed: there the on-disk cover is wrong.
+//
+// The return value is the member id of the cover that is on disk
+// after the call. With an existing cover kept, that is the existing
+// member, not the candidate the caller computed — the caller must
+// record that member as the actual cover slot.
+//
 // IMPORTANT: this function MUST NOT touch rows where is_swapped=1.
 // Those rows were created by a HAT day swap (see handleSwapRequestPost,
 // ExecuteSwap) — the user / the swap owns them, not the cover
@@ -872,11 +915,16 @@ func (e *Engine) ensureOriginalAssignment(ctx context.Context, dateStr string, l
 // "swap icon" rendered on the wrong rows. The fix is to leave
 // is_swapped=1 rows strictly alone; the swap may still need to be
 // cancelled or modified via the swap endpoints.
-func (e *Engine) createCoverAssignment(ctx context.Context, dateStr, coverMemberID, originalAssignmentID string) error {
+func (e *Engine) createCoverAssignment(
+	ctx context.Context,
+	dateStr, coverMemberID, originalAssignmentID string,
+	src rotationSource,
+	canServe func(memberID string) bool,
+) (string, error) {
 	// Check if there's already a cover assignment for this date.
 	existingAssignments, err := e.db.GetAssignmentsByDate(ctx, dateStr)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	for _, a := range existingAssignments {
@@ -887,25 +935,44 @@ func (e *Engine) createCoverAssignment(ctx context.Context, dateStr, coverMember
 		// swap's owner (requester / target) decides who shows up
 		// there; the cover scheduler must not stomp on that.
 		if a.IsSwapped {
-			return nil
+			return a.MemberID, nil
 		}
 		if a.MemberID == coverMemberID {
 			// Cover already points at the right person; leave it alone.
-			return nil
+			return a.MemberID, nil
+		}
+		if src == sourceReassign && canServe(a.MemberID) {
+			// The person already covering can still serve: keep their
+			// cover. The reassign path must not second-guess the ad-hoc
+			// path here — the two compute the cover from different
+			// rotation anchors, so re-pointing would change the HAT for
+			// the day on every deploy.
+			return a.MemberID, nil
 		}
 		// Cover exists but with a different member (e.g. the original
 		// cover themselves took leave). Re-point the cover in place.
-		dateTime, parseErr := time.Parse("2006-01-02", dateStr)
-		if parseErr != nil {
-			return parseErr
-		}
-
-		query := `UPDATE rota_assignments SET member_id = ? WHERE date = ? AND is_cover = 1 AND is_swapped = 0`
-		_, err = e.db.ExecContext(ctx, query, coverMemberID, dateTime)
-		return err
+		return e.repointCover(ctx, dateStr, coverMemberID)
 	}
 
 	// No existing cover, create a new one.
-	_, err = e.db.CreateRotaAssignment(ctx, dateStr, coverMemberID, true, &originalAssignmentID)
-	return err
+	if _, err := e.db.CreateRotaAssignment(ctx, dateStr, coverMemberID, true, &originalAssignmentID); err != nil {
+		return "", err
+	}
+	return coverMemberID, nil
+}
+
+// repointCover moves the cover on the given date to a different
+// member, in place. Swapped rows are left alone by the WHERE clause:
+// the swap owns them.
+func (e *Engine) repointCover(ctx context.Context, dateStr, coverMemberID string) (string, error) {
+	dateTime, parseErr := time.Parse("2006-01-02", dateStr)
+	if parseErr != nil {
+		return "", parseErr
+	}
+
+	query := `UPDATE rota_assignments SET member_id = ? WHERE date = ? AND is_cover = 1 AND is_swapped = 0`
+	if _, err := e.db.ExecContext(ctx, query, coverMemberID, dateTime); err != nil {
+		return "", err
+	}
+	return coverMemberID, nil
 }

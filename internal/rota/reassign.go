@@ -88,9 +88,16 @@ func (sm *ScheduleMaintenance) ReassignCovers(ctx context.Context) (ReassignResu
 	// Process in chronological order. GetLeaveRecords orders DESC,
 	// so sort here in Go rather than changing the SQL contract
 	// (the SQL contract is shared with the admin UI which wants
-	// newest first).
+	// newest first). The ID breaks ties: the reassign run walks the
+	// leaves in order and carries the rotation position across
+	// them, so two leaves starting on the same day must be walked in
+	// the same order every run — otherwise the run is not
+	// reproducible and the next deploy would move covers around.
 	sort.Slice(leaves, func(i, j int) bool {
-		return leaves[i].StartDate.Before(leaves[j].StartDate)
+		if !leaves[i].StartDate.Equal(leaves[j].StartDate) {
+			return leaves[i].StartDate.Before(leaves[j].StartDate)
+		}
+		return leaves[i].ID < leaves[j].ID
 	})
 
 	// Reset the in-memory reassign state so each run starts from a

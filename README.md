@@ -620,7 +620,9 @@ Mirrors the web UI's `/admin/database/backup` and `/admin/database/restore` so s
 
 ### Cover reassignment
 
-`reassign-covers` re-runs the cover-assignment algorithm against every leave in the database. The operation is idempotent on a steady-state rota, so it's safe to invoke at any time — including to recover from manual cover edits or to confirm a deploy. The same logic also runs automatically on every `serve` startup unless `--reassign-covers=false` is passed.
+`reassign-covers` re-runs the cover-assignment algorithm against every leave in the database. The operation is idempotent on a steady-state rota, so it's safe to invoke at any time — including to confirm a deploy. The same logic also runs automatically on every `serve` startup unless `--reassign-covers=false` is passed.
+
+The pass repairs the rota: it creates the cover for a leave day that has none, and removes a cover whose person on leave no longer covers that day. It does **not** move a cover that is still valid — the leave-report path and this pass compute the cover from different rotation anchors, so a pass that re-pointed them would change who is on HAT for a day on every deploy. A cover is only moved when the person covering can no longer serve (they left the team, or they are on leave that day).
 
 ```bash
 # Run on demand.

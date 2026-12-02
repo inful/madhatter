@@ -13,8 +13,13 @@ import (
 const getR1RotationState = `-- name: GetR1RotationState :one
 SELECT last_date, last_index
 FROM r1_rotation_state
-LIMIT 1
+WHERE id = 1
 `
+
+type GetR1RotationStateRow struct {
+	LastDate  time.Time `json:"last_date"`
+	LastIndex int64     `json:"last_index"`
+}
 
 // Returns the R1 (original-HAT) rotation state, or sql.ErrNoRows
 // if no R1 assignment has been written yet. The R1 rotation is
@@ -22,16 +27,24 @@ LIMIT 1
 // (only advance on successful assignment write) don't collide
 // with the cover rotation's write rules (advance on every
 // computation).
-func (q *Queries) GetR1RotationState(ctx context.Context) (R1RotationState, error) {
+//
+// The table is constrained to a single row (id = 1), so this
+// either returns that row or no rows at all. The WHERE clause is
+// not optional: without it SQLite would scan the table and return
+// an arbitrary row.
+func (q *Queries) GetR1RotationState(ctx context.Context) (GetR1RotationStateRow, error) {
 	row := q.db.QueryRowContext(ctx, getR1RotationState)
-	var i R1RotationState
+	var i GetR1RotationStateRow
 	err := row.Scan(&i.LastDate, &i.LastIndex)
 	return i, err
 }
 
 const upsertR1RotationState = `-- name: UpsertR1RotationState :exec
-INSERT OR REPLACE INTO r1_rotation_state (last_date, last_index)
-VALUES (?, ?)
+INSERT INTO r1_rotation_state (id, last_date, last_index)
+VALUES (1, ?, ?)
+ON CONFLICT (id) DO UPDATE SET
+    last_date = excluded.last_date,
+    last_index = excluded.last_index
 `
 
 type UpsertR1RotationStateParams struct {
@@ -40,9 +53,9 @@ type UpsertR1RotationStateParams struct {
 }
 
 // Writes the R1 rotation state. The table holds at most one
-// row, so this either inserts the first row or replaces the
-// existing one. R1 is keyed by the (date, index) pair of the
-// most recently written original assignment.
+// row (CHECK (id = 1)), so this either inserts the first row or
+// updates the existing one. R1 is keyed by the (date, index) pair
+// of the most recently written original assignment.
 func (q *Queries) UpsertR1RotationState(ctx context.Context, arg UpsertR1RotationStateParams) error {
 	_, err := q.db.ExecContext(ctx, upsertR1RotationState, arg.LastDate, arg.LastIndex)
 	return err

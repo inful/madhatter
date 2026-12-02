@@ -276,8 +276,16 @@ CREATE TABLE IF NOT EXISTS cover_rotation_state (
 -- separate tables to avoid an INSERT in one path corrupting the
 -- other's state. See migration 000018 and Engine.r1RotationIndex
 -- in internal/rota.
+--
+-- Migration 000030 gave the table the same single-row shape as
+-- cover_rotation_state: before that it had no key at all, so the
+-- "INSERT OR REPLACE" write appended rows instead of replacing
+-- one, and the keyless read returned an arbitrary (the oldest)
+-- row — which froze the R1 anchor at the first state ever
+-- written. See migrations/000030_fix_r1_rotation_state.up.sql.
 CREATE TABLE IF NOT EXISTS r1_rotation_state (
-    last_date DATE NOT NULL,
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    last_date  DATE NOT NULL,
     last_index INTEGER NOT NULL
 );
 -- Co-presence history for the seat-cap picker tiebreaker. Records

@@ -173,7 +173,12 @@ type Querier interface {
 	// (only advance on successful assignment write) don't collide
 	// with the cover rotation's write rules (advance on every
 	// computation).
-	GetR1RotationState(ctx context.Context) (R1RotationState, error)
+	//
+	// The table is constrained to a single row (id = 1), so this
+	// either returns that row or no rows at all. The WHERE clause is
+	// not optional: without it SQLite would scan the table and return
+	// an arbitrary row.
+	GetR1RotationState(ctx context.Context) (GetR1RotationStateRow, error)
 	// Reads the ReassignCovers-only anchor. Returns sql.ErrNoRows if the
 	// row has never been written, which signals a fresh database.
 	GetReassignmentAnchor(ctx context.Context) (GetReassignmentAnchorRow, error)
@@ -265,9 +270,9 @@ type Querier interface {
 	// the CHECK (id = 1) clause, so this is the only way to write it.
 	UpsertCoverRotationState(ctx context.Context, arg UpsertCoverRotationStateParams) error
 	// Writes the R1 rotation state. The table holds at most one
-	// row, so this either inserts the first row or replaces the
-	// existing one. R1 is keyed by the (date, index) pair of the
-	// most recently written original assignment.
+	// row (CHECK (id = 1)), so this either inserts the first row or
+	// updates the existing one. R1 is keyed by the (date, index) pair
+	// of the most recently written original assignment.
 	UpsertR1RotationState(ctx context.Context, arg UpsertR1RotationStateParams) error
 }
 

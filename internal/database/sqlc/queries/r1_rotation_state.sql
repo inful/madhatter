@@ -5,14 +5,22 @@
 -- (only advance on successful assignment write) don't collide
 -- with the cover rotation's write rules (advance on every
 -- computation).
+--
+-- The table is constrained to a single row (id = 1), so this
+-- either returns that row or no rows at all. The WHERE clause is
+-- not optional: without it SQLite would scan the table and return
+-- an arbitrary row.
 SELECT last_date, last_index
 FROM r1_rotation_state
-LIMIT 1;
+WHERE id = 1;
 
 -- name: UpsertR1RotationState :exec
 -- Writes the R1 rotation state. The table holds at most one
--- row, so this either inserts the first row or replaces the
--- existing one. R1 is keyed by the (date, index) pair of the
--- most recently written original assignment.
-INSERT OR REPLACE INTO r1_rotation_state (last_date, last_index)
-VALUES (?, ?);
+-- row (CHECK (id = 1)), so this either inserts the first row or
+-- updates the existing one. R1 is keyed by the (date, index) pair
+-- of the most recently written original assignment.
+INSERT INTO r1_rotation_state (id, last_date, last_index)
+VALUES (1, ?, ?)
+ON CONFLICT (id) DO UPDATE SET
+    last_date = excluded.last_date,
+    last_index = excluded.last_index;

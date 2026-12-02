@@ -289,6 +289,20 @@ func (s *Server) newScheduleMaintenance() *rota.ScheduleMaintenance {
 	return maintenance
 }
 
+// HolidayChecker returns the server's holiday checker, or nil when
+// no holiday service could be initialized. The startup cover
+// reassignment runs before the first request is served and must
+// use the same holiday set as the live server: with a different
+// (or empty) holiday set the working-day counts that drive the
+// rotation differ, and the hook rewrites covers the server would
+// not have.
+func (s *Server) HolidayChecker() func(time.Time) bool {
+	if s.holidayService == nil {
+		return nil
+	}
+	return s.holidayService.ShouldSkipDate
+}
+
 // startLeaveCleanup starts a background goroutine that deletes expired leave records daily.
 func (s *Server) startLeaveCleanup() {
 	slog.Info("starting leave record cleanup task")

@@ -13,6 +13,14 @@ import (
 
 const (
 	dailyInterval = 24 * time.Hour
+
+	// initialFetchTimeout bounds the blocking first fetch in Start.
+	// The store has to be populated before startup continues — the
+	// working-day counts that drive the rota depend on the holiday
+	// set — but an unreachable iCal source must not hold the
+	// process hostage: on timeout the fetch is abandoned, the store
+	// stays empty and the periodic fetcher takes over.
+	initialFetchTimeout = 10 * time.Second
 )
 
 // Scheduler manages the background job for fetching holidays from iCal URLs.
@@ -58,10 +66,18 @@ func (s *Scheduler) Start() error {
 
 	slog.Info("starting holiday scheduler", "urls", len(s.urls))
 
-	// Run immediately on start
-	s.wg.Go(func() {
-		s.runFetch(context.Background())
-	})
+	// Fetch once, synchronously, before returning. Everything that
+	// reads the holiday set right after startup — the cover
+	// reassignment hook, the first schedule fill — must see the
+	// same holidays the periodic fetcher would have loaded a moment
+	// later. With an asynchronous first fetch the store is empty
+	// for that window, and the working-day counts that drive the
+	// rota are computed without holidays: the same date then
+	// resolves to a different member depending on whether the fetch
+	// had finished.
+	ctx, cancel := context.WithTimeout(context.Background(), initialFetchTimeout)
+	defer cancel()
+	s.runFetch(ctx)
 
 	// Start periodic fetcher
 	s.wg.Go(func() {

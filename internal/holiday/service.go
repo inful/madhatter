@@ -30,7 +30,10 @@ func NewService(db *database.DB) *Service {
 	}
 }
 
-// Start initializes and starts the holiday service.
+// Start initializes and starts the holiday service. The first fetch
+// runs synchronously, so the holiday store is populated when Start
+// returns: callers that compute working days (the rota engine)
+// must not see an empty holiday set.
 func (s *Service) Start() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

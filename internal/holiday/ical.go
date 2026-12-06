@@ -327,31 +327,6 @@ func (f *ICalFetcher) FetchMultiple(ctx context.Context, urls []string) ([]Holid
 	return allHolidays, nil
 }
 
-// FilterHolidaysByYear filters holidays to include only those within the specified years.
-func FilterHolidaysByYear(holidays []Holiday, years ...int) []Holiday {
-	if len(years) == 0 {
-		return holidays
-	}
-
-	yearSet := make(map[int]bool)
-	for _, y := range years {
-		yearSet[y] = true
-	}
-
-	filtered := make([]Holiday, 0)
-	for _, h := range holidays {
-		hDate, err := time.Parse("2006-01-02", h.Date)
-		if err != nil {
-			continue
-		}
-		if yearSet[hDate.Year()] {
-			filtered = append(filtered, h)
-		}
-	}
-
-	return filtered
-}
-
 // FilterHolidaysByDateRange filters holidays to include only those within the specified date range.
 func FilterHolidaysByDateRange(holidays []Holiday, startDate, endDate string) ([]Holiday, error) {
 	start, err := time.Parse("2006-01-02", startDate)

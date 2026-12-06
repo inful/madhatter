@@ -99,8 +99,17 @@ func (r *Limiter) Allow(key string) (bool, time.Duration) {
 // and a Retry-After header set to the time until the next token
 // becomes available.
 func Middleware(limiter *Limiter, next http.Handler) http.Handler {
+	return MiddlewareWithKey(limiter, ClientKey, next)
+}
+
+// MiddlewareWithKey is Middleware with a caller-supplied key function.
+// Use it where the client IP is the wrong bucket: behind an ingress
+// proxy every request arrives from the proxy's address, so a per-IP
+// limit is one shared bucket that any single client can drain for
+// everyone. A per-token or per-user key bounds each caller to itself.
+func MiddlewareWithKey(limiter *Limiter, keyFunc func(*http.Request) string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		key := ClientKey(r)
+		key := keyFunc(r)
 		ok, retryAfter := limiter.Allow(key)
 		if !ok {
 			// Round up to whole seconds — Retry-After is in seconds
@@ -126,8 +135,14 @@ func Middleware(limiter *Limiter, next http.Handler) http.Handler {
 // the limiter at construction time and returns the
 // (http.Handler) -> http.Handler shape chi.Use / chi.With expects.
 func MiddlewareFactory(limiter *Limiter) func(http.Handler) http.Handler {
+	return MiddlewareFactoryWithKey(limiter, ClientKey)
+}
+
+// MiddlewareFactoryWithKey is MiddlewareFactory with a caller-supplied
+// key function (see MiddlewareWithKey).
+func MiddlewareFactoryWithKey(limiter *Limiter, keyFunc func(*http.Request) string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
-		return Middleware(limiter, next)
+		return MiddlewareWithKey(limiter, keyFunc, next)
 	}
 }
 

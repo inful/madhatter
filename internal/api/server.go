@@ -807,7 +807,15 @@ func (r dbRecipientResolver) ListActiveAdmins(ctx context.Context) ([]notify.Adm
 	}
 	refs := make([]notify.AdminRef, 0, len(users))
 	for i := range users {
-		refs = append(refs, notify.AdminRef{ID: users[i].ID, Name: users[i].Name})
+		// ResolveByID looks the recipient up in team_members, so the
+		// ref must carry the *member* id. users.id and team_members.id
+		// are unrelated UUIDs: returning the user id made every admin
+		// resolve to "member not found" and the event was skipped.
+		member, mErr := r.db.GetMemberByEmail(ctx, users[i].Email)
+		if mErr != nil || member == nil {
+			continue
+		}
+		refs = append(refs, notify.AdminRef{ID: member.ID, Name: member.Name})
 	}
 	return refs, nil
 }

@@ -14,7 +14,8 @@ func TestNotificationOutbox_EnqueueAndGet(t *testing.T) {
 	defer cleanup()
 	ctx := context.Background()
 
-	id, err := db.EnqueueOutboxEntry(ctx,
+	id, err := db.EnqueueOutboxEntry(
+		ctx,
 		"test.event",
 		OutboxChannelEmail,
 		"alice@example.com",
@@ -45,7 +46,8 @@ func TestNotificationOutbox_EnqueueEmptyRecipientName_StoredAsEmpty(t *testing.T
 	defer cleanup()
 	ctx := context.Background()
 
-	id, err := db.EnqueueOutboxEntry(ctx,
+	id, err := db.EnqueueOutboxEntry(
+		ctx,
 		"test.event",
 		OutboxChannelEmail,
 		"alice@example.com",
@@ -254,4 +256,51 @@ func TestNotificationOutbox_ClaimDue_LeasesTheClaimedRow(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, third, 1, "the row must come back when the lease expires")
 	require.Equal(t, id, third[0].ID)
+}
+
+// TestPurgeSentOutboxEntries_DeletesOnlyOldDeliveredRows pins the
+// retention contract: delivered rows older than the cutoff go, and
+// nothing else does.
+//
+// The outbox kept every row forever — recipient, name, rendered body
+// and unsubscribe URL — so the table grew without bound and the
+// personal data in it was never released. A pending row is the queue
+// and a dead row is the record of a failed delivery, so both stay.
+func TestPurgeSentOutboxEntries_DeletesOnlyOldDeliveredRows(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	oldSent, err := db.EnqueueOutboxEntry(ctx, "e", OutboxChannelEmail, "old@example.com", "Old", "s", "b", "")
+	require.NoError(t, err)
+	require.NoError(t, db.MarkOutboxSent(ctx, oldSent))
+
+	newSent, err := db.EnqueueOutboxEntry(ctx, "e", OutboxChannelEmail, "new@example.com", "New", "s", "b", "")
+	require.NoError(t, err)
+	require.NoError(t, db.MarkOutboxSent(ctx, newSent))
+
+	pending, err := db.EnqueueOutboxEntry(ctx, "e", OutboxChannelEmail, "pending@example.com", "Pending", "s", "b", "")
+	require.NoError(t, err)
+
+	dead, err := db.EnqueueOutboxEntry(ctx, "e", OutboxChannelEmail, "dead@example.com", "Dead", "s", "b", "")
+	require.NoError(t, err)
+	require.NoError(t, db.MarkOutboxDead(ctx, dead, "relay down", time.Now()))
+
+	// Backdate the delivered row so it falls outside the window.
+	_, err = db.ExecContext(ctx,
+		"UPDATE notification_outbox SET created_at = datetime('now', '-40 days') WHERE id = ?", oldSent)
+	require.NoError(t, err)
+
+	deleted, err := db.PurgeSentOutboxEntries(ctx, time.Now().UTC().Add(-30*24*time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), deleted, "only the old delivered row may be deleted")
+
+	_, err = db.GetOutboxEntry(ctx, oldSent)
+	require.Error(t, err, "the old delivered row must be gone")
+	_, err = db.GetOutboxEntry(ctx, newSent)
+	require.NoError(t, err, "a recent delivered row must survive")
+	_, err = db.GetOutboxEntry(ctx, pending)
+	require.NoError(t, err, "a pending row must survive")
+	_, err = db.GetOutboxEntry(ctx, dead)
+	require.NoError(t, err, "a dead row must survive: it is the record of a failed delivery")
 }

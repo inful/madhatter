@@ -184,3 +184,11 @@ WHERE id = ?
 func (q *Queries) MarkOutboxSent(ctx context.Context, id string) (sql.Result, error) {
 	return q.db.ExecContext(ctx, markOutboxSent, id)
 }
+
+const purgeSentOutboxEntries = `-- name: PurgeSentOutboxEntries :execresult
+DELETE FROM notification_outbox WHERE julianday(created_at) < julianday(?) AND status = 'sent'
+`
+
+func (q *Queries) PurgeSentOutboxEntries(ctx context.Context, julianday interface{}) (sql.Result, error) {
+	return q.db.ExecContext(ctx, purgeSentOutboxEntries, julianday)
+}

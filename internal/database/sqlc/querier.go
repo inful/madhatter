@@ -217,6 +217,10 @@ type Querier interface {
 	GetWFHRequestByMemberAndDate(ctx context.Context, arg GetWFHRequestByMemberAndDateParams) (GetWFHRequestByMemberAndDateRow, error)
 	GetWFHRequestsByDate(ctx context.Context, julianday interface{}) ([]GetWFHRequestsByDateRow, error)
 	GetWFHRequestsByDateAndStatus(ctx context.Context, arg GetWFHRequestsByDateAndStatusParams) ([]GetWFHRequestsByDateAndStatusRow, error)
+	// The requests whose date falls in the range. The dashboard needs the
+	// whole window at once; asking for one date at a time meant two
+	// queries per day of the matrix.
+	GetWFHRequestsByDateRange(ctx context.Context, arg GetWFHRequestsByDateRangeParams) ([]GetWFHRequestsByDateRangeRow, error)
 	GetWFHRequestsByMember(ctx context.Context, memberID string) ([]GetWFHRequestsByMemberRow, error)
 	GetWFHRequestsByMemberAndPeriod(ctx context.Context, arg GetWFHRequestsByMemberAndPeriodParams) ([]GetWFHRequestsByMemberAndPeriodRow, error)
 	GetWFHRequestsVoluntaryInPeriod(ctx context.Context, arg GetWFHRequestsVoluntaryInPeriodParams) ([]GetWFHRequestsVoluntaryInPeriodRow, error)
@@ -239,6 +243,7 @@ type Querier interface {
 	MarkOutboxFailed(ctx context.Context, arg MarkOutboxFailedParams) (sql.Result, error)
 	MarkOutboxSent(ctx context.Context, id string) (sql.Result, error)
 	PruneCoPresenceOlderThan(ctx context.Context, julianday interface{}) (sql.Result, error)
+	PurgeSentOutboxEntries(ctx context.Context, julianday interface{}) (sql.Result, error)
 	PurgeWFHRequestsBefore(ctx context.Context, julianday interface{}) (sql.Result, error)
 	ReactivateUser(ctx context.Context, id string) (User, error)
 	RecordWFHCoPresencePair(ctx context.Context, arg RecordWFHCoPresencePairParams) (sql.Result, error)

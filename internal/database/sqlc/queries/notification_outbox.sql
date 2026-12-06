@@ -52,3 +52,6 @@ SELECT id, event_kind, channel, recipient, recipient_name, subject, body, unsubs
        attempts, last_error, next_attempt_at, status, created_at, sent_at
 FROM notification_outbox
 WHERE id = ?;
+
+-- name: PurgeSentOutboxEntries :execresult
+DELETE FROM notification_outbox WHERE julianday(created_at) < julianday(?) AND status = 'sent';

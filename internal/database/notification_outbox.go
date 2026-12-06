@@ -107,6 +107,22 @@ func (db *DB) MarkOutboxSent(ctx context.Context, id string) error {
 	return err
 }
 
+// PurgeSentOutboxEntries deletes delivered rows created before the
+// cutoff. The outbox otherwise grew without bound: every notification
+// kept its recipient, name, rendered body and unsubscribe URL for
+// ever.
+//
+// Only delivered rows are removed. A pending row is the queue, and a
+// dead row is the record of a delivery that failed — the operator
+// needs to see those.
+func (db *DB) PurgeSentOutboxEntries(ctx context.Context, cutoff time.Time) (int64, error) {
+	res, err := db.queries.PurgeSentOutboxEntries(ctx, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 // MarkOutboxFailed records a transient delivery failure and schedules the
 // next retry at nextAttempt. It does not change status (the row stays
 // 'pending' so the worker re-picks it up). The nextAttempt timestamp

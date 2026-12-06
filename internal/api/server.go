@@ -40,8 +40,9 @@ const (
 	serverReadTimeout       = 15 * time.Second
 	serverWriteTimeout      = 15 * time.Second
 	serverIdleTimeout       = 60 * time.Second
-	sessionCleanupInterval  = 1 * time.Hour  // Clean up expired sessions every hour.
-	leaveCleanupInterval    = 24 * time.Hour // Clean up expired leave records once a day.
+	sessionCleanupInterval  = 1 * time.Hour       // Clean up expired sessions every hour.
+	leaveCleanupInterval    = 24 * time.Hour      // Clean up expired leave records once a day.
+	outboxRetention         = 30 * 24 * time.Hour // How long a delivered notification is kept.
 	shutdownTimeout         = 30 * time.Second
 	defaultTokenRatePerIP   = 30   // token bucket capacity per IP for /api/v1/tokens/*
 	defaultTokenRateRefillS = 60.0 // seconds over which a full bucket refills
@@ -305,25 +306,41 @@ func (s *Server) HolidayChecker() func(time.Time) bool {
 
 // startLeaveCleanup starts a background goroutine that deletes expired leave records daily.
 func (s *Server) startLeaveCleanup() {
-	slog.Info("starting leave record cleanup task")
+	slog.Info("starting daily cleanup task")
 	ticker := time.NewTicker(leaveCleanupInterval)
 	go func() {
 		defer ticker.Stop()
 		// Run immediately on start.
-		if err := s.db.DeleteExpiredLeaveRecords(s.cleanupCtx); err != nil {
-			slog.Error("leave cleanup error", "error", err)
-		}
+		s.runDailyCleanup()
 		for {
 			select {
 			case <-ticker.C:
-				if err := s.db.DeleteExpiredLeaveRecords(s.cleanupCtx); err != nil {
-					slog.Error("leave cleanup error", "error", err)
-				}
+				s.runDailyCleanup()
 			case <-s.cleanupCtx.Done():
 				return
 			}
 		}
 	}()
+}
+
+// runDailyCleanup does the once-a-day housekeeping: expired leave
+// records, and delivered notification outbox rows older than the
+// retention window. The outbox purge is what keeps that table
+// bounded — without it every notification kept its recipient and
+// rendered body for ever.
+func (s *Server) runDailyCleanup() {
+	if err := s.db.DeleteExpiredLeaveRecords(s.cleanupCtx); err != nil {
+		slog.Error("leave cleanup error", "error", err)
+	}
+	cutoff := time.Now().UTC().Add(-outboxRetention)
+	deleted, err := s.db.PurgeSentOutboxEntries(s.cleanupCtx, cutoff)
+	if err != nil {
+		slog.Error("outbox purge error", "error", err)
+		return
+	}
+	if deleted > 0 {
+		slog.Info("outbox purge: deleted delivered notifications", "count", deleted, "older_than", cutoff.Format("2006-01-02"))
+	}
 }
 
 func (s *Server) handleShutdownSignals(parentCtx context.Context, srv *http.Server) {

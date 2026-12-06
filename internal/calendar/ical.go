@@ -512,7 +512,7 @@ func (g *ICalGenerator) AddLeaveEvent(memberName string, leaveType string, start
 // operators can reference per-day fields.
 func (g *ICalGenerator) AddLeaveEventWithSnapshot(memberName string, leaveType string, startDate, endDate time.Time, snap *presenceSnapshot) error {
 	// The UID carried the raw name: a CR in it produced a forged
-	// line, even though the summary and description were sanitised.
+	// line, even though the summary and description were sanitized.
 	event := g.calendar.AddEvent(fmt.Sprintf("leave-%s-%d", strings.ToLower(sanitizeICalText(memberName)), startDate.Unix()))
 
 	// Set event times (all day event)
@@ -591,7 +591,7 @@ func (g *ICalGenerator) AddWFHEvent(memberName string, date time.Time, origin st
 func (g *ICalGenerator) AddWFHEventWithSnapshot(memberName string, date time.Time, origin string, adminMarked bool, snap *presenceSnapshot) error {
 	// The name reaches the UID, the summary and the description, and
 	// the ICS library escapes LF but not CR — so a CR in a name would
-	// emit a forged SUMMARY line. Sanitise once, use it everywhere.
+	// emit a forged SUMMARY line. Sanitize once, use it everywhere.
 	safeName := sanitizeICalText(memberName)
 	event := g.calendar.AddEvent(fmt.Sprintf("wfh-%s-%d", strings.ToLower(safeName), date.Unix()))
 

@@ -111,3 +111,53 @@ func TestAddLeaveEventWithSnapshot_StripsControlCharsFromLeaveType(t *testing.T)
 			"forged leave summary must not appear on its own line: %q", line)
 	}
 }
+
+// TestAddWFHEventWithSnapshot_StripsControlCharsFromName is the
+// parallel test for the WFH event path. The ICS library escapes LF
+// but not CR, so a name carrying a bare CR produced a forged
+// SUMMARY line in the member's own feed. The UID carried the raw
+// name too.
+func TestAddWFHEventWithSnapshot_StripsControlCharsFromName(t *testing.T) {
+	g := NewICalGenerator()
+	const malicious = "Ali\rSUMMARY:forged"
+
+	err := g.AddWFHEventWithSnapshot(malicious,
+		time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC), "ad_hoc", false,
+		&presenceSnapshot{Date: "2026-01-15"})
+	require.NoError(t, err)
+
+	serialized, err := g.Serialize()
+	require.NoError(t, err)
+
+	for line := range strings.SplitSeq(serialized, "\n") {
+		trimmed := strings.TrimRight(line, "\r")
+		assert.False(t, strings.HasPrefix(trimmed, "SUMMARY:forged"),
+			"a bare CR must not start a new ICS property line, got: %s", trimmed)
+	}
+	assert.NotContains(t, serialized, "Ali\r",
+		"no CR may survive into the serialized ICS")
+}
+
+// TestAddHolidayWithSnapshot_StripsControlCharsFromName is the same
+// check for the holiday path: the name comes from an external iCal
+// feed, which may be fetched over http.
+func TestAddHolidayWithSnapshot_StripsControlCharsFromName(t *testing.T) {
+	g := NewICalGenerator()
+	const malicious = "Xmas\rSUMMARY:forged"
+
+	err := g.AddHolidayWithSnapshot(malicious,
+		time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC),
+		&presenceSnapshot{Date: "2026-12-25"})
+	require.NoError(t, err)
+
+	serialized, err := g.Serialize()
+	require.NoError(t, err)
+
+	for line := range strings.SplitSeq(serialized, "\n") {
+		trimmed := strings.TrimRight(line, "\r")
+		assert.False(t, strings.HasPrefix(trimmed, "SUMMARY:forged"),
+			"a bare CR must not start a new ICS property line, got: %s", trimmed)
+	}
+	assert.NotContains(t, serialized, "Xmas\r",
+		"no CR may survive into the serialized ICS")
+}

@@ -50,7 +50,7 @@ func TestChannelNotifier_EndToEnd_WritesOutboxRowsForRealRecipient(t *testing.T)
 	})
 
 	// One outbox row, addressed to Bob, with rendered content.
-	rows, err := db.ClaimDueOutboxEntries(ctx, 10)
+	rows, err := db.ClaimDueOutboxEntries(ctx, 10, 60)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 
@@ -99,7 +99,7 @@ func TestChannelNotifier_EndToEnd_TwoEnabledChannels_WritesTwoRows(t *testing.T)
 		EndDate:         "2026-09-05",
 	})
 
-	rows, err := db.ClaimDueOutboxEntries(ctx, 10)
+	rows, err := db.ClaimDueOutboxEntries(ctx, 10, 60)
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
 
@@ -165,7 +165,7 @@ func TestResolver_RoundTrip_WorkerDeliversOutboxRows(t *testing.T) {
 	worker.drain(ctx)
 
 	// Row should be marked 'sent' now.
-	rows, err := db.ClaimDueOutboxEntries(ctx, 10)
+	rows, err := db.ClaimDueOutboxEntries(ctx, 10, 60)
 	require.NoError(t, err)
 	assert.Empty(t, rows, "row should be in 'sent' state, not claimable")
 

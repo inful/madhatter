@@ -57,7 +57,7 @@ cd madhatter
 # of every page matches what goreleaser / your release pipeline
 # shipped. Without ldflags the binary prints "dev" in the footer.
 go build -ldflags "\
-  -X github.com/inful/madhatter/internal/version.Version=v0.37.0 \
+  -X github.com/inful/madhatter/internal/version.Version=v0.40.0 \
   -X github.com/inful/madhatter/internal/version.Commit=$(git rev-parse --short HEAD) \
   -X github.com/inful/madhatter/internal/version.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   -o support-rota
@@ -67,7 +67,7 @@ go test ./...
 ```
 
 The footer at the bottom of every page renders `{{version}}` as
-`v0.37.0` (or `v0.37.0+abc1234` when a Commit is set), so users can
+`v0.40.0` (or `v0.40.0+abc1234` when a Commit is set), so users can
 see at a glance which build they are looking at when filing a bug.
 GoReleaser is already wired in `.goreleaser.yaml` to inject these
 on tag builds.
@@ -275,7 +275,7 @@ for the full reference (what fires when, the unsubscribe flow, the
 | `NOTIFY_BASE_URL` | `http://localhost:8080` | Used in templates for "view in dashboard" links. |
 | `NOTIFY_PUBLIC_BASE_URL` | _falls back to `NOTIFY_BASE_URL`_ | Externally-visible origin for absolute URLs in emails (one-click unsubscribe links). Should be the public HTTPS host users actually visit. |
 | `NOTIFY_OUTBOX_POLL_INTERVAL` | `30s` | How often the outbox worker checks for due rows. |
-| `NOTIFY_OUTBOX_MAX_ATTEMPTS` | `5` | After this many failures an outbox row is marked `dead`. |
+| `NOTIFY_OUTBOX_MAX_ATTEMPTS` | `7` | After this many failures an outbox row is marked `dead`. With the default backoff that is about 31 minutes of retries. |
 | `NOTIFY_OUTBOX_BACKOFF_BASE` | `30s` | First retry delay. Subsequent retries double, capped at 1h. |
 
 #### Error reporting

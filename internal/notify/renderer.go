@@ -61,6 +61,11 @@ func newRenderer(baseURL string, unsubscribeURL func(memberID string) string) (*
 		EventSwapCancelled,
 		EventWFHStateChange,
 		EventCoverAssigned,
+		// The pending-approval templates are embedded, but the kind was
+		// missing here, so render() failed with "no subject template
+		// registered" and the notifier silently skipped every admin —
+		// nobody was ever told a new user was waiting.
+		EventUserPendingApproval,
 	} {
 		subjectName := filepath.Base(kind) + ".subject.tmpl"
 		bodyName := filepath.Base(kind) + ".body.tmpl"

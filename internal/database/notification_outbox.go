@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -77,8 +78,19 @@ func (db *DB) EnqueueOutboxEntry(ctx context.Context, eventKind, channel, recipi
 // ClaimDueOutboxEntries returns up to limit pending outbox rows whose
 // next_attempt_at is in the past, oldest first. The caller is responsible
 // for marking each row sent, failed, or dead after dispatch.
-func (db *DB) ClaimDueOutboxEntries(ctx context.Context, limit int) ([]OutboxEntry, error) {
-	rows, err := db.queries.ClaimDueOutboxEntries(ctx, int64(limit))
+//
+// The rows are claimed, not just read: next_attempt_at is pushed
+// leaseSeconds into the future, so a row that is still being sent is
+// not handed out again — not by a second worker, and not by the next
+// poll of the same worker when the send takes longer than the poll
+// interval. A row whose send never completes (the process is killed
+// mid-send) becomes due again when the lease expires, so it is
+// retried rather than lost.
+func (db *DB) ClaimDueOutboxEntries(ctx context.Context, limit int, leaseSeconds int) ([]OutboxEntry, error) {
+	rows, err := db.queries.ClaimDueOutboxEntries(ctx, sqlc.ClaimDueOutboxEntriesParams{
+		LeaseSeconds: sql.NullString{String: strconv.Itoa(leaseSeconds), Valid: true},
+		BatchLimit:   int64(limit),
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -93,6 +105,22 @@ func (db *DB) ClaimDueOutboxEntries(ctx context.Context, limit int) ([]OutboxEnt
 func (db *DB) MarkOutboxSent(ctx context.Context, id string) error {
 	_, err := db.queries.MarkOutboxSent(ctx, id)
 	return err
+}
+
+// PurgeSentOutboxEntries deletes delivered rows created before the
+// cutoff. The outbox otherwise grew without bound: every notification
+// kept its recipient, name, rendered body and unsubscribe URL for
+// ever.
+//
+// Only delivered rows are removed. A pending row is the queue, and a
+// dead row is the record of a delivery that failed — the operator
+// needs to see those.
+func (db *DB) PurgeSentOutboxEntries(ctx context.Context, cutoff time.Time) (int64, error) {
+	res, err := db.queries.PurgeSentOutboxEntries(ctx, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // MarkOutboxFailed records a transient delivery failure and schedules the

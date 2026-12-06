@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/inful/madhatter/internal/auth"
@@ -55,10 +56,25 @@ func (h *Handler) registerRoutes() {
 		})
 	}
 
-	h.router.HandleFunc("/calendar/{token}/ics", h.handleCalendarICS)
-	h.router.HandleFunc("/calendar/{token}/team.ics", h.handleTeamCalendarICS)
-	h.router.HandleFunc("/calendar/{token}/meetings.ics", h.handleMeetingsCalendarICS)
-	h.router.HandleFunc("/calendar/{token}/meetings/{date}.html", h.handleMeetingsDayHTML)
+	// The calendar feeds are public (the subscription token is the
+	// only auth) and each request walks ~90 days of presence data, so
+	// they are rate limited. The bucket is keyed on the token in the
+	// path, not the client IP: behind the ingress proxy every request
+	// arrives from the proxy's address, so a per-IP limit would be one
+	// shared bucket that any single poller could drain for the whole
+	// team. Per-token bounds each subscriber to itself.
+	feedLimiter := ratelimit.New(calendarFeedRateBurst, calendarFeedRatePerSecond)
+	feedKey := func(r *http.Request) string {
+		return feedTokenFromPath(r.URL.Path)
+	}
+	h.router.With(ratelimit.MiddlewareFactoryWithKey(feedLimiter, feedKey)).
+		HandleFunc("/calendar/{token}/ics", h.handleCalendarICS)
+	h.router.With(ratelimit.MiddlewareFactoryWithKey(feedLimiter, feedKey)).
+		HandleFunc("/calendar/{token}/team.ics", h.handleTeamCalendarICS)
+	h.router.With(ratelimit.MiddlewareFactoryWithKey(feedLimiter, feedKey)).
+		HandleFunc("/calendar/{token}/meetings.ics", h.handleMeetingsCalendarICS)
+	h.router.With(ratelimit.MiddlewareFactoryWithKey(feedLimiter, feedKey)).
+		HandleFunc("/calendar/{token}/meetings/{date}.html", h.handleMeetingsDayHTML)
 	h.router.With(h.safeAuthMiddleware).HandleFunc("/help", h.handleHelp)
 
 	// Public one-click unsubscribe endpoints. The token in the
@@ -232,4 +248,29 @@ func (h *Handler) renderDevelopmentLogin(w http.ResponseWriter, ctx context.Cont
 // Router returns the underlying chi router.
 func (h *Handler) Router() *chi.Mux {
 	return h.router
+}
+
+// Calendar feed rate limit. Each request walks ~90 days of presence
+// data (a materialiser pass and a seat-cap picker pass per date), and
+// the routes are public, so an unbounded poller is both a cheap way to
+// burn the single SQLite writer and a way to keep the whole team's
+// calendars from refreshing. The numbers are generous for real
+// clients: Google and Outlook poll each feed about hourly and
+// occasionally retry in a burst.
+const (
+	calendarFeedRateBurst     = 30
+	calendarFeedRatePerSecond = 1.0
+)
+
+// feedTokenFromPath returns the subscription token segment of a
+// calendar feed path ("/calendar/<token>/..."), or the whole path when
+// it does not have the expected shape — so an unrecognized URL still
+// gets a bucket of its own instead of sharing one.
+func feedTokenFromPath(path string) string {
+	trimmed := strings.TrimPrefix(path, "/calendar/")
+	if trimmed == path {
+		return path
+	}
+	token, _, _ := strings.Cut(trimmed, "/")
+	return token
 }

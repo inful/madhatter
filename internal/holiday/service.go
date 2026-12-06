@@ -183,15 +183,6 @@ type ServiceStatus struct {
 	HolidayCount     int       `json:"holiday_count"`
 }
 
-// GetEnvironmentConfig returns the current environment configuration.
-func GetEnvironmentConfig() map[string]string {
-	urls := LoadHolidayURLsFromEnv()
-	return map[string]string{
-		"HOLIDAY_URLS": fmt.Sprintf("%d URLs configured", len(urls)),
-		"URLS":         fmt.Sprintf("%v", urls),
-	}
-}
-
 // InitializeHolidayService creates and starts the holiday service.
 // This is called during application startup.
 func InitializeHolidayService(db *database.DB) (*Service, error) {

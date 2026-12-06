@@ -694,6 +694,16 @@ func TestReportWFHTodayEndpoint_QuotaExhaustedReturns422(t *testing.T) {
 	// is enough to exhaust the quota deterministically.
 	t.Setenv("WFH_MAX_DAYS_PER_PERIOD", "1")
 
+	// Anchor the period on today, so the current period is always
+	// [today .. today+13]: every day the burn loop picks after today
+	// is both in the future and inside the period. With the
+	// production anchor the period ends on a Sunday, and on a Sunday
+	// it holds no future weekday at all — the burn loop then walked
+	// into the next period and the quota was never exhausted.
+	now := time.Now().UTC()
+	t.Setenv("WFH_PERIOD_ANCHOR",
+		time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).Format("2006-01-02"))
+
 	// Widen the period to 14 days so the period always contains a
 	// future weekday regardless of which weekday today lands on.
 	// With the production 7-day period, today=Friday (period ends
@@ -722,6 +732,9 @@ func TestReportWFHTodayEndpoint_QuotaExhaustedReturns422(t *testing.T) {
 
 	var burned bool
 	for d := today.AddDate(0, 0, 1); !d.After(periodEnd); d = d.AddDate(0, 0, 1) {
+		// The loop is bounded by periodEnd above; this guard makes
+		// the failure explicit instead of letting a row land in the
+		// next period, where it would not count towards the quota.
 		if d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
 			continue
 		}

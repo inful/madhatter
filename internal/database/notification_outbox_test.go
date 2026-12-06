@@ -14,7 +14,8 @@ func TestNotificationOutbox_EnqueueAndGet(t *testing.T) {
 	defer cleanup()
 	ctx := context.Background()
 
-	id, err := db.EnqueueOutboxEntry(ctx,
+	id, err := db.EnqueueOutboxEntry(
+		ctx,
 		"test.event",
 		OutboxChannelEmail,
 		"alice@example.com",
@@ -45,7 +46,8 @@ func TestNotificationOutbox_EnqueueEmptyRecipientName_StoredAsEmpty(t *testing.T
 	defer cleanup()
 	ctx := context.Background()
 
-	id, err := db.EnqueueOutboxEntry(ctx,
+	id, err := db.EnqueueOutboxEntry(
+		ctx,
 		"test.event",
 		OutboxChannelEmail,
 		"alice@example.com",
@@ -80,7 +82,7 @@ func TestNotificationOutbox_UnsubscribeURL_Roundtrip(t *testing.T) {
 	assert.Equal(t, url, got.UnsubscribeURL)
 
 	// The URL must also survive the claim path.
-	claimed, err := db.ClaimDueOutboxEntries(ctx, 10)
+	claimed, err := db.ClaimDueOutboxEntries(ctx, 10, 60)
 	require.NoError(t, err)
 	require.Len(t, claimed, 1)
 	assert.Equal(t, url, claimed[0].UnsubscribeURL)
@@ -101,7 +103,7 @@ func TestNotificationOutbox_ClaimDue_OnlyReturnsDueRows(t *testing.T) {
 	future := time.Now().Add(time.Hour)
 	require.NoError(t, db.MarkOutboxFailed(ctx, futureID, "transient", future))
 
-	claimed, err := db.ClaimDueOutboxEntries(ctx, 10)
+	claimed, err := db.ClaimDueOutboxEntries(ctx, 10, 60)
 	require.NoError(t, err)
 	require.Len(t, claimed, 1)
 	assert.Equal(t, dueID, claimed[0].ID)
@@ -117,7 +119,7 @@ func TestNotificationOutbox_ClaimDue_RespectsLimit(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	claimed, err := db.ClaimDueOutboxEntries(ctx, 2)
+	claimed, err := db.ClaimDueOutboxEntries(ctx, 2, 60)
 	require.NoError(t, err)
 	assert.Len(t, claimed, 2)
 }
@@ -188,7 +190,7 @@ func TestNotificationOutbox_FailedRowsAreDueAfterNextAttempt(t *testing.T) {
 	past := time.Now().Add(-time.Minute)
 	require.NoError(t, db.MarkOutboxFailed(ctx, id, "transient", past))
 
-	claimed, err := db.ClaimDueOutboxEntries(ctx, 10)
+	claimed, err := db.ClaimDueOutboxEntries(ctx, 10, 60)
 	require.NoError(t, err)
 	require.Len(t, claimed, 1)
 	assert.Equal(t, id, claimed[0].ID)
@@ -204,7 +206,7 @@ func TestNotificationOutbox_DeadRowsAreNotClaimed(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, db.MarkOutboxDead(ctx, id, "gave up", time.Now()))
 
-	claimed, err := db.ClaimDueOutboxEntries(ctx, 10)
+	claimed, err := db.ClaimDueOutboxEntries(ctx, 10, 60)
 	require.NoError(t, err)
 	assert.Empty(t, claimed)
 }
@@ -216,4 +218,89 @@ func TestNotificationOutbox_Constants(t *testing.T) {
 	assert.Equal(t, "pending", OutboxStatusPending)
 	assert.Equal(t, "sent", OutboxStatusSent)
 	assert.Equal(t, "dead", OutboxStatusDead)
+}
+
+// TestNotificationOutbox_ClaimDue_LeasesTheClaimedRow pins the claim
+// contract: a claimed row is not handed out again while it is in
+// flight.
+//
+// The claim used to be a plain SELECT, so the next poll of the same
+// worker picked the same row up again while the first send was still
+// running — a send slower than the poll interval was delivered twice,
+// and a restart between the SMTP accept and the "sent" mark re-sent
+// the message.
+func TestNotificationOutbox_ClaimDue_LeasesTheClaimedRow(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	id, err := db.EnqueueOutboxEntry(ctx, "e", OutboxChannelEmail, "a@x", "A", "s", "b", "")
+	require.NoError(t, err)
+
+	first, err := db.ClaimDueOutboxEntries(ctx, 10, 300)
+	require.NoError(t, err)
+	require.Len(t, first, 1)
+	require.Equal(t, id, first[0].ID)
+
+	second, err := db.ClaimDueOutboxEntries(ctx, 10, 300)
+	require.NoError(t, err)
+	require.Empty(t, second, "a claimed row must not be handed out again")
+
+	// The lease expires: the row becomes due again, so a send that
+	// never completed is retried rather than lost.
+	_, err = db.ExecContext(ctx,
+		"UPDATE notification_outbox SET next_attempt_at = datetime('now', '-1 minute') WHERE id = ?", id)
+	require.NoError(t, err)
+
+	third, err := db.ClaimDueOutboxEntries(ctx, 10, 300)
+	require.NoError(t, err)
+	require.Len(t, third, 1, "the row must come back when the lease expires")
+	require.Equal(t, id, third[0].ID)
+}
+
+// TestPurgeSentOutboxEntries_DeletesOnlyOldDeliveredRows pins the
+// retention contract: delivered rows older than the cutoff go, and
+// nothing else does.
+//
+// The outbox kept every row forever — recipient, name, rendered body
+// and unsubscribe URL — so the table grew without bound and the
+// personal data in it was never released. A pending row is the queue
+// and a dead row is the record of a failed delivery, so both stay.
+func TestPurgeSentOutboxEntries_DeletesOnlyOldDeliveredRows(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	oldSent, err := db.EnqueueOutboxEntry(ctx, "e", OutboxChannelEmail, "old@example.com", "Old", "s", "b", "")
+	require.NoError(t, err)
+	require.NoError(t, db.MarkOutboxSent(ctx, oldSent))
+
+	newSent, err := db.EnqueueOutboxEntry(ctx, "e", OutboxChannelEmail, "new@example.com", "New", "s", "b", "")
+	require.NoError(t, err)
+	require.NoError(t, db.MarkOutboxSent(ctx, newSent))
+
+	pending, err := db.EnqueueOutboxEntry(ctx, "e", OutboxChannelEmail, "pending@example.com", "Pending", "s", "b", "")
+	require.NoError(t, err)
+
+	dead, err := db.EnqueueOutboxEntry(ctx, "e", OutboxChannelEmail, "dead@example.com", "Dead", "s", "b", "")
+	require.NoError(t, err)
+	require.NoError(t, db.MarkOutboxDead(ctx, dead, "relay down", time.Now()))
+
+	// Backdate the delivered row so it falls outside the window.
+	_, err = db.ExecContext(ctx,
+		"UPDATE notification_outbox SET created_at = datetime('now', '-40 days') WHERE id = ?", oldSent)
+	require.NoError(t, err)
+
+	deleted, err := db.PurgeSentOutboxEntries(ctx, time.Now().UTC().Add(-30*24*time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), deleted, "only the old delivered row may be deleted")
+
+	_, err = db.GetOutboxEntry(ctx, oldSent)
+	require.Error(t, err, "the old delivered row must be gone")
+	_, err = db.GetOutboxEntry(ctx, newSent)
+	require.NoError(t, err, "a recent delivered row must survive")
+	_, err = db.GetOutboxEntry(ctx, pending)
+	require.NoError(t, err, "a pending row must survive")
+	_, err = db.GetOutboxEntry(ctx, dead)
+	require.NoError(t, err, "a dead row must survive: it is the record of a failed delivery")
 }

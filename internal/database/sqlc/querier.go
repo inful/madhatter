@@ -29,15 +29,23 @@ type Querier interface {
 	// lexicographic compare fails for the boundary date, so a swap
 	// dated today gets auto-cancelled on every tick. See v0.31.5.
 	CancelExpiredSwaps(ctx context.Context, julianday interface{}) (sql.Result, error)
-	// Atomically claim a batch of due rows by bumping next_attempt_at far into
-	// the future, so concurrent workers don't pick the same row.
+	// Claim a batch of due rows by pushing next_attempt_at into the
+	// future (a lease), so a row that is still in flight is not handed
+	// out again: not by a second worker, and not by the next poll of the
+	// same worker when the send takes longer than the poll interval. The
+	// previous version was a plain SELECT, so the same row was claimed
+	// again while the first send was still running, and a restart
+	// between the SMTP accept and MarkOutboxSent re-sent the message.
 	//
-	// The datetime() wrapper normalises the stored ISO-8601 value (which the
-	// ncruces/go-sqlite3 driver writes for time.Time arguments) into the
-	// same YYYY-MM-DD HH:MM:SS form that datetime('now') returns, so the
-	// comparison is meaningful. Without this normalisation SQLite compares
-	// strings and 'T' > ' ' lexically, so no row would ever be due.
-	ClaimDueOutboxEntries(ctx context.Context, limit int64) ([]NotificationOutbox, error)
+	// The datetime() wrapper normalises the stored ISO-8601 value (which
+	// the ncruces/go-sqlite3 driver writes for time.Time arguments) into
+	// the same YYYY-MM-DD HH:MM:SS form that datetime('now') returns, so
+	// the comparison is meaningful. Without this normalisation SQLite
+	// compares strings and 'T' > ' ' lexically, so no row would ever be due.
+	ClaimDueOutboxEntries(ctx context.Context, arg ClaimDueOutboxEntriesParams) ([]NotificationOutbox, error)
+	// Same datetime() normalisation as GetAPITokenByHash: with a raw
+	// string compare against CURRENT_TIMESTAMP no expired row ever
+	// matched, so this delete was a no-op and expired tokens accumulated.
 	CleanupExpiredTokens(ctx context.Context) (sql.Result, error)
 	CountAdmins(ctx context.Context) (int64, error)
 	CountApprovedWFHByDate(ctx context.Context, julianday interface{}) (int64, error)
@@ -109,6 +117,12 @@ type Querier interface {
 	// ad-hoc HandleLeaveChange left them as) and the reassign columns
 	// are populated by the subsequent UPDATE.
 	EnsureReassignmentAnchorRow(ctx context.Context) error
+	// The datetime() wrapper is required: the driver writes expires_at as
+	// RFC3339 with an offset ("2026-12-03T22:26:18.118295+01:00") while
+	// CURRENT_TIMESTAMP is "2026-12-03 23:31:04". Without normalisation
+	// SQLite compares the two as strings, and 'T' > ' ' in ASCII, so an
+	// expired token compared as "not expired" and authenticated. Same
+	// trap is documented in notification_outbox.sql.
 	GetAPITokenByHash(ctx context.Context, tokenHash string) (ApiToken, error)
 	GetAPITokenByID(ctx context.Context, id string) (ApiToken, error)
 	GetAPITokensByUser(ctx context.Context, userID string) ([]ApiToken, error)
@@ -203,6 +217,10 @@ type Querier interface {
 	GetWFHRequestByMemberAndDate(ctx context.Context, arg GetWFHRequestByMemberAndDateParams) (GetWFHRequestByMemberAndDateRow, error)
 	GetWFHRequestsByDate(ctx context.Context, julianday interface{}) ([]GetWFHRequestsByDateRow, error)
 	GetWFHRequestsByDateAndStatus(ctx context.Context, arg GetWFHRequestsByDateAndStatusParams) ([]GetWFHRequestsByDateAndStatusRow, error)
+	// The requests whose date falls in the range. The dashboard needs the
+	// whole window at once; asking for one date at a time meant two
+	// queries per day of the matrix.
+	GetWFHRequestsByDateRange(ctx context.Context, arg GetWFHRequestsByDateRangeParams) ([]GetWFHRequestsByDateRangeRow, error)
 	GetWFHRequestsByMember(ctx context.Context, memberID string) ([]GetWFHRequestsByMemberRow, error)
 	GetWFHRequestsByMemberAndPeriod(ctx context.Context, arg GetWFHRequestsByMemberAndPeriodParams) ([]GetWFHRequestsByMemberAndPeriodRow, error)
 	GetWFHRequestsVoluntaryInPeriod(ctx context.Context, arg GetWFHRequestsVoluntaryInPeriodParams) ([]GetWFHRequestsVoluntaryInPeriodRow, error)
@@ -225,6 +243,7 @@ type Querier interface {
 	MarkOutboxFailed(ctx context.Context, arg MarkOutboxFailedParams) (sql.Result, error)
 	MarkOutboxSent(ctx context.Context, id string) (sql.Result, error)
 	PruneCoPresenceOlderThan(ctx context.Context, julianday interface{}) (sql.Result, error)
+	PurgeSentOutboxEntries(ctx context.Context, julianday interface{}) (sql.Result, error)
 	PurgeWFHRequestsBefore(ctx context.Context, julianday interface{}) (sql.Result, error)
 	ReactivateUser(ctx context.Context, id string) (User, error)
 	RecordWFHCoPresencePair(ctx context.Context, arg RecordWFHCoPresencePairParams) (sql.Result, error)

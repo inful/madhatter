@@ -51,7 +51,7 @@ type EmailConfig struct {
 // OutboxConfig controls the outbox worker.
 type OutboxConfig struct {
 	PollInterval time.Duration // default 30s
-	MaxAttempts  int           // default 5
+	MaxAttempts  int           // default 7
 	BackoffBase  time.Duration // default 30s, cap 1h
 }
 
@@ -59,8 +59,13 @@ type OutboxConfig struct {
 // the mnd linter rule doesn't fire on literal durations.
 const (
 	defaultOutboxPollInterval = 30 * time.Second
-	defaultOutboxMaxAttempts  = 5
-	defaultOutboxBackoffBase  = 30 * time.Second
+	// Seven attempts with the 30s base: 30 + 60 + 120 + 240 + 480
+	// + 960 seconds ≈ 31 minutes of retries, which is the window the
+	// docs and the code comments describe. Five attempts only
+	// reached 7.5 minutes, so a ten-minute provider incident killed
+	// every queued notification.
+	defaultOutboxMaxAttempts = 7
+	defaultOutboxBackoffBase = 30 * time.Second
 )
 
 // LoadConfigFromEnv reads the notify configuration from the process

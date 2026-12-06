@@ -25,7 +25,7 @@ func TestLoadConfigFromEnv_Defaults(t *testing.T) {
 	assert.False(t, cfg.Email.Enabled)
 	assert.Equal(t, "MadHatter Rota <noreply@example.com>", cfg.Email.From)
 	assert.Equal(t, 30*time.Second, cfg.Outbox.PollInterval)
-	assert.Equal(t, 5, cfg.Outbox.MaxAttempts)
+	assert.Equal(t, 7, cfg.Outbox.MaxAttempts)
 	assert.Equal(t, 30*time.Second, cfg.Outbox.BackoffBase)
 }
 

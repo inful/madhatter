@@ -133,6 +133,13 @@ func (m *Middleware) authenticateOptional(r *http.Request) (*sqlc.GetSessionByTo
 		return nil, false
 	}
 
+	// The cookie path rejects a deactivated user (ValidateSession
+	// checks is_active); the bearer path must do the same, or
+	// deactivating someone leaves their API tokens working.
+	if !user.IsActive.Valid || user.IsActive.Int64 == 0 {
+		return nil, false
+	}
+
 	// Best-effort: update last used timestamp.
 	_, _ = m.sessionManager.db.UpdateAPITokenLastUsed(r.Context(), storedToken.ID)
 

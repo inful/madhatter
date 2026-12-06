@@ -511,7 +511,9 @@ func (g *ICalGenerator) AddLeaveEvent(memberName string, leaveType string, start
 // leave templates. The snapshot is embedded in the template data so
 // operators can reference per-day fields.
 func (g *ICalGenerator) AddLeaveEventWithSnapshot(memberName string, leaveType string, startDate, endDate time.Time, snap *presenceSnapshot) error {
-	event := g.calendar.AddEvent(fmt.Sprintf("leave-%s-%d", strings.ToLower(memberName), startDate.Unix()))
+	// The UID carried the raw name: a CR in it produced a forged
+	// line, even though the summary and description were sanitized.
+	event := g.calendar.AddEvent(fmt.Sprintf("leave-%s-%d", strings.ToLower(sanitizeICalText(memberName)), startDate.Unix()))
 
 	// Set event times (all day event)
 	event.SetAllDayStartAt(startDate)
@@ -587,15 +589,19 @@ func (g *ICalGenerator) AddWFHEvent(memberName string, date time.Time, origin st
 // template data so operators can reference per-day fields
 // (OnSite, OnLeave, WFH, etc.) just like the leave and HAT events.
 func (g *ICalGenerator) AddWFHEventWithSnapshot(memberName string, date time.Time, origin string, adminMarked bool, snap *presenceSnapshot) error {
-	event := g.calendar.AddEvent(fmt.Sprintf("wfh-%s-%d", strings.ToLower(memberName), date.Unix()))
+	// The name reaches the UID, the summary and the description, and
+	// the ICS library escapes LF but not CR — so a CR in a name would
+	// emit a forged SUMMARY line. Sanitize once, use it everywhere.
+	safeName := sanitizeICalText(memberName)
+	event := g.calendar.AddEvent(fmt.Sprintf("wfh-%s-%d", strings.ToLower(safeName), date.Unix()))
 
 	// All-day event spanning the single WFH day. End date is
 	// exclusive in iCalendar, so add 24h.
 	event.SetAllDayStartAt(date)
 	event.SetAllDayEndAt(date.Add(hoursPerDay * time.Hour))
 
-	summary := fmt.Sprintf("%s - WFH", memberName)
-	baseText := fmt.Sprintf("%s is working from home", memberName)
+	summary := fmt.Sprintf("%s - WFH", safeName)
+	baseText := fmt.Sprintf("%s is working from home", safeName)
 	if adminMarked {
 		// Append a clear "marked by admin" note so the calendar
 		// subscriber can tell a self-requested day from a
@@ -627,7 +633,7 @@ func (g *ICalGenerator) AddWFHEventWithSnapshot(memberName string, date time.Tim
 		presenceSnapshot: *snap,
 		Summary:          summary,
 		BaseText:         baseText,
-		MemberName:       memberName,
+		MemberName:       safeName,
 		Date:             date.Format("2006-01-02"),
 		AdminMarked:      adminMarked,
 		Origin:           origin,
@@ -770,7 +776,10 @@ func (g *ICalGenerator) AddHolidayWithSnapshot(name string, date time.Time, snap
 	event.SetAllDayStartAt(date)
 	event.SetAllDayEndAt(date.Add(hoursPerDay * time.Hour))
 
-	summary := fmt.Sprintf("Office Closed - %s", name)
+	// The holiday name comes from an external iCal feed, which may be
+	// fetched over http — the same CR-injection risk as a member name.
+	safeName := sanitizeICalText(name)
+	summary := fmt.Sprintf("Office Closed - %s", safeName)
 	baseText := "Support rota is not scheduled on this day"
 	event.SetSummary(summary)
 
@@ -781,7 +790,7 @@ func (g *ICalGenerator) AddHolidayWithSnapshot(name string, date time.Time, snap
 		presenceSnapshot: *snap,
 		Summary:          summary,
 		BaseText:         baseText,
-		Name:             name,
+		Name:             safeName,
 		Date:             date.Format("2006-01-02"),
 	}
 

@@ -245,3 +245,24 @@ func TestRenderer_EnvKeyFor(t *testing.T) {
 func writeFile(path, content string) error {
 	return os.WriteFile(path, []byte(content), 0o600)
 }
+
+// TestRenderer_RendersPendingApproval pins the event kind that was
+// missing from the registered list: its templates are embedded, but
+// without the kind render() failed with "no subject template
+// registered" and the notifier silently skipped every admin, so
+// nobody was ever told a new user was waiting for approval.
+func TestRenderer_RendersPendingApproval(t *testing.T) {
+	r, err := newRenderer("https://rota.example.com", nil)
+	require.NoError(t, err)
+
+	subject, body, err := r.render(EventUserPendingApproval, UserPendingApprovalEvent{
+		UserID:    "user-1",
+		UserName:  "New Person",
+		UserEmail: "new@example.com",
+		Provider:  "forgejo",
+	}, "member-1")
+	require.NoError(t, err, "the pending-approval kind must have templates registered")
+
+	assert.Contains(t, subject, "New Person")
+	assert.Contains(t, body, "new@example.com")
+}

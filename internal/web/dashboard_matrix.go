@@ -201,15 +201,11 @@ func (h *Handler) getUpcomingPresence(ctx context.Context) ([]presenceDay, error
 	return h.getUpcomingPresenceFrom(ctx, time.Now())
 }
 
-// getAssignedMember fetches the assigned member and swap status for
-// a given date. It returns the member, whether the assignment was
-// swapped, and the selected assignment ID.
-func (h *Handler) getAssignedMember(ctx context.Context, dateStr string, memberMap map[string]database.TeamMember) (*database.TeamMember, bool, string) {
-	assignments, err := h.db.GetAssignmentsByDate(ctx, dateStr)
-	if err != nil {
-		return nil, false, ""
-	}
-
+// getAssignedMember picks the assigned member and swap status for a
+// given date from the assignments already loaded for the window. It
+// returns the member, whether the assignment was swapped, and the
+// selected assignment ID.
+func getAssignedMember(assignments []database.RotaAssignment, memberMap map[string]database.TeamMember) (*database.TeamMember, bool, string) {
 	// Prioritize cover assignment - they're the one actually doing support.
 	for i := range assignments {
 		if assignments[i].IsCover {
@@ -250,6 +246,89 @@ func buildPresenceList(memberMap map[string]database.TeamMember, onLeave map[str
 	return present
 }
 
+// windowLookaheadDays is how far past the first day the presence
+// window reaches. The matrix shows weekDaysCount business days,
+// which is at most 14 calendar days; 20 leaves a margin.
+const windowLookaheadDays = 20
+
+// leaveStatusCompleted is the status the leave queries treat as
+// "no longer a leave" — GetLeaveByDate filters it out, so the
+// in-memory grouping filters it out too.
+const leaveStatusCompleted = "completed"
+
+// assignmentsByDate loads the rota assignments for the window once
+// and groups them by date.
+func (h *Handler) assignmentsByDate(ctx context.Context, start, end string) (map[string][]database.RotaAssignment, error) {
+	assignments, err := h.db.GetAssignmentsByDateRange(ctx, start, end)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]database.RotaAssignment)
+	for i := range assignments {
+		out[assignments[i].Date] = append(out[assignments[i].Date], assignments[i])
+	}
+	return out, nil
+}
+
+// leavesByDate loads the leave records once and groups them by the
+// days they cover, the way GetLeaveByDate did for a single day. The
+// completed ones are skipped, like that query did.
+func (h *Handler) leavesByDate(ctx context.Context, windowStart, windowEnd time.Time) (map[string][]database.LeaveRecord, error) {
+	records, err := h.db.GetLeaveRecords(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]database.LeaveRecord)
+	for i := range records {
+		rec := records[i]
+		if rec.Status == leaveStatusCompleted {
+			continue
+		}
+		// Only the days inside the window are kept.
+		from := rec.StartDate
+		if from.Before(windowStart) {
+			from = windowStart
+		}
+		to := rec.EndDate
+		if to.After(windowEnd) {
+			to = windowEnd
+		}
+		for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
+			key := d.Format("2006-01-02")
+			out[key] = append(out[key], rec)
+		}
+	}
+	return out, nil
+}
+
+// wfhByDate loads the WFH requests for the window once and groups
+// them by date.
+func (h *Handler) wfhByDate(ctx context.Context, start, end string) (map[string][]database.WFHRequest, error) {
+	requests, err := h.db.GetWFHRequestsByDateRange(ctx, start, end)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]database.WFHRequest)
+	for i := range requests {
+		key := isoDate(requests[i].Date)
+		out[key] = append(out[key], requests[i])
+	}
+	return out, nil
+}
+
+// isoDateLength is the length of a YYYY-MM-DD date.
+const isoDateLength = 10
+
+// isoDate trims a stored date to its YYYY-MM-DD part. The column
+// holds an RFC3339 timestamp when the driver wrote a time.Time
+// ("2026-12-01T00:00:00Z") and a plain date otherwise.
+func isoDate(raw string) string {
+	if len(raw) >= isoDateLength {
+		return raw[:isoDateLength]
+	}
+	return raw
+}
+
 // getUpcomingPresenceFrom assembles the per-day presence slices for
 // the next weekDaysCount business days starting at start. Combines
 // rota assignments, leave, and WFH (approved-explicit + recurring-
@@ -270,6 +349,27 @@ func (h *Handler) getUpcomingPresenceFrom(ctx context.Context, start time.Time) 
 	current := start
 	presence := make([]presenceDay, 0, weekDaysCount)
 
+	// The window's first and last day, so the three sources can be
+	// fetched once instead of once per day: the dashboard used to
+	// run three queries for every day of the matrix.
+	windowStart := start.Format("2006-01-02")
+	windowEnd := current.AddDate(0, 0, windowLookaheadDays).Format("2006-01-02")
+	windowStartTime, _ := time.Parse("2006-01-02", windowStart)
+	windowEndTime, _ := time.Parse("2006-01-02", windowEnd)
+
+	assignmentsByDate, err := h.assignmentsByDate(ctx, windowStart, windowEnd)
+	if err != nil {
+		return nil, err
+	}
+	leavesByDate, err := h.leavesByDate(ctx, windowStartTime, windowEndTime)
+	if err != nil {
+		return nil, err
+	}
+	wfhByDate, err := h.wfhByDate(ctx, windowStart, windowEnd)
+	if err != nil {
+		return nil, err
+	}
+
 	for len(presence) < weekDaysCount {
 		if !h.isBusinessDay(current) {
 			current = current.AddDate(0, 0, 1)
@@ -277,21 +377,14 @@ func (h *Handler) getUpcomingPresenceFrom(ctx context.Context, start time.Time) 
 		}
 
 		dateStr := current.Format("2006-01-02")
-		assigned, assignedSwapped, assignedID := h.getAssignedMember(ctx, dateStr, memberMap)
+		assigned, assignedSwapped, assignedID := getAssignedMember(assignmentsByDate[dateStr], memberMap)
 		assignedSwapInfo := ""
 		if assignedSwapped {
 			assignedSwapInfo = h.getAssignedSwapInfo(ctx, assignedID)
 		}
 
-		leaveRecords, leaveErr := h.db.GetLeaveByDate(ctx, dateStr)
-		if leaveErr != nil {
-			return nil, leaveErr
-		}
-
-		wfhRequests, wfhErr := h.db.GetWFHRequestsByDate(ctx, dateStr)
-		if wfhErr != nil {
-			return nil, wfhErr
-		}
+		leaveRecords := leavesByDate[dateStr]
+		wfhRequests := wfhByDate[dateStr]
 
 		away := make([]presenceLeave, 0, len(leaveRecords))
 		onLeave := make(map[string]struct{})

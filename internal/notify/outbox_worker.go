@@ -20,6 +20,14 @@ const MaxBackoff = time.Hour
 // traffic.
 const drainBatchSize = 32
 
+// outboxLeaseSeconds is how long a claimed row is hidden from the
+// next claim. It must be longer than the poll interval and than the
+// SMTP timeout, so a row that is still being sent is never handed
+// out twice. When the lease expires the row becomes due again, so a
+// send that never completed (the process was killed mid-send) is
+// retried rather than lost.
+const outboxLeaseSeconds = 300
+
 // channelResolver returns the Channel registered under the given name.
 // The production resolver is a static map; tests can inject a custom
 // resolver that swaps the channel implementation on demand.
@@ -73,7 +81,8 @@ func (w *Worker) Run(ctx context.Context) {
 	ticker := time.NewTicker(w.cfg.PollInterval)
 	defer ticker.Stop()
 
-	w.logger.Info("notify worker started",
+	w.logger.Info(
+		"notify worker started",
 		slog.Duration("poll_interval", w.cfg.PollInterval),
 		slog.Int("max_attempts", w.cfg.MaxAttempts),
 	)
@@ -97,7 +106,7 @@ func (w *Worker) Run(ctx context.Context) {
 // than being a private helper) so tests can drive a single drain
 // deterministically without depending on the ticker.
 func (w *Worker) drain(ctx context.Context) {
-	rows, err := w.db.ClaimDueOutboxEntries(ctx, drainBatchSize)
+	rows, err := w.db.ClaimDueOutboxEntries(ctx, drainBatchSize, outboxLeaseSeconds)
 	if err != nil {
 		w.logger.Warn("notify worker: claim due entries failed",
 			slog.String("err", err.Error()))
@@ -122,7 +131,8 @@ func (w *Worker) dispatch(ctx context.Context, row database.OutboxEntry) {
 		// for channels it knows about, but defensive coding costs
 		// little.
 		_ = w.db.MarkOutboxDead(ctx, row.ID, "unknown channel: "+row.Channel, time.Now())
-		w.logger.Warn("notify worker: unknown channel",
+		w.logger.Warn(
+			"notify worker: unknown channel",
 			slog.String("id", row.ID),
 			slog.String("channel", row.Channel),
 		)
@@ -152,7 +162,12 @@ func (w *Worker) dispatch(ctx context.Context, row database.OutboxEntry) {
 	attempts := row.Attempts + 1
 	if attempts >= w.cfg.MaxAttempts {
 		_ = w.db.MarkOutboxDead(ctx, row.ID, err.Error(), time.Now())
-		w.logger.Warn("notify worker: max attempts reached, marking dead",
+		// A dead row is a notification that will not be delivered —
+		// there is no other place it is reported, and the row itself
+		// is kept (the purge only removes delivered rows) so the
+		// failure is still inspectable.
+		w.logger.Error(
+			"notify worker: max attempts reached, marking dead",
 			slog.String("id", row.ID),
 			slog.String("channel", row.Channel),
 			slog.Int("attempts", attempts),
@@ -166,7 +181,8 @@ func (w *Worker) dispatch(ctx context.Context, row database.OutboxEntry) {
 			slog.String("id", row.ID),
 			slog.String("err", markErr.Error()))
 	}
-	w.logger.Info("notify worker: retry scheduled",
+	w.logger.Info(
+		"notify worker: retry scheduled",
 		slog.String("id", row.ID),
 		slog.String("channel", row.Channel),
 		slog.Int("attempts", attempts),

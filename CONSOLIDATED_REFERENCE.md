@@ -102,7 +102,7 @@ running deployment, run:
 ```
 
 This document does not duplicate the schema; doing so would drift on
-every migration (the codebase already has 30 migrations covering
+every migration (the codebase already has 31 migrations covering
 team members, leave records, rota assignments, calendar subscriptions,
 users, sessions, OAuth tokens, API tokens, hat swaps, notification
 outbox and preferences, WFH requests and assignments, WFH co-presence

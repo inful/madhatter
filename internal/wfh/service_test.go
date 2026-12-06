@@ -74,6 +74,24 @@ func testConfig() Config {
 	}
 }
 
+// quotaTestConfig returns a config whose CURRENT period starts today.
+//
+// The production anchor (2026-01-05) tiles the calendar into
+// Monday-to-Sunday periods, so on the last days of a period there is
+// no future weekday left inside it. Tests that burn quota days in
+// "the current period" then either ran past the period end (their
+// rows landed in the next period) or tried to insert a date that had
+// already passed — and failed, on a schedule that depends on the
+// calendar. Anchoring the period on today removes the dependency:
+// the period is always [today .. today+13], so every day a test picks
+// after today is both in the future and inside the period.
+func quotaTestConfig() Config {
+	cfg := testConfig()
+	now := time.Now().UTC()
+	cfg.PeriodAnchor = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+	return cfg
+}
+
 func TestLoadConfigFromEnv_DefaultsAndOverrides(t *testing.T) {
 	cfg := LoadConfigFromEnv()
 	assert.True(t, cfg.Enabled)
@@ -240,7 +258,7 @@ func TestGetQuotaStatus_DateAffinityBoundaryFix(t *testing.T) {
 	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	svc := NewService(db, testConfig())
+	svc := NewService(db, quotaTestConfig())
 
 	// Burn MaxDaysPerPeriod voluntary WFHs at consecutive
 	// business days inside the current period, starting on the
@@ -1129,7 +1147,7 @@ func TestReportToday_QuotaExhausted(t *testing.T) {
 	db, cleanup := setupWFHTestDB(t)
 	defer cleanup()
 
-	cfg := testConfig()
+	cfg := quotaTestConfig()
 	cfg.MaxDaysPerPeriod = 2
 	svc := NewService(db, cfg)
 
@@ -1524,7 +1542,7 @@ func TestQuotaStatus_ReportsOverQuotaBy(t *testing.T) {
 	db, cleanup := setupWFHTestDB(t)
 	defer cleanup()
 
-	cfg := testConfig()
+	cfg := quotaTestConfig()
 	cfg.MaxDaysPerPeriod = 1
 	svc := NewService(db, cfg)
 
@@ -1694,7 +1712,7 @@ func TestGetQuotaStatusForDate_MirrorsCheckQuotaAcrossPeriods(t *testing.T) {
 	db, cleanup := setupWFHTestDB(t)
 	defer cleanup()
 
-	svc := NewService(db, testConfig())
+	svc := NewService(db, quotaTestConfig())
 	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 

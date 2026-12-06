@@ -240,7 +240,47 @@ func (db *DB) GetWFHRequestByMemberAndDate(ctx context.Context, memberID, date s
 	return &result, nil
 }
 
-// GetWFHRequestsByDate returns all WFH requests for a specific date.
+// GetWFHRequestsByDateRange returns the requests whose date falls
+// in [start, end]. The dashboard needs the whole window in one go:
+// asking for one date at a time meant a query per day of the matrix.
+func (db *DB) GetWFHRequestsByDateRange(ctx context.Context, start, end string) ([]WFHRequest, error) {
+	startTime, err := time.Parse("2006-01-02", start)
+	if err != nil {
+		return nil, ErrWFHInvalidDate
+	}
+	endTime, err := time.Parse("2006-01-02", end)
+	if err != nil {
+		return nil, ErrWFHInvalidDate
+	}
+	rows, err := db.queries.GetWFHRequestsByDateRange(ctx, sqlc.GetWFHRequestsByDateRangeParams{
+		Julianday:   startTime,
+		Julianday_2: endTime,
+	})
+	if err != nil {
+		return nil, err
+	}
+	result := make([]WFHRequest, len(rows))
+	for i := range rows {
+		result[i] = wfhFromSQLCFields(wfhFields{
+			ID:            rows[i].ID,
+			MemberID:      rows[i].MemberID,
+			Date:          rows[i].Date,
+			Status:        rows[i].Status,
+			CreatedAt:     rows[i].CreatedAt,
+			SettledAt:     rows[i].SettledAt,
+			WithdrawnBy:   rows[i].WithdrawnBy,
+			WithdrawnAt:   rows[i].WithdrawnAt,
+			IsRecurring:   rows[i].IsRecurring,
+			IsAdminMarked: rows[i].IsAdminMarked,
+			MarkedBy:      rows[i].MarkedBy,
+			MarkedAt:      rows[i].MarkedAt,
+			DenialReason:  rows[i].DenialReason,
+			Origin:        rows[i].Origin,
+		})
+	}
+	return result, nil
+}
+
 func (db *DB) GetWFHRequestsByDate(ctx context.Context, date string) ([]WFHRequest, error) {
 	dateTime, err := time.Parse("2006-01-02", date)
 	if err != nil {

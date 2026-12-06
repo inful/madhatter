@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -44,8 +45,32 @@ func (db *DB) IsHoliday(date time.Time) bool {
 	return db.holidayChecker(date)
 }
 
+// busyTimeoutMs bounds how long a statement waits for another
+// writer's lock before failing with "database is locked".
+//
+// It has to be shorter than the HTTP write timeout (15s,
+// internal/api): a colliding write otherwise blocks the request past
+// the timeout, so the client gets a dead connection instead of an
+// error, and the write is lost. Five seconds is long enough that the
+// background jobs (outbox worker, WFH settle) and a request never
+// trip it in normal operation.
+const busyTimeoutMs = 5000
+
+// dsn returns the driver data source name for a database path.
+//
+// SQLite only parses query parameters (and therefore `_pragma`) when
+// the filename is a URI, so a file path is prefixed with "file:".
+// The in-memory form is left alone: tests rely on the plain
+// ":memory:" spelling.
+func dsn(path string) string {
+	if path == ":memory:" || strings.HasPrefix(path, "file:") {
+		return path
+	}
+	return "file:" + path + "?_pragma=busy_timeout(" + strconv.Itoa(busyTimeoutMs) + ")"
+}
+
 func New(path string) (*DB, error) {
-	db, err := sql.Open("sqlite3", path)
+	db, err := sql.Open("sqlite3", dsn(path))
 	if err != nil {
 		return nil, err
 	}

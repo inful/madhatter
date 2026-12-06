@@ -78,8 +78,8 @@ func TestRunMigrateStatus_FreshDatabase(t *testing.T) {
 
 	assert.Contains(t, report, "Applied version: 0")
 	assert.Contains(t, report, "Dirty:           false")
-	assert.Contains(t, report, "Latest on disk:  30", "project currently has 30 migrations on disk")
-	assert.Contains(t, report, "Pending:         30")
+	assert.Contains(t, report, "Latest on disk:  31", "project currently has 31 migrations on disk")
+	assert.Contains(t, report, "Pending:         31")
 }
 
 // TestRunMigrateStatus_AtVersion pins the partial-application
@@ -94,8 +94,8 @@ func TestRunMigrateStatus_AtVersion(t *testing.T) {
 
 	assert.Contains(t, report, "Applied version: 25")
 	assert.Contains(t, report, "Dirty:           false")
-	assert.Contains(t, report, "Latest on disk:  30")
-	assert.Contains(t, report, "Pending:         5", "5 migrations sit ahead of 25: 26, 27, 28, 29, 30 — but only when 25 is not on disk")
+	assert.Contains(t, report, "Latest on disk:  31")
+	assert.Contains(t, report, "Pending:         6", "6 migrations sit ahead of 25: 26, 27, 28, 29, 30, 31 — but only when 25 is not on disk")
 }
 
 // TestRunMigrateStatus_Dirty pins the "operator must intervene

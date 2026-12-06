@@ -81,6 +81,7 @@ func (h *Handler) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 	h.renderUnsubscribePage(w, unsubscribeOutcome{
 		Status:   unsubscribeStatusDisabled,
 		MemberID: memberID,
+		Token:    token,
 	})
 }
 
@@ -128,9 +129,20 @@ const (
 type unsubscribeOutcome struct {
 	Status   unsubscribeStatus
 	MemberID string
+	// Token is the verified raw token, echoed into the "Resume
+	// notifications" form so the POST can re-verify it. Without it the
+	// form posted an empty token and the button could never work.
+	Token string
 }
 
-var unsubscribePageTmpl = template.Must(template.New("unsubscribe").Parse(`<!DOCTYPE html>
+// unsubscribePageTmpl is the standalone page for the public
+// unsubscribe endpoints. It is not part of the shared template set
+// because these routes have no session and no chrome — but it still
+// needs the csrfToken helper, because the global CSRF middleware
+// requires the field on the resume POST.
+var unsubscribePageTmpl = template.Must(template.New("unsubscribe").
+	Funcs(template.FuncMap{"csrfToken": csrfToken}).
+	Parse(`<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -154,7 +166,8 @@ var unsubscribePageTmpl = template.Must(template.New("unsubscribe").Parse(`<!DOC
   <h1 class="ok">You've been unsubscribed.</h1>
   <p>You won't receive any more email notifications from MadHatter Rota.</p>
   <form method="post" action="/unsubscribe/resume">
-    <input type="hidden" name="token" value="">
+    <input type="hidden" name="token" value="{{ .Token }}">
+    <input type="hidden" name="csrf_token" value="{{ csrfToken }}">
     <p>Changed your mind?
       <button type="submit">Resume notifications</button>
     </p>

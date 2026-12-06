@@ -534,6 +534,76 @@ func (q *Queries) GetWFHRequestsByDateAndStatus(ctx context.Context, arg GetWFHR
 	return items, nil
 }
 
+const getWFHRequestsByDateRange = `-- name: GetWFHRequestsByDateRange :many
+SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+FROM wfh_requests
+WHERE julianday(date) >= julianday(?) AND julianday(date) <= julianday(?)
+ORDER BY created_at ASC
+`
+
+type GetWFHRequestsByDateRangeParams struct {
+	Julianday   interface{} `json:"julianday"`
+	Julianday_2 interface{} `json:"julianday_2"`
+}
+
+type GetWFHRequestsByDateRangeRow struct {
+	ID            string         `json:"id"`
+	MemberID      string         `json:"member_id"`
+	Date          time.Time      `json:"date"`
+	Status        string         `json:"status"`
+	CreatedAt     sql.NullTime   `json:"created_at"`
+	SettledAt     sql.NullTime   `json:"settled_at"`
+	WithdrawnBy   sql.NullString `json:"withdrawn_by"`
+	WithdrawnAt   sql.NullTime   `json:"withdrawn_at"`
+	IsRecurring   int64          `json:"is_recurring"`
+	IsAdminMarked int64          `json:"is_admin_marked"`
+	MarkedBy      sql.NullString `json:"marked_by"`
+	MarkedAt      sql.NullTime   `json:"marked_at"`
+	DenialReason  sql.NullString `json:"denial_reason"`
+	Origin        string         `json:"origin"`
+}
+
+// The requests whose date falls in the range. The dashboard needs the
+// whole window at once; asking for one date at a time meant two
+// queries per day of the matrix.
+func (q *Queries) GetWFHRequestsByDateRange(ctx context.Context, arg GetWFHRequestsByDateRangeParams) ([]GetWFHRequestsByDateRangeRow, error) {
+	rows, err := q.db.QueryContext(ctx, getWFHRequestsByDateRange, arg.Julianday, arg.Julianday_2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetWFHRequestsByDateRangeRow{}
+	for rows.Next() {
+		var i GetWFHRequestsByDateRangeRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MemberID,
+			&i.Date,
+			&i.Status,
+			&i.CreatedAt,
+			&i.SettledAt,
+			&i.WithdrawnBy,
+			&i.WithdrawnAt,
+			&i.IsRecurring,
+			&i.IsAdminMarked,
+			&i.MarkedBy,
+			&i.MarkedAt,
+			&i.DenialReason,
+			&i.Origin,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getWFHRequestsByMember = `-- name: GetWFHRequestsByMember :many
 SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
 FROM wfh_requests

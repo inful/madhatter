@@ -141,7 +141,7 @@ the member to use the resume link from the same email.
 | Variable | Default | Description |
 |---|---|---|
 | `NOTIFY_OUTBOX_POLL_INTERVAL` | `30s` | How often the worker checks for due rows. |
-| `NOTIFY_OUTBOX_MAX_ATTEMPTS` | `5` | After this many failures a row is marked `dead`. |
+| `NOTIFY_OUTBOX_MAX_ATTEMPTS` | `7` | After this many failures a row is marked `dead`. With the default backoff that is about 31 minutes of retries. |
 | `NOTIFY_OUTBOX_BACKOFF_BASE` | `30s` | First retry delay. Subsequent retries double, capped at 1h. |
 
 ### Template overrides

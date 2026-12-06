@@ -12,9 +12,12 @@ import (
 
 const cleanupExpiredTokens = `-- name: CleanupExpiredTokens :execresult
 DELETE FROM api_tokens
-WHERE expires_at < CURRENT_TIMESTAMP AND expires_at IS NOT NULL
+WHERE expires_at IS NOT NULL AND datetime(expires_at) <= datetime('now')
 `
 
+// Same datetime() normalisation as GetAPITokenByHash: with a raw
+// string compare against CURRENT_TIMESTAMP no expired row ever
+// matched, so this delete was a no-op and expired tokens accumulated.
 func (q *Queries) CleanupExpiredTokens(ctx context.Context) (sql.Result, error) {
 	return q.db.ExecContext(ctx, cleanupExpiredTokens)
 }
@@ -71,9 +74,15 @@ SELECT
     id, user_id, name, token_hash, is_active, created_at, expires_at, last_used_at
 FROM api_tokens
 WHERE token_hash = ? AND is_active = 1
-    AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)
+    AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))
 `
 
+// The datetime() wrapper is required: the driver writes expires_at as
+// RFC3339 with an offset ("2026-12-03T22:26:18.118295+01:00") while
+// CURRENT_TIMESTAMP is "2026-12-03 23:31:04". Without normalisation
+// SQLite compares the two as strings, and 'T' > ' ' in ASCII, so an
+// expired token compared as "not expired" and authenticated. Same
+// trap is documented in notification_outbox.sql.
 func (q *Queries) GetAPITokenByHash(ctx context.Context, tokenHash string) (ApiToken, error) {
 	row := q.db.QueryRowContext(ctx, getAPITokenByHash, tokenHash)
 	var i ApiToken

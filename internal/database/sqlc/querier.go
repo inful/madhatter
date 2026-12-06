@@ -38,6 +38,9 @@ type Querier interface {
 	// comparison is meaningful. Without this normalisation SQLite compares
 	// strings and 'T' > ' ' lexically, so no row would ever be due.
 	ClaimDueOutboxEntries(ctx context.Context, limit int64) ([]NotificationOutbox, error)
+	// Same datetime() normalisation as GetAPITokenByHash: with a raw
+	// string compare against CURRENT_TIMESTAMP no expired row ever
+	// matched, so this delete was a no-op and expired tokens accumulated.
 	CleanupExpiredTokens(ctx context.Context) (sql.Result, error)
 	CountAdmins(ctx context.Context) (int64, error)
 	CountApprovedWFHByDate(ctx context.Context, julianday interface{}) (int64, error)
@@ -109,6 +112,12 @@ type Querier interface {
 	// ad-hoc HandleLeaveChange left them as) and the reassign columns
 	// are populated by the subsequent UPDATE.
 	EnsureReassignmentAnchorRow(ctx context.Context) error
+	// The datetime() wrapper is required: the driver writes expires_at as
+	// RFC3339 with an offset ("2026-12-03T22:26:18.118295+01:00") while
+	// CURRENT_TIMESTAMP is "2026-12-03 23:31:04". Without normalisation
+	// SQLite compares the two as strings, and 'T' > ' ' in ASCII, so an
+	// expired token compared as "not expired" and authenticated. Same
+	// trap is documented in notification_outbox.sql.
 	GetAPITokenByHash(ctx context.Context, tokenHash string) (ApiToken, error)
 	GetAPITokenByID(ctx context.Context, id string) (ApiToken, error)
 	GetAPITokensByUser(ctx context.Context, userID string) ([]ApiToken, error)

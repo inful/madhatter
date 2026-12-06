@@ -7,10 +7,14 @@ package email
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
+	"net"
+	"net/mail"
 	"net/smtp"
 	"net/textproto"
 	"strings"
+	"time"
 
 	"github.com/jordan-wright/email"
 
@@ -58,7 +62,6 @@ func (c *Channel) Send(ctx context.Context, msg channels.OutboundMessage) error 
 	m.Subject = msg.Subject
 	m.Text = []byte(msg.Body)
 	m.Headers = textproto.MIMEHeader{}
-
 	// Add per-message headers (e.g. List-Unsubscribe) supplied by
 	// the producer. We set the email's Headers map only when there
 	// is something to set so the empty-map default doesn't
@@ -97,13 +100,105 @@ func (c *Channel) Send(ctx context.Context, msg channels.OutboundMessage) error 
 		return fmt.Errorf("email: send: %w", err)
 	}
 
-	if err := m.Send(c.host, auth); err != nil {
+	raw, err := m.Bytes()
+	if err != nil {
+		return fmt.Errorf("email: build message: %w", err)
+	}
+	from, err := mail.ParseAddress(c.from)
+	if err != nil {
+		return fmt.Errorf("email: bad from address %q: %w", c.from, err)
+	}
+	to, err := mail.ParseAddress(msg.Recipient)
+	if err != nil {
+		return fmt.Errorf("email: bad recipient %q: %w", msg.Recipient, err)
+	}
+
+	// The message is sent over a connection with a deadline, not with
+	// email.Send. net/smtp dials without a timeout and sets no
+	// deadline, so a relay that accepts the connection and never
+	// answers blocks forever — and the outbox worker sends one message
+	// at a time, so one hung relay stopped every notification with no
+	// log line.
+	if err := sendWithDeadline(ctx, c.host, auth, from.Address, []string{to.Address}, raw, sendTimeout); err != nil {
 		// 535 5.7.8 from a provider like Brevo almost always
 		// means the auth identity was wrong. Surface the host
 		// (but not the password) in the log path so the
 		// operator can match the error to their SMTP provider's
 		// docs without grepping the outbox for the host string.
 		return fmt.Errorf("email: send to %s: %w", c.host, err)
+	}
+	return nil
+}
+
+// sendTimeout bounds the whole SMTP conversation: the dial, the
+// greeting, the TLS handshake, the authentication and the message
+// transfer. It is longer than a normal relay round-trip and short
+// enough that a hung relay cannot wedge the worker for the whole
+// retry window.
+const sendTimeout = 30 * time.Second
+
+// sendWithDeadline runs the SMTP conversation over a connection with
+// a deadline on every step. It is the equivalent of net/smtp's
+// SendMail with the timeouts SendMail does not have.
+func sendWithDeadline(ctx context.Context, addr string, auth smtp.Auth, from string, to []string, msg []byte, timeout time.Duration) error {
+	conn, err := net.DialTimeout("tcp", addr, timeout)
+	if err != nil {
+		return fmt.Errorf("dial: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	// One deadline for the whole conversation; it is refreshed before
+	// the data transfer, which is the slow part.
+	_ = conn.SetDeadline(time.Now().Add(timeout))
+
+	// The host goes in without the port, like net/smtp's Dial does:
+	// smtp.PlainAuth only allows credentials over an unencrypted
+	// connection when the server name is exactly "localhost" or
+	// "127.0.0.1", and a name with the port in it fails that check.
+	client, err := smtp.NewClient(conn, smtpHostOnly(addr))
+	if err != nil {
+		return fmt.Errorf("smtp: %w", err)
+	}
+	defer func() { _ = client.Close() }()
+
+	if err := client.Hello("localhost"); err != nil {
+		return fmt.Errorf("hello: %w", err)
+	}
+	if ok, _ := client.Extension("STARTTLS"); ok {
+		if err := client.StartTLS(&tls.Config{ServerName: smtpHostOnly(addr)}); err != nil {
+			return fmt.Errorf("starttls: %w", err)
+		}
+	}
+	if auth != nil {
+		if err := client.Auth(auth); err != nil {
+			return fmt.Errorf("auth: %w", err)
+		}
+	}
+	if err := client.Mail(from); err != nil {
+		return fmt.Errorf("mail: %w", err)
+	}
+	for _, recipient := range to {
+		if err := client.Rcpt(recipient); err != nil {
+			return fmt.Errorf("rcpt: %w", err)
+		}
+	}
+
+	_ = conn.SetDeadline(time.Now().Add(timeout))
+	w, err := client.Data()
+	if err != nil {
+		return fmt.Errorf("data: %w", err)
+	}
+	if _, err := w.Write(msg); err != nil {
+		return fmt.Errorf("write: %w", err)
+	}
+	if err := w.Close(); err != nil {
+		return fmt.Errorf("close: %w", err)
+	}
+	if err := client.Quit(); err != nil {
+		return fmt.Errorf("quit: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("send: %w", err)
 	}
 	return nil
 }

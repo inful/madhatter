@@ -175,7 +175,8 @@ func (n *ChannelNotifier) enqueue(ctx context.Context, eventKind string, event a
 		}
 
 		for channelName := range n.enabled {
-			if _, err := n.db.EnqueueOutboxEntry(ctx,
+			if _, err := n.db.EnqueueOutboxEntry(
+				ctx,
 				eventKind, channelName, email, name, subject, body, unsubscribeURL,
 			); err != nil {
 				n.logger.Warn("notify: enqueue outbox row failed",
@@ -198,7 +199,7 @@ func (n *ChannelNotifier) enqueue(ctx context.Context, eventKind string, event a
 //
 // The malformed-email check uses net/mail.ParseAddress, the same
 // parser the email channel uses downstream. Catching the
-// rejection at enqueue time turns a 5-retry, 30-minute failure
+// rejection at enqueue time turns a 7-retry, 30-minute failure
 // loop into an immediate skip — important for data-entry
 // problems (e.g. a stray env-var name typed into the team form)
 // that would otherwise burn outbox rows for hours.

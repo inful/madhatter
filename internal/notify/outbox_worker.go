@@ -81,7 +81,8 @@ func (w *Worker) Run(ctx context.Context) {
 	ticker := time.NewTicker(w.cfg.PollInterval)
 	defer ticker.Stop()
 
-	w.logger.Info("notify worker started",
+	w.logger.Info(
+		"notify worker started",
 		slog.Duration("poll_interval", w.cfg.PollInterval),
 		slog.Int("max_attempts", w.cfg.MaxAttempts),
 	)
@@ -130,7 +131,8 @@ func (w *Worker) dispatch(ctx context.Context, row database.OutboxEntry) {
 		// for channels it knows about, but defensive coding costs
 		// little.
 		_ = w.db.MarkOutboxDead(ctx, row.ID, "unknown channel: "+row.Channel, time.Now())
-		w.logger.Warn("notify worker: unknown channel",
+		w.logger.Warn(
+			"notify worker: unknown channel",
 			slog.String("id", row.ID),
 			slog.String("channel", row.Channel),
 		)
@@ -160,7 +162,12 @@ func (w *Worker) dispatch(ctx context.Context, row database.OutboxEntry) {
 	attempts := row.Attempts + 1
 	if attempts >= w.cfg.MaxAttempts {
 		_ = w.db.MarkOutboxDead(ctx, row.ID, err.Error(), time.Now())
-		w.logger.Warn("notify worker: max attempts reached, marking dead",
+		// A dead row is a notification that will not be delivered —
+		// there is no other place it is reported, and the row itself
+		// is kept (the purge only removes delivered rows) so the
+		// failure is still inspectable.
+		w.logger.Error(
+			"notify worker: max attempts reached, marking dead",
 			slog.String("id", row.ID),
 			slog.String("channel", row.Channel),
 			slog.Int("attempts", attempts),
@@ -174,7 +181,8 @@ func (w *Worker) dispatch(ctx context.Context, row database.OutboxEntry) {
 			slog.String("id", row.ID),
 			slog.String("err", markErr.Error()))
 	}
-	w.logger.Info("notify worker: retry scheduled",
+	w.logger.Info(
+		"notify worker: retry scheduled",
 		slog.String("id", row.ID),
 		slog.String("channel", row.Channel),
 		slog.Int("attempts", attempts),

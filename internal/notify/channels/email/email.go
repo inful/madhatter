@@ -51,11 +51,9 @@ func New(host, from, identity, user, password string) *Channel {
 // Name implements channels.Channel.
 func (c *Channel) Name() string { return "email" }
 
-// Send implements channels.Channel. It builds a fresh *email.Email per
-// call so headers and recipients never carry state across sends.
-// Errors are returned for the outbox worker to record; transient SMTP
-// failures will be retried with backoff.
-func (c *Channel) Send(ctx context.Context, msg channels.OutboundMessage) error {
+// buildMessage assembles the outgoing email: the headers, the body,
+// and the per-message headers the producer supplied.
+func (c *Channel) buildMessage(msg channels.OutboundMessage) *email.Email {
 	m := email.NewEmail()
 	m.From = c.from
 	m.To = []string{msg.Recipient}
@@ -75,6 +73,15 @@ func (c *Channel) Send(ctx context.Context, msg channels.OutboundMessage) error 
 	for k, v := range msg.Headers {
 		m.Headers.Set(k, v)
 	}
+	return m
+}
+
+// Send implements channels.Channel. It builds a fresh *email.Email per
+// call so headers and recipients never carry state across sends.
+// Errors are returned for the outbox worker to record; transient SMTP
+// failures will be retried with backoff.
+func (c *Channel) Send(ctx context.Context, msg channels.OutboundMessage) error {
+	m := c.buildMessage(msg)
 
 	// Auth: smtp.PlainAuth is a no-op when no fields are set,
 	// leaving the underlying client to attempt anonymous
@@ -141,7 +148,8 @@ const sendTimeout = 30 * time.Second
 // a deadline on every step. It is the equivalent of net/smtp's
 // SendMail with the timeouts SendMail does not have.
 func sendWithDeadline(ctx context.Context, addr string, auth smtp.Auth, from string, to []string, msg []byte, timeout time.Duration) error {
-	conn, err := net.DialTimeout("tcp", addr, timeout)
+	dialer := &net.Dialer{Timeout: timeout}
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return fmt.Errorf("dial: %w", err)
 	}
@@ -161,6 +169,29 @@ func sendWithDeadline(ctx context.Context, addr string, auth smtp.Auth, from str
 	}
 	defer func() { _ = client.Close() }()
 
+	if err := smtpHandshake(client, addr, auth); err != nil {
+		return err
+	}
+	if err := smtpEnvelope(client, from, to); err != nil {
+		return err
+	}
+
+	_ = conn.SetDeadline(time.Now().Add(timeout))
+	if err := smtpBody(client, msg); err != nil {
+		return err
+	}
+	if err := client.Quit(); err != nil {
+		return fmt.Errorf("quit: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("send: %w", err)
+	}
+	return nil
+}
+
+// smtpHandshake says hello, upgrades to TLS when the server offers
+// it, and authenticates.
+func smtpHandshake(client *smtp.Client, addr string, auth smtp.Auth) error {
 	if err := client.Hello("localhost"); err != nil {
 		return fmt.Errorf("hello: %w", err)
 	}
@@ -174,6 +205,11 @@ func sendWithDeadline(ctx context.Context, addr string, auth smtp.Auth, from str
 			return fmt.Errorf("auth: %w", err)
 		}
 	}
+	return nil
+}
+
+// smtpEnvelope names the sender and the recipients.
+func smtpEnvelope(client *smtp.Client, from string, to []string) error {
 	if err := client.Mail(from); err != nil {
 		return fmt.Errorf("mail: %w", err)
 	}
@@ -182,8 +218,11 @@ func sendWithDeadline(ctx context.Context, addr string, auth smtp.Auth, from str
 			return fmt.Errorf("rcpt: %w", err)
 		}
 	}
+	return nil
+}
 
-	_ = conn.SetDeadline(time.Now().Add(timeout))
+// smtpBody writes the message body and closes the data stream.
+func smtpBody(client *smtp.Client, msg []byte) error {
 	w, err := client.Data()
 	if err != nil {
 		return fmt.Errorf("data: %w", err)
@@ -193,12 +232,6 @@ func sendWithDeadline(ctx context.Context, addr string, auth smtp.Auth, from str
 	}
 	if err := w.Close(); err != nil {
 		return fmt.Errorf("close: %w", err)
-	}
-	if err := client.Quit(); err != nil {
-		return fmt.Errorf("quit: %w", err)
-	}
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("send: %w", err)
 	}
 	return nil
 }

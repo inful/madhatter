@@ -31,6 +31,22 @@ const (
 	supportRotaDBPath = "support_rota.db"
 )
 
+// dbPath returns the database file to open: DATABASE_PATH when set,
+// otherwise the historical relative default.
+//
+// The variable was documented and set in the OKE deployment, but
+// nothing read it, so the file always landed in the process working
+// directory. That worked by luck (the image's WORKDIR is
+// /home/madhatter) and broke silently otherwise: change the variable
+// or the working directory and the app opens a second, empty
+// database and runs every migration on it.
+func dbPath() string {
+	if p := strings.TrimSpace(os.Getenv("DATABASE_PATH")); p != "" {
+		return p
+	}
+	return supportRotaDBPath
+}
+
 var CLI struct {
 	Serve struct {
 		Port           string `default:"8080" arg:""`
@@ -130,7 +146,7 @@ func Execute() {
 	}
 
 	// Initialize database
-	db, err := database.New(supportRotaDBPath)
+	db, err := database.New(dbPath())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)

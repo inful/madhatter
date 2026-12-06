@@ -164,3 +164,58 @@ func TestUnsubscribe_URLFunc_EmptyWithoutConfig(t *testing.T) {
 		}
 	})
 }
+
+// TestUnsubscribe_ResumeButtonWorksThroughTheRouter is the regression
+// test for the broken button: the rendered page must carry both the
+// signed token and a CSRF field, so a member who unsubscribed can
+// actually resume from the browser. Before the fix the hidden token
+// was empty and the form had no csrf_token, so the POST was rejected
+// with 403 "CSRF token missing." and the member stayed unsubscribed
+// with no way back.
+func TestUnsubscribe_ResumeButtonWorksThroughTheRouter(t *testing.T) {
+	t.Parallel()
+	h, db, memberID := newUnsubscribeHandler(t)
+
+	token := notify.NewUnsubscribeToken(memberID, testUnsubscribeSecret).String()
+
+	// Step 1: the one-click GET through the real router (so the CSRF
+	// middleware mints its cookie).
+	getReq := httptest.NewRequestWithContext(context.Background(), http.MethodGet,
+		"/unsubscribe?token="+token, nil)
+	getRec := httptest.NewRecorder()
+	h.Router().ServeHTTP(getRec, getReq)
+	require.Equal(t, http.StatusOK, getRec.Code)
+
+	body := getRec.Body.String()
+	require.Contains(t, body, `name="token" value="`+token+`"`,
+		"the resume form must carry the signed token")
+	require.Contains(t, body, `name="csrf_token" value="`,
+		"the resume form must carry a CSRF field")
+
+	csrfCookie := getRec.Result().Cookies()
+	require.NotEmpty(t, csrfCookie, "the middleware must set the CSRF cookie")
+
+	// Step 2: post the form exactly as the browser would, cookie included.
+	form := url.Values{}
+	form.Set("token", token)
+	for _, c := range csrfCookie {
+		if c.Name == csrfCookieName {
+			form.Set(csrfFormField, c.Value)
+		}
+	}
+	postReq := httptest.NewRequestWithContext(context.Background(), http.MethodPost,
+		"/unsubscribe/resume", strings.NewReader(form.Encode()))
+	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for _, c := range csrfCookie {
+		postReq.AddCookie(c)
+	}
+	postRec := httptest.NewRecorder()
+	h.Router().ServeHTTP(postRec, postReq)
+
+	require.Equal(t, http.StatusOK, postRec.Code, "the resume POST must not be rejected")
+	assert.Contains(t, postRec.Body.String(), "Notifications resumed")
+
+	enabled, err := db.IsNotificationEmailEnabled(context.Background(), memberID)
+	require.NoError(t, err)
+	assert.True(t, enabled, "the member must be re-enabled")
+}

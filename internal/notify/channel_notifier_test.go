@@ -100,7 +100,7 @@ func TestChannelNotifier_EnqueuesOneRowPerRecipientPerChannel(t *testing.T) {
 		TargetDate:        "2026-07-15",
 	})
 
-	rows, err := db.ClaimDueOutboxEntries(ctx, 10)
+	rows, err := db.ClaimDueOutboxEntries(ctx, 10, 60)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, EventSwapRequested, rows[0].EventKind)
@@ -133,7 +133,7 @@ func TestChannelNotifier_UnknownRecipient_Skipped(t *testing.T) {
 		TargetDate:        "2026-07-15",
 	})
 
-	rows, err := db.ClaimDueOutboxEntries(ctx, 10)
+	rows, err := db.ClaimDueOutboxEntries(ctx, 10, 60)
 	require.NoError(t, err)
 	assert.Empty(t, rows)
 }
@@ -196,7 +196,7 @@ func TestChannelNotifier_DisabledRecipient_NotEnqueued(t *testing.T) {
 	worker.drain(ctx)
 	assert.Empty(t, ch.Sent(), "no channel call when recipient has unsubscribed")
 
-	rows, err := db.ClaimDueOutboxEntries(ctx, 10)
+	rows, err := db.ClaimDueOutboxEntries(ctx, 10, 60)
 	require.NoError(t, err)
 	assert.Empty(t, rows, "no outbox row written for an unsubscribed recipient")
 }
@@ -261,7 +261,7 @@ func TestChannelNotifier_MalformedRecipient_NotEnqueued(t *testing.T) {
 	require.Len(t, ch.Sent(), 1, "only the well-formed recipient should be sent")
 	assert.Equal(t, "alice@example.com", ch.Sent()[0].Recipient)
 
-	rows, err := db.ClaimDueOutboxEntries(ctx, 10)
+	rows, err := db.ClaimDueOutboxEntries(ctx, 10, 60)
 	require.NoError(t, err)
 	assert.Empty(t, rows, "no outbox row written for malformed recipients")
 }

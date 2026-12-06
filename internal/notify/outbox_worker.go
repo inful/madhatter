@@ -20,6 +20,14 @@ const MaxBackoff = time.Hour
 // traffic.
 const drainBatchSize = 32
 
+// outboxLeaseSeconds is how long a claimed row is hidden from the
+// next claim. It must be longer than the poll interval and than the
+// SMTP timeout, so a row that is still being sent is never handed
+// out twice. When the lease expires the row becomes due again, so a
+// send that never completed (the process was killed mid-send) is
+// retried rather than lost.
+const outboxLeaseSeconds = 300
+
 // channelResolver returns the Channel registered under the given name.
 // The production resolver is a static map; tests can inject a custom
 // resolver that swaps the channel implementation on demand.
@@ -97,7 +105,7 @@ func (w *Worker) Run(ctx context.Context) {
 // than being a private helper) so tests can drive a single drain
 // deterministically without depending on the ticker.
 func (w *Worker) drain(ctx context.Context) {
-	rows, err := w.db.ClaimDueOutboxEntries(ctx, drainBatchSize)
+	rows, err := w.db.ClaimDueOutboxEntries(ctx, drainBatchSize, outboxLeaseSeconds)
 	if err != nil {
 		w.logger.Warn("notify worker: claim due entries failed",
 			slog.String("err", err.Error()))

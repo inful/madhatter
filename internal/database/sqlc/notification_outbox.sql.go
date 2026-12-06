@@ -12,25 +12,39 @@ import (
 )
 
 const claimDueOutboxEntries = `-- name: ClaimDueOutboxEntries :many
-SELECT id, event_kind, channel, recipient, recipient_name, subject, body, unsubscribe_url,
+UPDATE notification_outbox
+SET next_attempt_at = datetime('now', '+' || ?1 || ' seconds')
+WHERE id IN (
+    SELECT id FROM notification_outbox
+    WHERE status = 'pending'
+      AND datetime(next_attempt_at) <= datetime('now')
+    ORDER BY next_attempt_at
+    LIMIT ?2
+)
+RETURNING id, event_kind, channel, recipient, recipient_name, subject, body, unsubscribe_url,
        attempts, last_error, next_attempt_at, status, created_at, sent_at
-FROM notification_outbox
-WHERE status = 'pending'
-  AND datetime(next_attempt_at) <= datetime('now')
-ORDER BY next_attempt_at
-LIMIT ?
 `
 
-// Atomically claim a batch of due rows by bumping next_attempt_at far into
-// the future, so concurrent workers don't pick the same row.
+type ClaimDueOutboxEntriesParams struct {
+	LeaseSeconds sql.NullString `json:"lease_seconds"`
+	BatchLimit   int64          `json:"batch_limit"`
+}
+
+// Claim a batch of due rows by pushing next_attempt_at into the
+// future (a lease), so a row that is still in flight is not handed
+// out again: not by a second worker, and not by the next poll of the
+// same worker when the send takes longer than the poll interval. The
+// previous version was a plain SELECT, so the same row was claimed
+// again while the first send was still running, and a restart
+// between the SMTP accept and MarkOutboxSent re-sent the message.
 //
-// The datetime() wrapper normalises the stored ISO-8601 value (which the
-// ncruces/go-sqlite3 driver writes for time.Time arguments) into the
-// same YYYY-MM-DD HH:MM:SS form that datetime('now') returns, so the
-// comparison is meaningful. Without this normalisation SQLite compares
-// strings and 'T' > ' ' lexically, so no row would ever be due.
-func (q *Queries) ClaimDueOutboxEntries(ctx context.Context, limit int64) ([]NotificationOutbox, error) {
-	rows, err := q.db.QueryContext(ctx, claimDueOutboxEntries, limit)
+// The datetime() wrapper normalises the stored ISO-8601 value (which
+// the ncruces/go-sqlite3 driver writes for time.Time arguments) into
+// the same YYYY-MM-DD HH:MM:SS form that datetime('now') returns, so
+// the comparison is meaningful. Without this normalisation SQLite
+// compares strings and 'T' > ' ' lexically, so no row would ever be due.
+func (q *Queries) ClaimDueOutboxEntries(ctx context.Context, arg ClaimDueOutboxEntriesParams) ([]NotificationOutbox, error) {
+	rows, err := q.db.QueryContext(ctx, claimDueOutboxEntries, arg.LeaseSeconds, arg.BatchLimit)
 	if err != nil {
 		return nil, err
 	}

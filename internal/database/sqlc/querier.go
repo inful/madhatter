@@ -29,15 +29,20 @@ type Querier interface {
 	// lexicographic compare fails for the boundary date, so a swap
 	// dated today gets auto-cancelled on every tick. See v0.31.5.
 	CancelExpiredSwaps(ctx context.Context, julianday interface{}) (sql.Result, error)
-	// Atomically claim a batch of due rows by bumping next_attempt_at far into
-	// the future, so concurrent workers don't pick the same row.
+	// Claim a batch of due rows by pushing next_attempt_at into the
+	// future (a lease), so a row that is still in flight is not handed
+	// out again: not by a second worker, and not by the next poll of the
+	// same worker when the send takes longer than the poll interval. The
+	// previous version was a plain SELECT, so the same row was claimed
+	// again while the first send was still running, and a restart
+	// between the SMTP accept and MarkOutboxSent re-sent the message.
 	//
-	// The datetime() wrapper normalises the stored ISO-8601 value (which the
-	// ncruces/go-sqlite3 driver writes for time.Time arguments) into the
-	// same YYYY-MM-DD HH:MM:SS form that datetime('now') returns, so the
-	// comparison is meaningful. Without this normalisation SQLite compares
-	// strings and 'T' > ' ' lexically, so no row would ever be due.
-	ClaimDueOutboxEntries(ctx context.Context, limit int64) ([]NotificationOutbox, error)
+	// The datetime() wrapper normalises the stored ISO-8601 value (which
+	// the ncruces/go-sqlite3 driver writes for time.Time arguments) into
+	// the same YYYY-MM-DD HH:MM:SS form that datetime('now') returns, so
+	// the comparison is meaningful. Without this normalisation SQLite
+	// compares strings and 'T' > ' ' lexically, so no row would ever be due.
+	ClaimDueOutboxEntries(ctx context.Context, arg ClaimDueOutboxEntriesParams) ([]NotificationOutbox, error)
 	// Same datetime() normalisation as GetAPITokenByHash: with a raw
 	// string compare against CURRENT_TIMESTAMP no expired row ever
 	// matched, so this delete was a no-op and expired tokens accumulated.

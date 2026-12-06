@@ -134,3 +134,12 @@ WHERE julianday(date) < julianday(?);
 
 -- name: PurgeWFHRequestsBefore :execresult
 DELETE FROM wfh_requests WHERE julianday(date) < julianday(?);
+
+-- name: GetWFHRequestsByDateRange :many
+-- The requests whose date falls in the range. The dashboard needs the
+-- whole window at once; asking for one date at a time meant two
+-- queries per day of the matrix.
+SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+FROM wfh_requests
+WHERE julianday(date) >= julianday(?) AND julianday(date) <= julianday(?)
+ORDER BY created_at ASC;

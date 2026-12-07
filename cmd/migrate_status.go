@@ -23,7 +23,15 @@ import (
 // Routing to this command happens in cmd/root.go:Execute before the
 // database.New call so the dispatcher logic stays a single map.
 func migrateStatusCommand(ctx context.Context) {
-	report, err := runMigrateStatus(ctx, supportRotaDBPath)
+	// The same file the application opens. Before this it read the
+	// relative default, so on a deployment with DATABASE_PATH set it
+	// inspected a different file than the one in use.
+	dbFile, err := dbPath()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "migrate status: %v\n", err)
+		os.Exit(1)
+	}
+	report, err := runMigrateStatus(ctx, dbFile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "migrate status: %v\n", err)
 		os.Exit(1)

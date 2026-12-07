@@ -34,17 +34,34 @@ const (
 // dbPath returns the database file to open: DATABASE_PATH when set,
 // otherwise the historical relative default.
 //
-// The variable was documented and set in the OKE deployment, but
-// nothing read it, so the file always landed in the process working
-// directory. That worked by luck (the image's WORKDIR is
-// /home/madhatter) and broke silently otherwise: change the variable
-// or the working directory and the app opens a second, empty
-// database and runs every migration on it.
-func dbPath() string {
-	if p := strings.TrimSpace(os.Getenv("DATABASE_PATH")); p != "" {
-		return p
+// A DATABASE_PATH that points at a file that does not exist is a hard
+// error. The binary would otherwise create an empty database at that
+// path, run every migration on it and serve an empty rota — which
+// looks exactly like data loss while the real database sits
+// untouched next to it.
+//
+// That is not hypothetical: the OKE deployment named a file that had
+// never existed. The variable was ignored until v0.40.0 started
+// honoring it, and the application then opened an empty database
+// under that name. The team looked gone; the data was in
+// support_rota.db all along, one filename away.
+func dbPath() (string, error) {
+	p := strings.TrimSpace(os.Getenv("DATABASE_PATH"))
+	if p == "" {
+		return supportRotaDBPath, nil
 	}
-	return supportRotaDBPath
+	// The path comes from the environment, so the taint checker
+	// flags the Stat; it is not attacker-controlled here.
+	if _, err := os.Stat(p); err != nil { //nolint:gosec // G703: the path is the operator's own DATABASE_PATH, not user input
+		if errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf(
+				"DATABASE_PATH %q does not exist — refusing to create an empty database; "+
+					"point it at the live file, or unset it to use %s", p, supportRotaDBPath,
+			)
+		}
+		return "", fmt.Errorf("DATABASE_PATH %q: %w", p, err)
+	}
+	return p, nil
 }
 
 var CLI struct {
@@ -145,8 +162,17 @@ func Execute() {
 		return
 	}
 
+	// Resolve the database path before anything opens it, so a
+	// DATABASE_PATH that names a file which does not exist stops the
+	// process here instead of quietly creating an empty database.
+	dbFile, err := dbPath()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+
 	// Initialize database
-	db, err := database.New(dbPath())
+	db, err := database.New(dbFile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)

@@ -215,6 +215,19 @@ func (h *Handler) handleLeaveProposalQueue(w http.ResponseWriter, r *http.Reques
 	// query per request.
 	names := h.memberNames(ctx)
 
+	// The chart shows every request, so the admin sees the approved
+	// absences around the ones waiting for a decision.
+	allProposals, err := h.db.ListLeaveProposals(ctx)
+	if err != nil {
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+		return
+	}
+	gantt, err := h.buildLeaveGantt(ctx, allProposals, "proposal-")
+	if err != nil {
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+		return
+	}
+
 	rows := make([]proposalRow, 0, len(proposals))
 	for i := range proposals {
 		p := &proposals[i]
@@ -240,6 +253,7 @@ func (h *Handler) handleLeaveProposalQueue(w http.ResponseWriter, r *http.Reques
 		"User":     user,
 		"IsAdmin":  true,
 		"Rows":     rows,
+		"Gantt":    gantt,
 	}
 	applyProposalFlash(data, PopFlash(r))
 	if err := h.tmpl.ExecuteTemplate(w, "leave_queue.html", data); err != nil {

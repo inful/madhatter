@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"embed"
 	"errors"
+	"fmt"
 	"html/template"
 	"time"
 
@@ -32,6 +33,14 @@ func parseTemplates() (*template.Template, error) {
 		// every page so users can see exactly which build they
 		// are looking at when filing a bug.
 		"version": version.Current,
+		// ganttStyle places a bar on its lane. The two numbers are
+		// computed floats, so they need no escaping — but html/template
+		// rejects a style attribute holding more than one declaration,
+		// so the value goes in as trusted CSS.
+		"ganttStyle": func(left, width float64) template.CSS {
+			//nolint:gosec // The numbers are computed floats, not input.
+			return template.CSS(fmt.Sprintf("left: %.4f%%; width: %.4f%%;", left, width))
+		},
 		// currentDay returns today's date as a YYYY-MM-DD string.
 		// Used by the base template's
 		// `<meta name="current-day" content="...">` tag, which the

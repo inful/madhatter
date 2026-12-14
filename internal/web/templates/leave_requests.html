@@ -13,6 +13,8 @@
     Every leave request, whoever asked for it and whatever became of it. {{.PendingCount}} waiting for an admin, {{.ApprovedCount}} approved, {{.DeniedCount}} declined.
 </div>
 
+{{template "leave_gantt" .Gantt}}
+
 <div class="card">
     <header class="card-header">
         <p class="card-header-title">
@@ -60,7 +62,7 @@
                 </thead>
                 <tbody>
                     {{range .Rows}}
-                    <tr>
+                    <tr id="request-{{.Request.ID}}">
                         <th scope="row">
                             <strong>{{.MemberName}}</strong>
                         </th>
@@ -89,10 +91,10 @@
                                 <span class="has-text-grey">&mdash;</span>
                             {{end}}
                         </td>
-                        <td>
+                        <td class="leave-request-reason">
                             {{if .Request.DenialReason}}
                                 {{if .CanSeeDetails}}
-                                    {{.Request.DenialReason}}
+                                    <span title="{{.Request.DenialReason}}">{{.Request.DenialReason}}</span>
                                 {{else}}
                                     <span class="is-size-7 has-text-grey">not shown</span>
                                 {{end}}
@@ -124,6 +126,16 @@
        makes the row hard to scan. */
     .leave-requests-table th,
     .leave-requests-table td.leave-request-date {
+        white-space: nowrap;
+    }
+
+    /* The reason is the one free-text cell. It stays on one line and
+       gives the whole sentence on hover, so a long reason does not
+       make the row four lines tall. */
+    .leave-requests-table td.leave-request-reason {
+        max-width: 16rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
         white-space: nowrap;
     }
 </style>

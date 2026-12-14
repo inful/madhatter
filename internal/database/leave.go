@@ -73,15 +73,20 @@ func (db *DB) GetLeaveByDate(ctx context.Context, date string) ([]LeaveRecord, e
 		if l.CoverMemberID.Valid {
 			coverMemberID = l.CoverMemberID.String
 		}
+		sourceProposalID := ""
+		if l.SourceProposalID.Valid {
+			sourceProposalID = l.SourceProposalID.String
+		}
 		result[i] = LeaveRecord{
-			ID:            l.ID,
-			MemberID:      l.MemberID,
-			StartDate:     l.StartDate,
-			EndDate:       l.EndDate,
-			CoverMemberID: coverMemberID,
-			Status:        l.Status,
-			LeaveType:     l.LeaveType,
-			CreatedAt:     l.CreatedAt.Time,
+			ID:               l.ID,
+			MemberID:         l.MemberID,
+			StartDate:        l.StartDate,
+			EndDate:          l.EndDate,
+			CoverMemberID:    coverMemberID,
+			Status:           l.Status,
+			LeaveType:        l.LeaveType,
+			SourceProposalID: sourceProposalID,
+			CreatedAt:        l.CreatedAt.Time,
 		}
 	}
 	return result, nil

@@ -1,0 +1,73 @@
+{{define "leave_gantt"}}
+{{/*
+  The leave Gantt: one lane per team member, one column per week of
+  the planning horizon, and the on-site headcount over the top. The
+  bars are placed as a percentage of the lane, so a bar that covers
+  three weeks lines up with the three week columns above it.
+
+  It is the planning board's data drawn wider: the same team, the same
+  leave, the same on-site floor — seen across the whole horizon
+  instead of one month.
+*/}}
+<div class="leave-gantt card mb-4">
+    <header class="card-header">
+        <p class="card-header-title">
+            <i class="fas fa-chart-bar mr-2"></i>
+            Leave at a glance
+        </p>
+    </header>
+    <div class="card-content">
+        <div class="leave-gantt-scroll">
+            <div class="leave-gantt-inner" style="--gantt-weeks: {{len .Weeks}}">
+                <div class="leave-gantt-head">
+                    <div class="leave-gantt-member">Team member</div>
+                    <div class="leave-gantt-weeks">
+                        {{range .Weeks}}
+                        <div class="leave-gantt-week{{if .BelowFloor}} below-floor{{end}}"
+                             title="Week of {{.Label}} — {{.OnSite}} on site{{if .Pending}}, {{.Pending}} waiting for an admin that week{{if .BelowFloor}}; approving them takes the week under the floor of {{$.Floor}}{{end}}{{end}}">
+                            {{if .NewMonth}}<span class="leave-gantt-week-month">{{.Month}}</span>{{end}}
+                            <span class="leave-gantt-week-label">{{.Short}}</span>
+                            <span class="leave-gantt-week-count">{{.OnSite}}</span>
+                            {{if .Pending}}<span class="leave-gantt-week-pending" title="{{.Pending}} request{{if ne .Pending 1}}s{{end}} waiting for an admin">{{.Pending}}</span>{{end}}
+                        </div>
+                        {{end}}
+                    </div>
+                </div>
+                {{range .Rows}}
+                <div class="leave-gantt-lane">
+                    <div class="leave-gantt-member">{{.MemberName}}</div>
+                    <div class="leave-gantt-track">
+                        {{range .Bars}}
+                        {{$class := printf "leave-gantt-bar leave-gantt-%s" .State}}
+                        {{if .RequestID}}
+                        <a class="{{$class}}" style="{{ganttStyle .Left .Width}}" href="#{{$.LinkPrefix}}{{.RequestID}}"
+                           aria-label="{{.Title}}" title="{{.Title}}"></a>
+                        {{else}}
+                        <span class="{{$class}}" style="{{ganttStyle .Left .Width}}" title="{{.Title}}"></span>
+                        {{end}}
+                        {{end}}
+                    </div>
+                </div>
+                {{end}}
+            </div>
+        </div>
+
+        <div class="leave-gantt-legend mt-3">
+            <span class="leave-gantt-bar leave-gantt-leave" aria-hidden="true"></span> On leave
+            <span class="leave-gantt-bar leave-gantt-conference" aria-hidden="true"></span> At a conference
+            <span class="leave-gantt-bar leave-gantt-wfh" aria-hidden="true"></span> Working from home
+            <span class="leave-gantt-bar leave-gantt-proposed" aria-hidden="true"></span> Requested, waiting for an admin
+            <span class="leave-gantt-bar leave-gantt-approved" aria-hidden="true"></span> Approved
+            <span class="leave-gantt-bar leave-gantt-denied" aria-hidden="true"></span> Declined
+            <span class="leave-gantt-bar leave-gantt-cancelled" aria-hidden="true"></span> Withdrawn
+        </div>
+
+        <p class="help mt-2">
+            The number under each week is the smallest on-site headcount of that week; the floor is
+            {{.Floor}}. A red week is one the requests waiting for an admin would take under the floor.
+            The chart covers {{.From}} to {{.To}}. For the day-by-day view of one month, see the
+            <a href="/leave/planning">planning board</a>.
+        </p>
+    </div>
+</div>
+{{end}}

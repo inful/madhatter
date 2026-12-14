@@ -226,10 +226,13 @@ func TestLeaveRequests_SortsNewestFirst(t *testing.T) {
 	rr := httptest.NewRecorder()
 	h.handleLeaveRequests(rr, req)
 
-	// Assert — the later request is listed first.
+	// Assert — the later request is listed first. The chart above the
+	// list runs in date order, so the list's order is checked inside
+	// the table.
 	body := rr.Body.String()
 	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
-	require.Less(t, indexOf(body, "2027-09-05"), indexOf(body, "2027-01-05"),
+	rows := leaveRequestRows(body)
+	require.Less(t, indexOf(rows, "2027-09-05"), indexOf(rows, "2027-01-05"),
 		"the request that starts later comes first")
 	_ = newer
 	_ = older
@@ -238,4 +241,14 @@ func TestLeaveRequests_SortsNewestFirst(t *testing.T) {
 // indexOf is the position of a substring, or -1.
 func indexOf(haystack, needle string) int {
 	return strings.Index(haystack, needle)
+}
+
+// leaveRequestRows is the part of the page with the requests table.
+func leaveRequestRows(body string) string {
+	_, after, found := strings.Cut(body,
+		`<table class="table is-fullwidth is-hoverable leave-requests-table">`)
+	if !found {
+		return body
+	}
+	return after
 }

@@ -286,3 +286,167 @@ td.status-cell[data-leave-type="conference"] .status-chip,
 .leave-impact-warn th {
     background: #fffbeb;
 }
+
+/* The leave Gantt: one lane per team member, one column per week of
+   the planning horizon, and the on-site headcount over the top.
+
+   The bars are placed as a percentage of the lane, so a bar that
+   covers three weeks lines up with the three week columns above it.
+   The week width is fixed, which lets the lanes repeat the week
+   gridlines as a background instead of drawing them cell by cell. */
+.leave-gantt-scroll {
+    overflow-x: auto;
+}
+
+.leave-gantt-inner {
+    width: max-content;
+    --gantt-week-width: 3.1rem;
+}
+
+.leave-gantt-head,
+.leave-gantt-lane {
+    display: grid;
+    grid-template-columns: 11rem auto;
+    align-items: center;
+}
+
+/* The member column stays put while the weeks scroll. */
+.leave-gantt-member {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    padding: 0.35rem 0.6rem 0.35rem 0;
+    background: #fff;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.leave-gantt-weeks {
+    display: flex;
+}
+
+.leave-gantt-week {
+    flex: 0 0 var(--gantt-week-width);
+    border-left: 1px solid #eef2f7;
+    padding: 0.25rem 0;
+    text-align: center;
+    font-size: 0.66rem;
+    line-height: 1.2;
+    color: #64748b;
+}
+
+/* A week the requests waiting for an admin would take under the
+   on-site floor. */
+.leave-gantt-week.below-floor {
+    background: #fef2f2;
+    color: #b91c1c;
+}
+
+.leave-gantt-week-month {
+    display: block;
+    font-weight: 700;
+    color: #334155;
+}
+
+.leave-gantt-week-count {
+    display: block;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #1f7a46;
+}
+
+.leave-gantt-week.below-floor .leave-gantt-week-count {
+    color: #b91c1c;
+}
+
+/* The requests waiting for an admin that week — the ones that could
+   take the week under the floor. */
+.leave-gantt-week-pending {
+    display: block;
+    font-size: 0.66rem;
+    font-weight: 700;
+    color: #92400e;
+}
+
+.leave-gantt-lane {
+    border-top: 1px solid #f1f5f9;
+}
+
+.leave-gantt-track {
+    position: relative;
+    width: calc(var(--gantt-week-width) * var(--gantt-weeks));
+    height: 1.9rem;
+    border-left: 1px solid #eef2f7;
+    background-image: repeating-linear-gradient(
+        to right,
+        #eef2f7 0 1px,
+        transparent 1px var(--gantt-week-width)
+    );
+}
+
+.leave-gantt-bar {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    height: 0.85rem;
+    min-width: 3px;
+    border-radius: 3px;
+}
+
+.leave-gantt-leave {
+    background: #fed7aa;
+    border: 1px solid #c2410c;
+}
+
+.leave-gantt-conference {
+    background: #c7d8ff;
+    border: 1px solid #1d4ed8;
+}
+
+.leave-gantt-wfh {
+    background: #bfdbfe;
+    border: 1px solid #1d4ed8;
+}
+
+/* A request nobody has decided yet: a dashed amber border says "not
+   real yet" without a label on every bar. */
+.leave-gantt-proposed {
+    background: #fffbeb;
+    border: 1px dashed #fcd34d;
+}
+
+.leave-gantt-approved {
+    background: #bde6cb;
+    border: 1px solid #1f7a46;
+}
+
+.leave-gantt-denied {
+    background: #e2e8f0;
+    border: 1px solid #64748b;
+}
+
+.leave-gantt-cancelled {
+    background: #f8fafc;
+    border: 1px dashed #94a3b8;
+}
+
+.leave-gantt-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 1rem;
+    align-items: center;
+    font-size: 0.8rem;
+    color: #475569;
+}
+
+.leave-gantt-legend .leave-gantt-bar {
+    position: static;
+    display: inline-block;
+    transform: none;
+    width: 1.1rem;
+    height: 0.85rem;
+    margin-right: 0.3rem;
+    vertical-align: middle;
+}

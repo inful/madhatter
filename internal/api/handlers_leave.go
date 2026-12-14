@@ -85,6 +85,10 @@ func (s *Server) handleReportLeave(ctx context.Context, input *ReportLeaveInput)
 		return nil, err
 	}
 
+	if _, err := s.db.GetMemberByID(ctx, memberID); err != nil {
+		return nil, huma.Error400BadRequest("Unknown team member")
+	}
+
 	proposalID, err := s.db.CreateLeaveProposal(ctx, database.LeaveProposal{
 		MemberID:  memberID,
 		StartDate: input.Body.StartDate,
@@ -145,15 +149,15 @@ func validateLeaveProposalRange(startDate, endDate string, isAdmin bool) error {
 	if end.Before(start) {
 		return errors.New("end_date must be on or after start_date")
 	}
-	if isAdmin {
-		return nil
-	}
-
 	now := time.Now().UTC()
 	today := now.Format(dateLayout)
-	if startDate < today {
+	// An admin may record an absence that already happened; nobody
+	// else may.
+	if !isAdmin && startDate < today {
 		return errors.New("start_date cannot be in the past")
 	}
+	// The horizon applies to everyone: a request the board cannot
+	// render would be invisible to the team.
 	horizon := now.AddDate(0, web.LeavePlanningHorizonMonths(), 0).Format(dateLayout)
 	if startDate > horizon {
 		return errors.New("start_date is beyond the planning horizon")

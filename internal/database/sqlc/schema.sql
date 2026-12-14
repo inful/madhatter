@@ -31,8 +31,7 @@ CREATE TABLE IF NOT EXISTS leave_records (
     source_proposal_id TEXT REFERENCES leave_proposals(id) ON DELETE SET NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (member_id) REFERENCES team_members(id) ON DELETE CASCADE,
-    FOREIGN KEY (cover_member_id) REFERENCES team_members(id) ON DELETE SET NULL,
-    FOREIGN KEY (source_proposal_id) REFERENCES leave_proposals(id) ON DELETE SET NULL
+    FOREIGN KEY (cover_member_id) REFERENCES team_members(id) ON DELETE SET NULL
 );
 
 -- The intent stage: a proposed leave request that has not been decided yet.
@@ -49,9 +48,13 @@ CREATE TABLE IF NOT EXISTS leave_proposals (
     denial_reason TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (member_id) REFERENCES team_members(id) ON DELETE CASCADE,
-    FOREIGN KEY (decided_by) REFERENCES users(id) ON DELETE SET NULL,
     CHECK (end_date >= start_date)
 );
+
+CREATE INDEX IF NOT EXISTS idx_leave_proposals_status_date
+    ON leave_proposals(status, start_date);
+CREATE INDEX IF NOT EXISTS idx_leave_proposals_member
+    ON leave_proposals(member_id, start_date);
 
 CREATE TABLE IF NOT EXISTS rota_assignments (
     id TEXT PRIMARY KEY,

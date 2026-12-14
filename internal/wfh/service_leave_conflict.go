@@ -2,6 +2,7 @@ package wfh
 
 import (
 	"context"
+	"time"
 
 	"github.com/inful/madhatter/internal/database"
 )
@@ -38,6 +39,11 @@ func (s *Service) WithdrawWFHConflictingWithLeave(ctx context.Context, leave dat
 			continue
 		}
 		dateStr := d.Format("2006-01-02")
+		// Weekends and public holidays carry no on-site headcount —
+		// the approval guidance skips them, so this must too.
+		if d.Weekday() == time.Saturday || d.Weekday() == time.Sunday || s.IsHoliday(dateStr) {
+			continue
+		}
 
 		own, err := s.withdrawLeaveesOwnWFH(ctx, leave.MemberID, dateStr, actorUserID, actorName)
 		if err != nil {
@@ -76,7 +82,7 @@ func (s *Service) withdrawLeaveesOwnWFH(ctx context.Context, memberID, date, act
 		if !withdrawableWFHOrigin(row.Origin) {
 			continue
 		}
-		withdrawn, err := s.withdrawApprovedWFH(ctx, *row, actorUserID, actorName, leaveConflictReason)
+		withdrawn, err := s.withdrawApprovedWFH(ctx, *row, actorUserID, actorName, leavesOwnWFHReason)
 		if err != nil {
 			return nil, err
 		}
@@ -165,6 +171,14 @@ func withdrawableWFHOrigin(origin string) bool {
 	return origin != "assigned" && origin != "swap"
 }
 
-// leaveConflictReason is the reason the affected member is given when
-// their WFH day is withdrawn to keep the team above the on-site floor.
-const leaveConflictReason = "An approved leave left too few people on site, so this WFH day was withdrawn. Please pick another day."
+// The reasons the affected member is given when their WFH day is
+// withdrawn.
+//
+// The leavee's own day was not freed to make room for somebody else:
+// they are away that day, so their WFH day cannot stand. The other
+// members give up a day to keep the team above the on-site floor.
+const (
+	leavesOwnWFHReason = "You are on leave that day, so your WFH day was withdrawn and your quota slot was freed."
+
+	leaveConflictReason = "An approved leave left too few people on site, so this WFH day was withdrawn. Please pick another day."
+)

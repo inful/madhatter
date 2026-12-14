@@ -54,7 +54,7 @@ func coverRotationIndex(t *testing.T, db *database.DB) int {
 func TestApproveLeaveProposal_CreatesLeaveAndMarksApproved(t *testing.T) {
 	// Arrange
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
@@ -85,7 +85,7 @@ func TestApproveLeaveProposal_CreatesLeaveAndMarksApproved(t *testing.T) {
 func TestApproveLeaveProposal_AssignsCoverForNearDates(t *testing.T) {
 	// Arrange — leave starting tomorrow, with the schedule in place.
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	_, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
@@ -128,7 +128,7 @@ func TestApproveLeaveProposal_FarFutureLeaveCreatesNoCoverRows(t *testing.T) {
 	// Arrange — leave six months out: no rota exists that far ahead,
 	// so no cover can be assigned yet.
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
@@ -159,7 +159,7 @@ func TestApproveLeaveProposal_FarFutureLeaveCreatesNoCoverRows(t *testing.T) {
 func TestApproveLeaveProposal_NonAdminIs403(t *testing.T) {
 	// Arrange
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
@@ -187,7 +187,7 @@ func TestApproveLeaveProposal_NonAdminIs403(t *testing.T) {
 func TestApproveLeaveProposal_MissingSessionIs401(t *testing.T) {
 	// Arrange — a raw POST with no session at all.
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
@@ -214,7 +214,7 @@ func TestApproveLeaveProposal_MissingSessionIs401(t *testing.T) {
 func TestApproveLeaveProposal_AlreadyDecidedIs409(t *testing.T) {
 	// Arrange
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
@@ -240,7 +240,7 @@ func TestApproveLeaveProposal_AlreadyDecidedIs409(t *testing.T) {
 func TestApproveLeaveProposal_OverlappingLeaveIs409(t *testing.T) {
 	// Arrange — the member already has leave over the range.
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
@@ -273,7 +273,7 @@ func TestApproveLeaveProposal_WithdrawsConflictingWFH(t *testing.T) {
 	// The approval must free that WFH day so the team keeps its
 	// on-site floor.
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
@@ -301,7 +301,7 @@ func TestApproveLeaveProposal_WithdrawsConflictingWFH(t *testing.T) {
 func TestDenyLeaveProposal_StoresReason(t *testing.T) {
 	// Arrange
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
@@ -337,7 +337,7 @@ func TestDenyLeaveProposal_StoresReason(t *testing.T) {
 func TestCancelLeaveProposal_NonOwnerIs403(t *testing.T) {
 	// Arrange
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
@@ -368,7 +368,7 @@ func TestCancelLeaveProposal_NonOwnerIs403(t *testing.T) {
 func TestCancelLeaveProposal_OwnerSucceeds(t *testing.T) {
 	// Arrange
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
@@ -396,7 +396,7 @@ func TestCancelLeaveProposal_OwnerSucceeds(t *testing.T) {
 func TestLeaveManagementPage_ListsOwnProposals(t *testing.T) {
 	// Arrange
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
@@ -424,7 +424,7 @@ func TestLeaveManagementPage_ListsOwnProposals(t *testing.T) {
 func TestLeaveManagementPage_MissingSessionIs401(t *testing.T) {
 	// Arrange — a raw request with no session at all.
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	_, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
@@ -437,4 +437,89 @@ func TestLeaveManagementPage_MissingSessionIs401(t *testing.T) {
 
 	// Assert
 	require.Equal(t, http.StatusUnauthorized, rr.Code)
+}
+
+func TestDenyLeaveProposal_MissingSessionIs401(t *testing.T) {
+	// Arrange — a raw POST with no session at all.
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	proposalID := createTestProposal(t, db, aliceID, start, start)
+
+	// Act
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/leave/proposals/"+proposalID+"/deny", nil)
+	req = withChiParam(req, proposalID)
+	rr := httptest.NewRecorder()
+	h.handleLeaveProposalDeny(rr, req)
+
+	// Assert
+	require.Equal(t, http.StatusUnauthorized, rr.Code)
+
+	proposal, err := db.GetLeaveProposal(ctx, proposalID)
+	require.NoError(t, err)
+	require.Equal(t, database.LeaveProposalStatusProposed, proposal.Status,
+		"a request may not be decided without a session")
+}
+
+func TestDenyLeaveProposal_NonAdminIs403(t *testing.T) {
+	// Arrange
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	proposalID := createTestProposal(t, db, aliceID, start, start)
+
+	// Act — a regular member tries to decline somebody's request.
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/leave/proposals/"+proposalID+"/deny", nil)
+	req = withChiParam(req, proposalID)
+	req = withUser(req, "alice@example.com", "Alice", false)
+	rr := httptest.NewRecorder()
+	h.handleLeaveProposalDeny(rr, req)
+
+	// Assert
+	require.Equal(t, http.StatusForbidden, rr.Code)
+
+	proposal, err := db.GetLeaveProposal(ctx, proposalID)
+	require.NoError(t, err)
+	require.Equal(t, database.LeaveProposalStatusProposed, proposal.Status,
+		"a non-admin may not decide a request")
+}
+
+func TestCancelLeaveProposal_MissingSessionIs401(t *testing.T) {
+	// Arrange — a raw POST with no session at all.
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	proposalID := createTestProposal(t, db, aliceID, start, start)
+
+	// Act
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/leave/proposals/"+proposalID+"/cancel", nil)
+	req = withChiParam(req, proposalID)
+	rr := httptest.NewRecorder()
+	h.handleLeaveProposalCancel(rr, req)
+
+	// Assert
+	require.Equal(t, http.StatusUnauthorized, rr.Code)
+
+	proposal, err := db.GetLeaveProposal(ctx, proposalID)
+	require.NoError(t, err)
+	require.Equal(t, database.LeaveProposalStatusProposed, proposal.Status,
+		"a request may not be withdrawn without a session")
 }

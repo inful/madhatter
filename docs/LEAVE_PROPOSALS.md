@@ -62,7 +62,8 @@ The floor comes from the WFH configuration (`WFH_MIN_ONSITE_PERCENTAGE`,
 ## What approving does
 
 1. The proposal and a new `leave_records` row are written in one transaction, with the
-   proposal id kept on the leave row (`leave_records.source_proposal_id`).
+   proposal id kept on the leave row (`leave_records.source_proposal_id`). The cover
+   assignments happen after that transaction commits.
 2. The rota engine assigns the covers, exactly as it does for any leave.
    - A leave **inside** the generated 14-day schedule window gets its cover right away.
    - A leave **further ahead** gets no cover yet: the date has no rota assignment that far

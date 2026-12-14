@@ -6,13 +6,15 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/testutil"
 	"github.com/inful/madhatter/internal/wfh"
 	"github.com/stretchr/testify/require"
 )
 
-// guidanceDay is a Monday, so the weekend-skipping logic is exercised
-// by the ranges around it rather than by the day itself.
-const guidanceDay = "2026-12-21"
+// guidanceDay is a business day on or after today, so the WFH row the
+// fixtures create is accepted and the day never falls into the past.
+// A fixed date would start failing the build as the calendar moves on.
+var guidanceDay = testutil.NextBusinessDay(time.Now().UTC()).Format("2006-01-02")
 
 // guidanceHolidayLookup marks the listed dates as holidays and nothing
 // else.
@@ -25,12 +27,12 @@ func (l guidanceHolidayLookup) GetHoliday(dateStr string) (string, bool) {
 
 // setupGuidanceHandler builds a handler with the WFH service and the
 // holiday lookup the guidance engine reads.
-func setupGuidanceHandler(t *testing.T, holidays map[string]string) (*database.DB, *Handler, func()) {
+func setupGuidanceHandler(t *testing.T) (*database.DB, *Handler, func()) {
 	t.Helper()
 
 	db, h, cleanup := setupLeaveTestDB(t)
 	h.wfhService = wfh.NewService(db, wfh.Config{Enabled: true, MinOnsitePercentage: 50, MinOnsiteAbsolute: 1})
-	h.holidayLookup = guidanceHolidayLookup{holidays: holidays}
+	h.holidayLookup = guidanceHolidayLookup{holidays: map[string]string{}}
 	return db, h, cleanup
 }
 
@@ -47,7 +49,7 @@ func TestBuildGuidance_CountsApprovedLeaveAndWFH(t *testing.T) {
 	// Arrange — four active members, one of them on WFH and one on
 	// approved leave.
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	alice := addGuidanceMember(t, db, "Alice")
@@ -75,7 +77,7 @@ func TestBuildGuidance_CountsApprovedLeaveAndWFH(t *testing.T) {
 func TestBuildGuidance_FloorComesFromWFHConfig(t *testing.T) {
 	// Arrange
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	carol := addGuidanceMember(t, db, "Carol")
@@ -100,7 +102,7 @@ func TestBuildGuidance_ThisProposalBreaksFloor(t *testing.T) {
 	// Arrange — two members on site and a floor of two, so one more
 	// absence drops the day under the floor.
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	alice := addGuidanceMember(t, db, "Alice")
@@ -131,7 +133,7 @@ func TestBuildGuidance_OtherPendingProposalsCauseWarn(t *testing.T) {
 	// four on site against a floor of three. Carol's own proposal still
 	// fits, but Dave's pending proposal would push the day under.
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	alice := addGuidanceMember(t, db, "Alice")
@@ -177,7 +179,7 @@ func TestBuildGuidance_SameMemberTwoPendingProposalsCountOnce(t *testing.T) {
 	// Arrange — Carol filed two proposals covering the same day, which
 	// is one absence, not two.
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	alice := addGuidanceMember(t, db, "Alice")
@@ -225,20 +227,41 @@ func TestBuildGuidance_SameMemberTwoPendingProposalsCountOnce(t *testing.T) {
 func TestBuildGuidance_SkipsWeekendsAndHolidays(t *testing.T) {
 	// Arrange — the range covers a Saturday, a Sunday and a holiday.
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, map[string]string{guidanceDay: "Bank Holiday"})
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	carol := addGuidanceMember(t, db, "Carol")
 
+	// A Monday, so the range can start on the Saturday before it and
+	// run to the Tuesday after it.
+	monday := nextMonday(t)
+	saturday := monday.AddDate(0, 0, -2)
+	tuesday := monday.AddDate(0, 0, 1)
+	h.holidayLookup = guidanceHolidayLookup{holidays: map[string]string{
+		tuesday.Format("2006-01-02"): "Bank Holiday",
+	}}
+
 	// Act
 	days, err := h.buildGuidance(ctx, GuidanceInput{
 		MemberID:  carol,
-		StartDate: "2026-12-19",
-		EndDate:   "2026-12-22",
+		StartDate: saturday.Format("2006-01-02"),
+		EndDate:   tuesday.Format("2006-01-02"),
 	})
 
-	// Assert — only Tuesday is a business day.
+	// Assert — only the Monday is a business day.
 	require.NoError(t, err)
 	require.Len(t, days, 1)
-	require.Equal(t, "2026-12-22", days[0].Date)
+	require.Equal(t, monday.Format("2006-01-02"), days[0].Date)
+}
+
+// nextMonday is the next Monday strictly after today.
+func nextMonday(t *testing.T) time.Time {
+	t.Helper()
+
+	now := time.Now().UTC()
+	days := (1 - int(now.Weekday()) + 7) % 7
+	if days == 0 {
+		days = 7
+	}
+	return testutil.NextBusinessDay(now.AddDate(0, 0, days))
 }

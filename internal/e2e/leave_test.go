@@ -60,16 +60,13 @@ func TestLeave_ReportFlow(t *testing.T) {
 		t.Fatalf("submit leave report: %v", err)
 	}
 
-	if err := chromedp.Run(ctx,
-		chromedp.Navigate(harness.BaseURL+"/"),
-		chromedp.WaitReady(`body`, chromedp.ByQuery),
-		chromedp.Sleep(500*time.Millisecond),
-	); err != nil {
-		t.Fatalf("navigate to the dashboard: %v", err)
-	}
-
+	// The submit redirects to the dashboard with the confirmation
+	// banner in the URL, so the body is read on the page the browser
+	// landed on — navigating to "/" again would drop the banner.
 	var body string
 	if err := chromedp.Run(ctx,
+		chromedp.WaitReady(`body`, chromedp.ByQuery),
+		chromedp.Sleep(500*time.Millisecond),
 		chromedp.Evaluate(`document.body.innerText`, &body),
 	); err != nil {
 		t.Fatalf("read the dashboard body: %v", err)

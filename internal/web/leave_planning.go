@@ -242,7 +242,6 @@ func (h *Handler) planningDay(d time.Time, inputs planningInputs, floor int) (Pl
 		DayNumber:   d.Format("2"),
 		IsHoliday:   isHoliday,
 		HolidayName: holidayName,
-		OnSite:      len(inputs.members),
 	}
 
 	states := make(map[string]PlanningCell, len(inputs.members))
@@ -250,24 +249,60 @@ func (h *Handler) planningDay(d time.Time, inputs planningInputs, floor int) (Pl
 		states[inputs.members[i].ID] = PlanningCell{State: PlanningStateOnSite}
 	}
 
-	day.OnSite -= applyLeaveStates(states, inputs.leaves, dateStr)
-	day.OnSite -= applyWFHStates(states, inputs.wfh, dateStr)
+	// A permanently-remote member is never in the office.
+	applyPermanentWFHStates(states, inputs.members)
+	applyLeaveStates(states, inputs.leaves, dateStr)
+	applyWFHStates(states, inputs.wfh, dateStr)
 	day.PendingCount = len(applyProposalStates(states, inputs.proposals, dateStr))
+
+	// The on-site count is the physical one — the same count the
+	// approval guidance shows: a pending request is not an absence.
+	day.OnSite = countOnSite(states)
 	day.BelowFloor = day.OnSite-day.PendingCount < floor
 
 	return day, states
 }
 
-// applyLeaveStates marks the members who are away on approved leave
-// and returns how many of them there were.
-func applyLeaveStates(states map[string]PlanningCell, leaves []database.LeaveRecord, dateStr string) int {
-	applied := 0
+// countOnSite counts the members who are in the office that day. A
+// pending request does not change it.
+func countOnSite(states map[string]PlanningCell) int {
+	onSite := 0
+	for _, cell := range states {
+		if cell.State == PlanningStateOnSite || cell.State == PlanningStateProposed {
+			onSite++
+		}
+	}
+	return onSite
+}
+
+// applyPermanentWFHStates marks the members who never come on site.
+func applyPermanentWFHStates(states map[string]PlanningCell, members []database.TeamMember) {
+	for i := range members {
+		if !members[i].IsPermanentWFH {
+			continue
+		}
+		if _, known := states[members[i].ID]; !known {
+			continue
+		}
+		states[members[i].ID] = PlanningCell{State: PlanningStateWFH}
+	}
+}
+
+// applyLeaveStates marks the members who are away on approved leave.
+//
+// A member with two overlapping leave rows is one absence, not two:
+// the second row does not change the state or the count.
+func applyLeaveStates(states map[string]PlanningCell, leaves []database.LeaveRecord, dateStr string) {
 	for i := range leaves {
 		l := &leaves[i]
 		if !leaveCoversDate(l, dateStr) {
 			continue
 		}
-		if _, known := states[l.MemberID]; !known {
+		current, known := states[l.MemberID]
+		if !known {
+			continue
+		}
+		if current.State == PlanningStateLeave || current.State == PlanningStateConference {
 			continue
 		}
 		state := PlanningStateLeave
@@ -275,15 +310,11 @@ func applyLeaveStates(states map[string]PlanningCell, leaves []database.LeaveRec
 			state = PlanningStateConference
 		}
 		states[l.MemberID] = PlanningCell{State: state}
-		applied++
 	}
-	return applied
 }
 
-// applyWFHStates marks the members who work from home that day and
-// returns how many of them there were.
-func applyWFHStates(states map[string]PlanningCell, wfhRows []database.WFHRequest, dateStr string) int {
-	applied := 0
+// applyWFHStates marks the members who work from home that day.
+func applyWFHStates(states map[string]PlanningCell, wfhRows []database.WFHRequest, dateStr string) {
 	for i := range wfhRows {
 		w := &wfhRows[i]
 		if w.Date != dateStr {
@@ -294,9 +325,7 @@ func applyWFHStates(states map[string]PlanningCell, wfhRows []database.WFHReques
 			continue
 		}
 		states[w.MemberID] = PlanningCell{State: PlanningStateWFH}
-		applied++
 	}
-	return applied
 }
 
 // applyProposalStates marks the members with a pending proposal and

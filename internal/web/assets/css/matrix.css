@@ -264,3 +264,25 @@ td.status-cell[data-leave-type="conference"] .status-chip,
     line-height: 1.25;
     min-height: 1.68rem;
 }
+
+/* The impact strip: the on-site numbers for the days of a proposed
+   leave range. A day that would drop below the floor is tinted, so
+   the verdict cannot be missed while scanning the table. */
+.leave-impact-table {
+    margin-bottom: 0;
+}
+
+.leave-impact-row td,
+.leave-impact-row th {
+    vertical-align: middle;
+}
+
+.leave-impact-below-floor td,
+.leave-impact-below-floor th {
+    background: #fef2f2;
+}
+
+.leave-impact-warn td,
+.leave-impact-warn th {
+    background: #fffbeb;
+}

@@ -26,7 +26,7 @@ func proposalForm(memberID, startDate, endDate string) string {
 func TestLeaveProposalCreate_CreatesProposalNotLeave(t *testing.T) {
 	// Arrange
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
@@ -61,7 +61,7 @@ func TestLeaveProposalCreate_CreatesProposalNotLeave(t *testing.T) {
 func TestLeaveProposalCreate_CoercesMemberIDToSelf(t *testing.T) {
 	// Arrange
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	_, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
@@ -92,7 +92,7 @@ func TestLeaveProposalCreate_CoercesMemberIDToSelf(t *testing.T) {
 func TestLeaveProposalCreate_RejectsBackdatedStartForMember(t *testing.T) {
 	// Arrange
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
@@ -119,7 +119,7 @@ func TestLeaveProposalCreate_RejectsBackdatedStartForMember(t *testing.T) {
 func TestLeaveProposalCreate_RejectsBeyondHorizon(t *testing.T) {
 	// Arrange
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
@@ -156,7 +156,7 @@ func TestLeaveProposalCreate_RejectsBeyondHorizon(t *testing.T) {
 func TestLeaveProposalCreate_RejectsOverlapWithExistingLeave(t *testing.T) {
 	// Arrange
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
@@ -186,7 +186,7 @@ func TestLeaveProposalCreate_RejectsOverlapWithExistingLeave(t *testing.T) {
 func TestLeaveProposalCreate_MissingSessionIs401(t *testing.T) {
 	// Arrange — a raw POST with no session at all.
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
@@ -212,7 +212,7 @@ func TestLeaveProposalCreate_MissingSessionIs401(t *testing.T) {
 func TestLeaveImpactFragment(t *testing.T) {
 	// Arrange
 	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t, nil)
+	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)

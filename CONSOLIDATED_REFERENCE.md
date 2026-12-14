@@ -264,7 +264,7 @@ Mirrors the web UI's `/admin/database/backup` and `/admin/database/restore` so s
 
 ### 2. Leave Management
 - **Unified system**: Single "leave" concept for sick, vacation, and other
-- **Requests, then approval**: A reported range is a request (`leave_proposals`) that an admin approves or declines; approval creates the leave and its cover in one transaction
+- **Requests, then approval**: A reported range is a request (`leave_proposals`) that an admin approves or declines; approval writes the leave and the proposal's new status in one transaction, and assigns the covers right after
 - **Advisory guidance**: Every requested day shows the on-site headcount, what the request would do to it, and the floor the team keeps — the admin decides with the numbers in front of them
 - **Automatic cover assignment**: Covers are assigned when the request is approved
 - **Fair selection**: Chooses next available person in rotation

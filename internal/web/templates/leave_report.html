@@ -27,7 +27,7 @@
                 <div class="control has-icons-left">
                     {{if .IsAdmin}}
                     <div class="select is-fullwidth">
-                        <select name="member_id" required>
+                        <select name="member_id" required hx-get="/leave/impact" hx-trigger="change" hx-target="#leave-impact" hx-include="closest form">
                             <option value="">Select Team Member</option>
                             {{range .Members}}
                                 <option value="{{.ID}}" {{if eq .ID $.SelectedMemberID}}selected{{end}}>{{.Name}} - {{.Email}}</option>
@@ -51,7 +51,7 @@
             <div class="field">
                 <label class="label">Start Date</label>
                 <div class="control has-icons-left">
-                    <input class="input {{if .Error}}is-danger{{end}}" type="date" name="start_date" value="{{.StartDate}}" required>
+                    <input class="input {{if .Error}}is-danger{{end}}" type="date" name="start_date" value="{{.StartDate}}" required hx-get="/leave/impact" hx-trigger="change" hx-target="#leave-impact" hx-include="closest form">
                     <span class="icon is-small is-left">
                         <i class="fas fa-calendar-day"></i>
                     </span>
@@ -61,7 +61,7 @@
             <div class="field">
                 <label class="label">End Date</label>
                 <div class="control has-icons-left">
-                    <input class="input {{if .Error}}is-danger{{end}}" type="date" name="end_date" value="{{.EndDate}}" required>
+                    <input class="input {{if .Error}}is-danger{{end}}" type="date" name="end_date" value="{{.EndDate}}" required hx-get="/leave/impact" hx-trigger="change" hx-target="#leave-impact" hx-include="closest form">
                     <span class="icon is-small is-left">
                         <i class="fas fa-calendar-day"></i>
                     </span>
@@ -97,11 +97,10 @@
 
             <div class="field">
                 <label class="label">On-site impact</label>
-                <div id="leave-impact"
-                     hx-get="/leave/impact"
-                     hx-trigger="change"
-                     hx-include="[name='member_id'],[name='start_date'],[name='end_date']"
-                     hx-swap="innerHTML">
+                {{/* The date inputs load this fragment; the listener lives on
+                     the inputs, because a change event on a sibling input
+                     never reaches a div that does not contain it. */}}
+                <div id="leave-impact">
                     <p class="has-text-grey">Pick a start and end date to see the on-site impact.</p>
                 </div>
             </div>

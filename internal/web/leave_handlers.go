@@ -158,9 +158,23 @@ func (h *Handler) handleLeaveManagement(w http.ResponseWriter, r *http.Request) 
 	}
 	data["Proposals"] = proposals
 
+	// The outcome of a withdrawal lands here.
+	applyProposalCancelledFlash(data, PopFlash(r))
+
 	if err := h.tmpl.ExecuteTemplate(w, "leave_management.html", data); err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 	}
+}
+
+// applyProposalCancelledFlash writes the outcome of a withdrawal into
+// the template data.
+func applyProposalCancelledFlash(data map[string]any, f *Flash) {
+	if f == nil || f.Kind != FlashKindLeaveProposalCancelled {
+		return
+	}
+	data["ProposalCancelled"] = true
+	data["ProposalStartDate"] = f.StartDate
+	data["ProposalEndDate"] = f.EndDate
 }
 
 // loadProposalsForScope returns the pending leave requests visible to

@@ -49,6 +49,7 @@ WHERE end_date < ?;
 SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
 FROM leave_records
 WHERE start_date <= @end_date AND end_date >= @start_date
+  AND status != 'completed'
 ORDER BY start_date;
 
 -- name: HasOverlappingLeave :one

@@ -269,18 +269,9 @@ func (db *DB) approveLeaveProposalTx(ctx context.Context, q *sqlc.Queries, propo
 		return "", ErrLeaveOverlap
 	}
 
-	leaveID := uuid.New().String()
-	if _, err = q.CreateLeaveRecord(ctx, sqlc.CreateLeaveRecordParams{
-		ID:               leaveID,
-		MemberID:         row.MemberID,
-		StartDate:        row.StartDate,
-		EndDate:          row.EndDate,
-		LeaveType:        row.LeaveType,
-		SourceProposalID: sql.NullString{String: proposalID, Valid: true},
-	}); err != nil {
-		return "", err
-	}
-
+	// The conditional update is the atomic gate: two admins
+	// approving the same request cannot both win, and the loser is
+	// told so (409) without ever attempting the insert.
 	result, err := q.TransitionLeaveProposal(ctx, sqlc.TransitionLeaveProposalParams{
 		Status:       LeaveProposalStatusApproved,
 		DecidedBy:    nullableString(adminUserID),
@@ -298,6 +289,20 @@ func (db *DB) approveLeaveProposalTx(ctx context.Context, q *sqlc.Queries, propo
 	}
 	if affected == 0 {
 		return "", ErrLeaveProposalStateConflict
+	}
+
+	// The leave row is written after the gate. If it fails, the
+	// transaction rolls back and the request stays undecided.
+	leaveID := uuid.New().String()
+	if _, err = q.CreateLeaveRecord(ctx, sqlc.CreateLeaveRecordParams{
+		ID:               leaveID,
+		MemberID:         row.MemberID,
+		StartDate:        row.StartDate,
+		EndDate:          row.EndDate,
+		LeaveType:        row.LeaveType,
+		SourceProposalID: sql.NullString{String: proposalID, Valid: true},
+	}); err != nil {
+		return "", err
 	}
 
 	return leaveID, nil

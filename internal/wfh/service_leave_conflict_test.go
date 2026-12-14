@@ -92,6 +92,8 @@ func TestWithdrawWFHConflictingWithLeave_WithdrawsLeaveesOwnWFH(t *testing.T) {
 		StartDate: mustParseDate(t, day),
 		EndDate:   mustParseDate(t, day),
 	}
+	_, err := db.CreateLeaveRecord(ctx, alice, day, day, database.LeaveTypeLeave)
+	require.NoError(t, err)
 
 	// Act
 	withdrawn, err := svc.WithdrawWFHConflictingWithLeave(ctx, leave, actor, "Admin")
@@ -125,21 +127,28 @@ func TestWithdrawWFHConflictingWithLeave_WithdrawsOthersWFHLIFOUntilFloorHolds(t
 	require.NoError(t, db.CreateApprovedRecurringWFHRequest(ctx, bob, day, time.Now().UTC().Add(-time.Hour)))
 	require.NoError(t, db.CreateApprovedRecurringWFHRequest(ctx, carol, day, time.Now().UTC().Add(time.Hour)))
 
-	// Alice's leave takes the day to one on site, below the floor.
+	// Alice's leave takes the day under the floor. The leave row is
+	// committed first, exactly as the approval path does it — the
+	// cohort reads the leave from the database.
 	leave := database.LeaveRecord{
 		MemberID:  alice,
 		StartDate: mustParseDate(t, day),
 		EndDate:   mustParseDate(t, day),
 	}
+	_, err := db.CreateLeaveRecord(ctx, alice, day, day, database.LeaveTypeLeave)
+	require.NoError(t, err)
 
 	// Act
 	withdrawn, err := svc.WithdrawWFHConflictingWithLeave(ctx, leave, actor, "Admin")
 	require.NoError(t, err)
 
-	// Assert — one WFH day was freed.
-	require.Len(t, withdrawn, 1)
+	// Assert — the day was brought back to the floor. With the leave
+	// committed the day starts with nobody in the office, so both WFH
+	// days have to go, the most recently settled one first.
+	require.Len(t, withdrawn, 2)
 	require.Equal(t, carol, withdrawn[0].MemberID,
 		"the most recently settled WFH yields first")
+	require.Equal(t, bob, withdrawn[1].MemberID)
 
 	row, err := db.GetWFHRequestByID(ctx, withdrawn[0].ID)
 	require.NoError(t, err)
@@ -256,4 +265,94 @@ func mustWFHRequestID(t *testing.T, db *database.DB, memberID, date string) stri
 	}
 	t.Fatalf("no WFH row for member %s on %s", memberID, date)
 	return ""
+}
+
+func TestWithdrawWFHConflictingWithLeave_KeepsTheFloorWithAPermanentlyRemoteMember(t *testing.T) {
+	// Arrange — one member never comes on site, one takes leave, one
+	// has WFH, one is in the office. The on-site floor has to be kept
+	// with the physical headcount, not with a count that treats the
+	// permanently-remote member as someone who could be in the office.
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	svc := NewService(db, testConfig())
+	actor := createActorUser(t, db)
+
+	permanent := addWFHMember(t, db, "Permanent")
+	alice := addWFHMember(t, db, "Alice")
+	bob := addWFHMember(t, db, "Bob")
+	carol := addWFHMember(t, db, "Carol")
+
+	require.NoError(t, db.SetTeamMemberRecurringWFHDays(ctx, permanent, database.RecurringWFHDays{
+		Monday: true, Tuesday: true, Wednesday: true, Thursday: true, Friday: true,
+	}))
+
+	day := leaveConflictDay(t)
+	approvedWFH(t, db, bob, day)
+
+	leave := database.LeaveRecord{
+		MemberID:  alice,
+		StartDate: mustParseDate(t, day),
+		EndDate:   mustParseDate(t, day),
+	}
+	_, err := db.CreateLeaveRecord(ctx, alice, day, day, database.LeaveTypeLeave)
+	require.NoError(t, err)
+
+	// Act
+	withdrawn, err := svc.WithdrawWFHConflictingWithLeave(ctx, leave, actor, "Admin")
+	require.NoError(t, err)
+
+	// Assert — the on-site headcount ends up at or above the floor.
+	cohort, err := svc.NewCohort(ctx, day)
+	require.NoError(t, err)
+	require.Len(t, withdrawn, 1, "the WFH day has to be freed")
+	require.GreaterOrEqual(t, len(cohort.OnSite()), svc.MinOnsiteCount(len(cohort.All)),
+		"the on-site headcount must hold the floor")
+	_ = carol
+}
+
+func TestWithdrawWFHConflictingWithLeave_SkipsMembersWhoAreAlreadyAway(t *testing.T) {
+	// Arrange — the most recently settled WFH belongs to someone who
+	// is on leave that day. Freeing it would not bring anybody in, so
+	// it is not the row to give up.
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	svc := NewService(db, testConfig())
+	actor := createActorUser(t, db)
+
+	alice := addWFHMember(t, db, "Alice")
+	bob := addWFHMember(t, db, "Bob")
+	carol := addWFHMember(t, db, "Carol")
+	addWFHMember(t, db, "Dave")
+
+	day := leaveConflictDay(t)
+
+	// Bob is away that day and holds the newest WFH grant.
+	require.NoError(t, db.CreateApprovedRecurringWFHRequest(ctx, bob, day, time.Now().UTC().Add(time.Hour)))
+	require.NoError(t, db.CreateApprovedRecurringWFHRequest(ctx, carol, day, time.Now().UTC().Add(-time.Hour)))
+	_, err := db.CreateLeaveRecord(ctx, alice, day, day, database.LeaveTypeLeave)
+	require.NoError(t, err)
+	_, err = db.CreateLeaveRecord(ctx, bob, day, day, database.LeaveTypeLeave)
+	require.NoError(t, err)
+
+	leave := database.LeaveRecord{
+		MemberID:  alice,
+		StartDate: mustParseDate(t, day),
+		EndDate:   mustParseDate(t, day),
+	}
+
+	// Act
+	withdrawn, err := svc.WithdrawWFHConflictingWithLeave(ctx, leave, actor, "Admin")
+	require.NoError(t, err)
+
+	// Assert — the row of the member who is already away is left alone.
+	require.NotEmpty(t, withdrawn)
+	for _, row := range withdrawn {
+		require.NotEqual(t, bob, row.MemberID,
+			"the WFH of a member who is already away does not free a seat")
+	}
+	require.Equal(t, carol, withdrawn[0].MemberID)
 }

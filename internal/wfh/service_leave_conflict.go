@@ -21,6 +21,10 @@ import (
 // Days that have already passed are left alone — a WFH day cannot be
 // withdrawn once it is behind us.
 //
+// The leave must already be committed: the headcount is read from the
+// database, so the leavee's absence is only visible once its row
+// exists.
+//
 // System-assigned and swap rows are never withdrawn here: they move
 // through the reassign path, which keeps the seat cap intact.
 //
@@ -53,6 +57,11 @@ func (s *Service) WithdrawWFHConflictingWithLeave(ctx context.Context, leave dat
 
 // withdrawLeaveesOwnWFH withdraws the member's own approved WFH on
 // the given date.
+//
+// A seat-cap-assigned or swapped row is deliberately left alone: those
+// rows are moved through the reassign flow, which keeps the seat cap
+// intact. The leavee's own voluntary WFH — the common case — is
+// withdrawn, which frees their quota slot too.
 func (s *Service) withdrawLeaveesOwnWFH(ctx context.Context, memberID, date, actorUserID, actorName string) ([]database.WFHRequest, error) {
 	rows, err := s.db.GetApprovedWFHRequestsByDateOrderedBySettled(ctx, date)
 	if err != nil {
@@ -78,15 +87,21 @@ func (s *Service) withdrawLeaveesOwnWFH(ctx context.Context, memberID, date, act
 
 // withdrawWFHUntilFloorHolds withdraws other members' approved WFH on
 // the date until the on-site floor holds.
+//
+// The count is the physical one: how many people are actually in the
+// office that day. It is the same count the approval guidance shows
+// the admin, so a "below floor" verdict means the system really does
+// try to fix it.
 func (s *Service) withdrawWFHUntilFloorHolds(ctx context.Context, date, actorUserID, actorName string) ([]database.WFHRequest, error) {
 	withdrawn := []database.WFHRequest{}
 
 	for {
-		excess, err := s.slotsOverFloor(ctx, date)
+		cohort, err := s.NewCohort(ctx, date)
 		if err != nil {
 			return withdrawn, err
 		}
-		if excess <= 0 {
+		shortfall := s.MinOnsiteCount(len(cohort.All)) - len(cohort.OnSite())
+		if shortfall <= 0 {
 			return withdrawn, nil
 		}
 
@@ -94,7 +109,7 @@ func (s *Service) withdrawWFHUntilFloorHolds(ctx context.Context, date, actorUse
 		if err != nil {
 			return withdrawn, err
 		}
-		row, ok := pickWithdrawableWFH(rows)
+		row, ok := pickWithdrawableWFH(rows, cohort.OnLeave)
 		if !ok {
 			// Nothing left to free — the day stays short, which is
 			// what the approval guidance showed the admin.
@@ -109,22 +124,17 @@ func (s *Service) withdrawWFHUntilFloorHolds(ctx context.Context, date, actorUse
 	}
 }
 
-// slotsOverFloor is how many people too many are away on the date.
-// A positive number means the day is over capacity.
-func (s *Service) slotsOverFloor(ctx context.Context, date string) (int, error) {
-	cohort, err := s.NewCohort(ctx, date)
-	if err != nil {
-		return 0, err
-	}
-	capacity := len(cohort.All) - s.MinOnsiteCount(len(cohort.All))
-	return cohort.SlotsUsed() - capacity, nil
-}
-
 // pickWithdrawableWFH returns the most recently settled approved WFH
 // row that may be withdrawn.
-func pickWithdrawableWFH(rows []database.WFHRequest) (database.WFHRequest, bool) {
+//
+// The WFH of a member who is already away that day is skipped:
+// freeing it would not bring anybody into the office.
+func pickWithdrawableWFH(rows []database.WFHRequest, away map[string]struct{}) (database.WFHRequest, bool) {
 	for i := range rows {
 		if !withdrawableWFHOrigin(rows[i].Origin) {
+			continue
+		}
+		if _, isAway := away[rows[i].MemberID]; isAway {
 			continue
 		}
 		return rows[i], true

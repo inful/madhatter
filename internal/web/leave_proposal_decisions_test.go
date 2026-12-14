@@ -420,3 +420,21 @@ func TestLeaveManagementPage_ListsOwnProposals(t *testing.T) {
 	require.Contains(t, body, aliceProposal, "the caller's own request should be listed")
 	require.NotContains(t, body, bobID, "another member's request must not be listed")
 }
+
+func TestLeaveManagementPage_MissingSessionIs401(t *testing.T) {
+	// Arrange — a raw request with no session at all.
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t, nil)
+	defer cleanup()
+
+	_, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	// Act
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/leave/manage", nil)
+	rr := httptest.NewRecorder()
+	h.handleLeaveManagement(rr, req)
+
+	// Assert
+	require.Equal(t, http.StatusUnauthorized, rr.Code)
+}

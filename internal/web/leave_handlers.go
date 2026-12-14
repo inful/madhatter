@@ -105,7 +105,14 @@ func (h *Handler) handleLeaveManagement(w http.ResponseWriter, r *http.Request) 
 		"Template": "leave_management",
 	}
 
-	user, _ := auth.GetUserFromContext(ctx)
+	// The session check is strict: the route sits under the auth
+	// middleware, but the handler does not fall through to the
+	// unprotected page when the session is missing.
+	user, ok := auth.GetUserFromContext(ctx)
+	if !ok || user == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	isAdmin := auth.IsAdminSession(user)
 	data["User"] = user
 	data["IsAdmin"] = isAdmin

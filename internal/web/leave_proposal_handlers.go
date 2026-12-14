@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -291,10 +292,14 @@ func (h *Handler) handleLeaveProposalApprove(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// The cover assignment runs after the leave row exists.
+	// The cover assignment runs after the leave row exists. A failure
+	// here does not undo the approval — the request is already
+	// decided — so it is logged and the approval stands. The cover
+	// gap heals on the next schedule generation.
 	if err := h.maintenance.HandleLeaveChange(ctx, leaveID); err != nil {
-		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
-		return
+		slog.ErrorContext(ctx, "leave approved but the cover assignment failed",
+			"leave_id", leaveID, "proposal_id", proposalID, "error", err)
+		errreport.Capture(ctx, err)
 	}
 
 	// The approval may leave the day below the on-site floor. The
@@ -322,6 +327,10 @@ func (h *Handler) handleLeaveProposalApprove(w http.ResponseWriter, r *http.Requ
 
 // withdrawConflictingWFH frees the WFH days that clash with the
 // newly approved leave.
+//
+// A failure here is logged and reported, but it does not undo the
+// approval: the request was decided, and the guidance the admin saw
+// is what the day looks like now.
 func (h *Handler) withdrawConflictingWFH(ctx context.Context, leaveID string, user *sqlc.GetSessionByTokenRow) {
 	if h.wfhService == nil {
 		return
@@ -329,12 +338,22 @@ func (h *Handler) withdrawConflictingWFH(ctx context.Context, leaveID string, us
 
 	leave, err := h.db.GetLeaveByID(ctx, leaveID)
 	if err != nil {
+		slog.ErrorContext(ctx, "could not load the approved leave for the WFH conflict check",
+			"leave_id", leaveID, "error", err)
 		errreport.Capture(ctx, err)
 		return
 	}
 
-	if _, err := h.wfhService.WithdrawWFHConflictingWithLeave(ctx, *leave, user.UserID, user.Name); err != nil {
+	withdrawn, err := h.wfhService.WithdrawWFHConflictingWithLeave(ctx, *leave, user.UserID, user.Name)
+	if err != nil {
+		slog.ErrorContext(ctx, "could not withdraw the WFH that conflicts with the approved leave",
+			"leave_id", leaveID, "withdrawn", len(withdrawn), "error", err)
 		errreport.Capture(ctx, err)
+		return
+	}
+	if len(withdrawn) > 0 {
+		slog.InfoContext(ctx, "withdrew WFH days that conflicted with the approved leave",
+			"leave_id", leaveID, "count", len(withdrawn))
 	}
 }
 
@@ -430,7 +449,13 @@ func (h *Handler) handleLeaveProposalCancel(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	SetFlash(w, r, "/leave/manage", Flash{
+	// An admin works from the queue, a member from their own leave
+	// page; the outcome lands where they are looking.
+	basePath := "/leave/manage"
+	if isAdmin {
+		basePath = "/admin/leave/queue"
+	}
+	SetFlash(w, r, basePath, Flash{
 		Kind:      FlashKindLeaveProposalCancelled,
 		StartDate: proposal.StartDate,
 		EndDate:   proposal.EndDate,

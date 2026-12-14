@@ -72,8 +72,9 @@ The floor comes from the WFH configuration (`WFH_MIN_ONSITE_PERCENTAGE`,
    days are withdrawn**: the requester's own WFH day first (they are on leave), then other
    members' approved WFH on that day, most recently granted first, until the floor holds.
    The affected members are emailed. A day with no WFH to withdraw simply stays short.
-   Past days are never touched, and system-assigned (seat-cap) or swapped WFH rows are
-   never withdrawn by this path — those move through the reassign flow.
+   Past days are never touched. A seat-cap-assigned or swapped WFH row is never withdrawn
+   by this path — those move through the reassign flow, which keeps the seat cap intact.
+   The leavee's own voluntary WFH is withdrawn, which frees their quota slot too.
 
 ## The schema
 

@@ -61,23 +61,30 @@ func TestLeave_ReportFlow(t *testing.T) {
 	}
 
 	if err := chromedp.Run(ctx,
-		chromedp.Navigate(harness.BaseURL+"/leave/manage"),
+		chromedp.Navigate(harness.BaseURL+"/"),
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
 		chromedp.Sleep(500*time.Millisecond),
 	); err != nil {
-		t.Fatalf("navigate to /leave/manage: %v", err)
+		t.Fatalf("navigate to the dashboard: %v", err)
 	}
 
 	var body string
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(`document.body.innerText`, &body),
 	); err != nil {
-		t.Fatalf("read /leave/manage body: %v", err)
+		t.Fatalf("read the dashboard body: %v", err)
 	}
 
+	// A reported range is a request now: it lands on the dashboard
+	// with a confirmation banner and waits for an admin.
+	if !strings.Contains(body, "Leave requested for") {
+		t.Errorf("the dashboard does not show the leave request confirmation; "+
+			"the request did not persist.\nFirst 800 chars:\n%s",
+			truncate(body, 800))
+	}
 	if !strings.Contains(body, start) {
-		t.Errorf("/leave/manage does not show the reported date %q; "+
-			"the leave did not persist.\nFirst 800 chars:\n%s",
+		t.Errorf("the dashboard does not show the requested date %q; "+
+			"the request did not persist.\nFirst 800 chars:\n%s",
 			start, truncate(body, 800))
 	}
 }

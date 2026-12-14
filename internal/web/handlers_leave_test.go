@@ -79,12 +79,15 @@ func TestLeaveCreationIntegration(t *testing.T) {
 	assert.Equal(t, http.StatusSeeOther, w.Code, "Should redirect after successful leave creation")
 	assert.True(t, strings.HasPrefix(w.Header().Get("Location"), "/"), "Should redirect to dashboard, got %q", w.Header().Get("Location"))
 
-	// Verify leave was created in database
+	// Verify a request was created in the database. A reported range
+	// is a proposal until an admin approves it, so the leave row only
+	// appears at approval time.
 	startDate := time.Now().Format("2006-01-02")
-	leaveRecords, err := db.GetLeaveByDate(ctx, startDate)
+	proposals, err := db.ListLeaveProposalsByStatus(ctx, database.LeaveProposalStatusProposed)
 	require.NoError(t, err)
-	assert.Len(t, leaveRecords, 1, "Should have created one leave record")
-	assert.Equal(t, memberID, leaveRecords[0].MemberID, "Leave should be for the correct member")
+	require.Len(t, proposals, 1, "Should have created one leave request")
+	assert.Equal(t, memberID, proposals[0].MemberID, "The request should be for the correct member")
+	assert.Equal(t, startDate, proposals[0].StartDate)
 }
 
 // TestLeaveCreationWithInvalidData tests error handling for invalid leave data.
@@ -114,7 +117,7 @@ func TestLeaveCreationWithInvalidData(t *testing.T) {
 				"start_date": {time.Now().Format("2006-01-02")},
 				"end_date":   {time.Now().AddDate(0, 0, 5).Format("2006-01-02")},
 			},
-			expectedStatus:   http.StatusOK,
+			expectedStatus:   http.StatusBadRequest,
 			wantBodyContains: "memberID, startDate, and endDate are required",
 		},
 		{
@@ -123,7 +126,7 @@ func TestLeaveCreationWithInvalidData(t *testing.T) {
 				"member_id": {"test-member-id"},
 				"end_date":  {time.Now().AddDate(0, 0, 5).Format("2006-01-02")},
 			},
-			expectedStatus:   http.StatusOK,
+			expectedStatus:   http.StatusBadRequest,
 			wantBodyContains: "invalid start_date format",
 		},
 		{
@@ -132,7 +135,7 @@ func TestLeaveCreationWithInvalidData(t *testing.T) {
 				"member_id":  {"test-member-id"},
 				"start_date": {time.Now().Format("2006-01-02")},
 			},
-			expectedStatus:   http.StatusOK,
+			expectedStatus:   http.StatusBadRequest,
 			wantBodyContains: "invalid end_date format",
 		},
 		{
@@ -142,7 +145,7 @@ func TestLeaveCreationWithInvalidData(t *testing.T) {
 				"start_date": {time.Now().Format("2006-01-02")},
 				"end_date":   {time.Now().AddDate(0, 0, 5).Format("2006-01-02")},
 			},
-			expectedStatus:   http.StatusOK,
+			expectedStatus:   http.StatusBadRequest,
 			wantBodyContains: "member not found",
 		},
 		{
@@ -152,7 +155,7 @@ func TestLeaveCreationWithInvalidData(t *testing.T) {
 				"start_date": {time.Now().AddDate(0, 0, 5).Format("2006-01-02")},
 				"end_date":   {time.Now().Format("2006-01-02")},
 			},
-			expectedStatus:   http.StatusOK,
+			expectedStatus:   http.StatusBadRequest,
 			wantBodyContains: "end_date must be on or after start_date",
 		},
 	}
@@ -256,10 +259,12 @@ func TestHandleLeaveReport_LeaveTypeRoundTrip(t *testing.T) {
 		handler.handleLeaveReport(w, req)
 
 		require.Equal(t, http.StatusSeeOther, w.Code)
-		leaves, err := db.GetLeaveRecords(ctx)
+		// A reported range is a proposal now; the leave itself only
+		// exists once an admin approves it.
+		proposals, err := db.ListLeaveProposalsByStatus(ctx, database.LeaveProposalStatusProposed)
 		require.NoError(t, err)
-		require.Len(t, leaves, 1)
-		assert.Equal(t, database.LeaveTypeConference, leaves[0].LeaveType)
+		require.Len(t, proposals, 1)
+		assert.Equal(t, database.LeaveTypeConference, proposals[0].LeaveType)
 	})
 
 	t.Run("invalid value defaults to leave", func(t *testing.T) {
@@ -285,10 +290,17 @@ func TestHandleLeaveReport_LeaveTypeRoundTrip(t *testing.T) {
 		handler.handleLeaveReport(w, req)
 
 		require.Equal(t, http.StatusSeeOther, w.Code, "body=%s", w.Body.String())
-		leaves, err := db.GetLeaveByDate(ctx, altStart)
+		proposals, err := db.ListLeaveProposalsByStatus(ctx, database.LeaveProposalStatusProposed)
 		require.NoError(t, err)
-		require.Len(t, leaves, 1)
-		assert.Equal(t, database.LeaveTypeLeave, leaves[0].LeaveType,
+		require.Len(t, proposals, 2)
+		var typed database.LeaveProposal
+		for _, p := range proposals {
+			if p.StartDate == altStart {
+				typed = p
+			}
+		}
+		require.NotEmpty(t, typed.ID, "the second request should be stored")
+		assert.Equal(t, database.LeaveTypeLeave, typed.LeaveType,
 			"unknown leave_type must coerce to the default 'leave' value")
 	})
 }

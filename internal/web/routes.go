@@ -90,6 +90,10 @@ func (h *Handler) registerRoutes() {
 
 		r.HandleFunc("/leave/report", h.handleLeaveReport)
 		r.HandleFunc("/leave/report-sick", h.handleLeaveReportSick)
+		// The impact strip the proposal form loads as the member
+		// picks dates: the on-site headcount each day would look
+		// like, against the floor the team keeps.
+		r.HandleFunc("/leave/impact", h.handleLeaveImpact)
 		r.HandleFunc("/leave/manage", h.handleLeaveManagement)
 		r.Post("/leave/{id}/edit", h.handleLeaveEdit)
 		r.Post("/leave/{id}/delete", h.handleLeaveDelete)

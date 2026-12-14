@@ -123,30 +123,32 @@ func TestHandleLeaveReport_RawHTTPRejectsEscalation(t *testing.T) {
 
 	// Raw HTTP body Alice would send via curl with cookies:
 	//   curl -X POST http://host/leave/report \
-	//        -d 'member_id=<bob>&start_date=2026-10-01&end_date=2026-10-03' \
+	//        -d 'member_id=<bob>&start_date=<future>&end_date=<future>' \
 	//        --cookie 'session_token=...'
-	form := "member_id=" + bobID + "&start_date=2026-10-01&end_date=2026-10-03"
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	end := time.Now().UTC().AddDate(0, 1, 2).Format("2006-01-02")
+	form := "member_id=" + bobID + "&start_date=" + start + "&end_date=" + end
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
 		"/leave/report", strings.NewReader(form))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req = withUser(req, "alice@example.com", "Alice", false)
 	rr := httptest.NewRecorder()
-	h.handleLeaveReportPost(rr, req, map[string]any{"IsAdmin": false})
+	h.handleLeaveProposalCreate(rr, req)
 
 	require.Equal(t, http.StatusSeeOther, rr.Code,
 		"POST should succeed (with coerced member_id), not 4xx")
 
-	// Defense-in-depth: even if the response is 303, the only row
+	// Defense-in-depth: even if the response is 303, the only proposal
 	// written MUST be Alice's, not Bob's. A bug that lets the form
 	// value through would put a row under Bob — assert that didn't
 	// happen.
-	rows, err := db.GetLeaveRecords(ctx)
+	rows, err := db.ListLeaveProposalsByStatus(ctx, database.LeaveProposalStatusProposed)
 	require.NoError(t, err)
 	for _, l := range rows {
 		assert.NotEqual(t, bobID, l.MemberID,
 			"raw HTTP form value must NOT be honored for non-admin")
 		require.Equal(t, aliceID, l.MemberID,
-			"only the session member's row may be created")
+			"only the session member's proposal may be created")
 	}
 }
 
@@ -169,32 +171,34 @@ func TestHandleLeaveReport_NonAdminForcesSelfMemberID(t *testing.T) {
 	// Alice (non-admin) submits the form with Bob's member_id.
 	// The handler must force this to Alice's own id, leaving
 	// Bob's row count unchanged.
-	form := "member_id=" + bobID + "&start_date=2026-10-01&end_date=2026-10-03"
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	end := time.Now().UTC().AddDate(0, 1, 2).Format("2006-01-02")
+	form := "member_id=" + bobID + "&start_date=" + start + "&end_date=" + end
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
 		"/leave/report", strings.NewReader(form))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req = withUser(req, "alice@example.com", "Alice", false)
 	rr := httptest.NewRecorder()
-	h.handleLeaveReportPost(rr, req, map[string]any{"IsAdmin": false})
+	h.handleLeaveProposalCreate(rr, req)
 
 	require.Equal(t, http.StatusSeeOther, rr.Code,
 		"non-admin POST must succeed (with member_id coerced to self)")
 
-	// Bob must still have zero leave rows — Alice's tampered form
-	// value did not create a row on Bob's behalf.
-	bobs, err := db.GetLeaveRecords(ctx)
+	// Bob must still have zero proposals — Alice's tampered form
+	// value did not create a request on Bob's behalf.
+	bobs, err := db.ListLeaveProposalsByStatus(ctx, database.LeaveProposalStatusProposed)
 	require.NoError(t, err)
 	for _, l := range bobs {
 		assert.NotEqual(t, bobID, l.MemberID,
-			"non-admin must not be able to create a leave for Bob")
+			"non-admin must not be able to create a leave request for Bob")
 	}
 
-	// Alice must have exactly one new row.
-	alices, err := db.GetLeaveRecords(ctx)
+	// Alice must have exactly one new request.
+	alices, err := db.ListLeaveProposalsByStatus(ctx, database.LeaveProposalStatusProposed)
 	require.NoError(t, err)
-	require.Len(t, alices, 1, "Alice should have one leave row after the POST")
+	require.Len(t, alices, 1, "Alice should have one leave request after the POST")
 	assert.Equal(t, aliceID, alices[0].MemberID,
-		"member_id on the created row must be Alice's, not Bob's")
+		"member_id on the created request must be Alice's, not Bob's")
 }
 
 // TestHandleLeaveReport_AdminMemberIDRespected asserts the
@@ -211,21 +215,23 @@ func TestHandleLeaveReport_AdminMemberIDRespected(t *testing.T) {
 	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
 
-	form := "member_id=" + bobID + "&start_date=2026-10-01&end_date=2026-10-03"
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	end := time.Now().UTC().AddDate(0, 1, 2).Format("2006-01-02")
+	form := "member_id=" + bobID + "&start_date=" + start + "&end_date=" + end
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
 		"/leave/report", strings.NewReader(form))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req = withUser(req, "admin@example.com", "Admin", true)
 	rr := httptest.NewRecorder()
-	h.handleLeaveReportPost(rr, req, map[string]any{"IsAdmin": true})
+	h.handleLeaveProposalCreate(rr, req)
 
 	require.Equal(t, http.StatusSeeOther, rr.Code)
 
-	rows, err := db.GetLeaveRecords(ctx)
+	rows, err := db.ListLeaveProposalsByStatus(ctx, database.LeaveProposalStatusProposed)
 	require.NoError(t, err)
-	require.Len(t, rows, 1, "admin must create one row")
+	require.Len(t, rows, 1, "admin must create one request")
 	assert.Equal(t, bobID, rows[0].MemberID,
-		"admin POST with Bob's id must create a row for Bob")
+		"admin POST with Bob's id must create a request for Bob")
 }
 
 // TestHandleLeaveEdit_NonAdminRejectsOthersLeave asserts a non-admin

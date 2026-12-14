@@ -2,11 +2,11 @@
 {{template "base" .}}
 {{end}}
 
-{{define "leave_report_title"}}Report Leave{{end}}
+{{define "leave_report_title"}}Request Leave{{end}}
 
 {{define "leave_report_content"}}
 {{template "user_card" .}}
-{{template "page_header" (dict "Title" "Report Leave" "Icon" "fas fa-user-clock" "BackHref" "/" "BackLabel" "Dashboard")}}
+{{template "page_header" (dict "Title" "Request Leave" "Icon" "fas fa-user-clock" "BackHref" "/" "BackLabel" "Dashboard")}}
 
 <div class="card">
     <header class="card-header">
@@ -85,16 +85,38 @@
             </div>
 
             <div class="field">
+                <label class="label">Note (optional)</label>
+                <div class="control has-icons-left">
+                    <input class="input" type="text" name="note" value="{{.Note}}" maxlength="200" placeholder="e.g. family wedding">
+                    <span class="icon is-small is-left">
+                        <i class="fas fa-pen"></i>
+                    </span>
+                </div>
+                <p class="help">The note is shown to the admin who approves or declines the request.</p>
+            </div>
+
+            <div class="field">
+                <label class="label">On-site impact</label>
+                <div id="leave-impact"
+                     hx-get="/leave/impact"
+                     hx-trigger="change"
+                     hx-include="[name='member_id'],[name='start_date'],[name='end_date']"
+                     hx-swap="innerHTML">
+                    <p class="has-text-grey">Pick a start and end date to see the on-site impact.</p>
+                </div>
+            </div>
+
+            <div class="field">
                 <div class="control">
                     <button type="submit" class="button is-primary is-fullwidth submit-btn">
-                        <i class="fas fa-paper-plane mr-2"></i> Report Leave
+                        <i class="fas fa-paper-plane mr-2"></i> Request Leave
                     </button>
                 </div>
             </div>
 
             <div class="notification is-info is-light mt-4">
                 <i class="fas fa-info-circle mr-2"></i>
-                <strong>How it works:</strong> When you report leave, the system automatically creates cover assignments to ensure your support days are covered.
+                <strong>How it works:</strong> Your request waits for an admin to approve it. Once it is approved, the system automatically creates cover assignments to ensure your support days are covered.
             </div>
         </form>
     </div>

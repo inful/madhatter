@@ -109,6 +109,7 @@ The on-site floor is the WFH one: `WFH_MIN_ONSITE_PERCENTAGE` (default 50) and
 | Method | Path | Who | What |
 |---|---|---|---|
 | `GET` | `/leave/planning` | any member | The shared planning board (`?month=YYYY-MM`) |
+| `GET` | `/leave/requests` | any member | Every request at once — pending, approved, declined and withdrawn — with a status filter (`?status=`) |
 | `GET` | `/leave/impact` | any member | The on-site impact strip for a range |
 | `GET` | `/leave/report` | any member | The request form |
 | `POST` | `/leave/report` | any member | File a request |
@@ -117,6 +118,15 @@ The on-site floor is the WFH one: `WFH_MIN_ONSITE_PERCENTAGE` (default 50) and
 | `POST` | `/leave/proposals/{id}/approve` | admin | Approve a request (creates the leave and its covers) |
 | `POST` | `/leave/proposals/{id}/deny` | admin | Decline a request (stores the reason) |
 | `POST` | `/api/v1/leave` | any member | File a request over the API (returns `proposal_id`) |
+
+## The requests page
+
+`/leave/requests` lists every request the team has made, newest first, with a status filter.
+It is open to everyone, because the planning board already shows the whole team's requests.
+
+One thing is deliberately not shown to everyone: the free text. The requester's note and the
+admin's reason were written for the requester and the admin, so a colleague sees the shape of
+the request — who, which days, what status, who decided it — and not its wording.
 
 ## Ops queries
 

@@ -45,6 +45,18 @@
         }
     });
 
+    // Delegated change handler: data-auto-submit submits the form the
+    // control belongs to. Used by the leave requests filter, so
+    // picking a status filters without a second click. The page's
+    // Content-Security-Policy forbids inline event handlers, so the
+    // attribute carries the intent and this listener acts on it.
+    document.addEventListener('change', function (event) {
+        var target = event.target.closest('[data-auto-submit]');
+        if (target && target.form) {
+            target.form.submit();
+        }
+    });
+
     // Delegated submit handler: data-confirm on a form gates any submit
     // through window.confirm(). preventDefault on the submit event stops
     // the form from POSTing if the user clicks Cancel.

@@ -7,7 +7,7 @@ A comprehensive support duty management system with automatic scheduling, leave 
 ### Core Functionality
 - **Round-robin scheduling**: Fair-distribution assignment; weekends and holidays skipped.
 - **Leave management**: Unified `LeaveTypeLeave` / `LeaveTypeConference` tagging. Same-day leave via `/leave/report-sick` (any authenticated user; date pinned to today; duplicates refused). Conference leave is web-only.
-- **Leave requests with admin approval** ([`docs/LEAVE_PROPOSALS.md`](docs/LEAVE_PROPOSALS.md)): Employees file leave requests for dates up to `LEAVE_PLANNING_MONTHS` ahead (default 12 months); an admin approves or declines each one in `/admin/leave/queue`, with the on-site headcount of every requested day shown as advisory guidance. Everyone sees every request on the shared planning board `/leave/planning`. Approving a request creates the leave and assigns its covers; if the request would leave the team below the on-site floor, the conflicting WFH days are withdrawn automatically.
+- **Leave requests with admin approval** ([`docs/LEAVE_PROPOSALS.md`](docs/LEAVE_PROPOSALS.md)): Employees file leave requests for dates up to `LEAVE_PLANNING_MONTHS` ahead (default 12 months); an admin approves or declines each one in `/admin/leave/queue`, with the on-site headcount of every requested day shown as advisory guidance. Everyone sees every request on the shared planning board `/leave/planning`, and every request ever made — pending, approved, declined or withdrawn — is listed at once on `/leave/requests`. Approving a request creates the leave and assigns its covers; if the request would leave the team below the on-site floor, the conflicting WFH days are withdrawn automatically.
 - **Assigned WFH (seat cap)**: System-allocated WFH rows when on-site headcount would exceed `WFH_SEAT_CAP`. See [`docs/ASSIGNED_WFH.md`](docs/ASSIGNED_WFH.md) for the picker logic, exempt flag, swap mechanic, and dashboard ass/chair ratio.
 - **Automatic cover assignment**: Covers assigned automatically when a team member goes on leave, using an independent R2 rotation for fairness.
 - **Calendar subscriptions**: Personal ICS feeds per member with HAT, leave, approved WFH, holiday, and birthday VEVENTs (the last with `RRULE:FREQ=YEARLY`). Templated descriptions are overridable per event kind — see [Calendar template overrides](#calendar-template-overrides) below. HAT days covered by a swap suppress the per-member feed; the cover renders with `(COVER)`. Birthdays surface on every subscriber's feed; gate with `CALENDAR_BIRTHDAYS_ENABLED=false`.
@@ -530,6 +530,7 @@ The full route table is in [`internal/web/routes.go`](internal/web/routes.go) �
 
 ### Authenticated (any user)
 - `GET /leave/planning` — the shared leave planning board: who is away, which requests are waiting for an admin, and how many people are on site each day.
+- `GET /leave/requests` — every leave request at once, whoever asked for it and whatever became of it, with a status filter.
 - `GET /leave/impact` — the on-site impact strip for a proposed range (used by the request form).
 
 - `/leave/report`, `/leave/report-sick`, `/leave/manage`, `/leave/{id}/edit`, `/leave/{id}/delete`

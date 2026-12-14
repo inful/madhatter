@@ -1,0 +1,156 @@
+# Leave proposals
+
+Leave used to be a fact: you reported a range, the rota engine assigned a cover, and the day
+was gone. Planning a holiday months ahead meant editing a Gantt chart in a GitLab issue.
+
+Now a reported range is a **request**. It waits for an admin, who decides it with the
+on-site numbers in front of them, and everyone can see every request on a shared board.
+
+- Users: how to ask for leave, and what the board means.
+- Admins: what the guidance says, and what happens when you approve.
+- Operators: the schema, the config, and the queries that answer "what is still undecided?".
+
+## The flow
+
+```
+request ──► queue ──approve──► leave + cover
+   │            │
+   │            └──decline (reason)──► declined
+   └──withdraw──► withdrawn
+```
+
+1. **Request.** Any employee files a request for a date range, up to `LEAVE_PLANNING_MONTHS`
+   ahead (default 12 months). The form shows the on-site impact of the requested days
+   before you send it.
+2. **Visible to everyone.** Every request — pending ones included — appears on the planning
+   board `/leave/planning`, so the team can coordinate without a spreadsheet.
+3. **Decision.** An admin works through `/admin/leave/queue`. Each request carries the
+   on-site guidance for its days. Nothing is auto-approved: every request waits for a
+   human, including one that starts tomorrow.
+4. **Approval.** Approving writes the leave and the cover assignments in one transaction.
+   Declining stores the reason and emails the proposer.
+
+## The guidance
+
+For each business day of the requested range (weekends and public holidays are skipped —
+nobody is on site then):
+
+```
+onSite(d)    = active members
+             − permanently-remote members
+             − members on approved leave
+             − members on approved WFH
+
+floor        = max(WFH_MIN_ONSITE_ABSOLUTE, ceil(active × WFH_MIN_ONSITE_PERCENTAGE / 100))
+
+after(d)     = onSite(d) − 1   (if the requester is on site that day)
+pending(d)   = other members with a pending request covering that day
+```
+
+| Verdict | Meaning |
+|---|---|
+| `ok` | The day stays at or above the floor, even with every pending request applied. |
+| `warn` | This request on its own fits, but the other pending requests would push the day under the floor. |
+| `below-floor` | This request on its own would push the day under the floor. |
+
+The guidance is **advisory**. An admin can approve a request that leaves the day short —
+sometimes that is the right call, and the person deciding is the one who knows the team.
+
+The floor comes from the WFH configuration (`WFH_MIN_ONSITE_PERCENTAGE`,
+`WFH_MIN_ONSITE_ABSOLUTE`), so the leave guidance and the WFH settlement always agree.
+
+## What approving does
+
+1. The proposal and a new `leave_records` row are written in one transaction, with the
+   proposal id kept on the leave row (`leave_records.source_proposal_id`).
+2. The rota engine assigns the covers, exactly as it does for any leave.
+   - A leave **inside** the generated 14-day schedule window gets its cover right away.
+   - A leave **further ahead** gets no cover yet: the date has no rota assignment that far
+     out, so there is nothing to cover. When the date enters the schedule window, the
+     normal schedule generation assigns the cover — no extra job runs.
+3. If approving the request would leave the team below the floor, the **conflicting WFH
+   days are withdrawn**: the requester's own WFH day first (they are on leave), then other
+   members' approved WFH on that day, most recently granted first, until the floor holds.
+   The affected members are emailed. A day with no WFH to withdraw simply stays short.
+   Past days are never touched, and system-assigned (seat-cap) or swapped WFH rows are
+   never withdrawn by this path — those move through the reassign flow.
+
+## The schema
+
+`leave_proposals` holds the intent; `leave_records` holds the reality.
+
+| Column | Notes |
+|---|---|
+| `id` | uuid |
+| `member_id` | the team member the request is for |
+| `start_date`, `end_date` | the requested range, inclusive |
+| `leave_type` | `leave` or `conference` |
+| `status` | `proposed` → `approved` / `denied` / `cancelled` |
+| `note` | free text from the requester, shown to the admin |
+| `decided_by`, `decided_at` | who decided it and when |
+| `denial_reason` | the admin's explanation on a decline |
+
+`leave_records.source_proposal_id` points back at the request that created the leave, so
+the audit trail survives the request being decided.
+
+## Configuration
+
+| Variable | Default | Notes |
+|---|---|---|
+| `LEAVE_PLANNING_MONTHS` | `12` | How far ahead leave may be requested. Admins may still file a request for a date that has already passed (backfilling an absence); everyone else may not. |
+
+The on-site floor is the WFH one: `WFH_MIN_ONSITE_PERCENTAGE` (default 50) and
+`WFH_MIN_ONSITE_ABSOLUTE` (default 1).
+
+## Routes
+
+| Method | Path | Who | What |
+|---|---|---|---|
+| `GET` | `/leave/planning` | any member | The shared planning board (`?month=YYYY-MM`) |
+| `GET` | `/leave/impact` | any member | The on-site impact strip for a range |
+| `GET` | `/leave/report` | any member | The request form |
+| `POST` | `/leave/report` | any member | File a request |
+| `POST` | `/leave/proposals/{id}/cancel` | owner or admin | Withdraw a request that has not been decided |
+| `GET` | `/admin/leave/queue` | admin | The pending requests with their guidance |
+| `POST` | `/leave/proposals/{id}/approve` | admin | Approve a request (creates the leave and its covers) |
+| `POST` | `/leave/proposals/{id}/deny` | admin | Decline a request (stores the reason) |
+| `POST` | `/api/v1/leave` | any member | File a request over the API (returns `proposal_id`) |
+
+## Ops queries
+
+**What is still waiting for a decision?**
+
+```sql
+SELECT member_id, start_date, end_date, note, created_at
+FROM leave_proposals
+WHERE status = 'proposed'
+ORDER BY start_date;
+```
+
+**Which requests would push a day under the floor?** The floor depends on the team size and
+the WFH configuration, so this is best read off the queue page, which computes it. For a
+quick count of how contested the near term is:
+
+```sql
+SELECT start_date, COUNT(*) AS requests
+FROM leave_proposals
+WHERE status = 'proposed'
+GROUP BY start_date
+ORDER BY start_date;
+```
+
+**Who was asked to cover what?** `rota_assignments` with `is_cover = 1` — the same rows the
+dashboard matrix shows.
+
+**Did an approval move the cover rotation?** `cover_rotation_state` holds the last cover
+slot. It only moves for a leave inside the schedule window; a far-future approval leaves it
+alone.
+
+## Notes
+
+- A request is never auto-approved, and never auto-declined.
+- The sick-leave path (`/leave/report-sick`) does not use the request flow: the person is
+  already away, and the day is already short.
+- The CLI (`support-rota leave report`) and the admin API paths write leave directly —
+  an admin's decision is its own approval.
+- Proposed leave does not appear in the calendar feeds. Only approved leave does.

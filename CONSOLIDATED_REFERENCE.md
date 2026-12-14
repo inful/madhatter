@@ -242,6 +242,7 @@ Mirrors the web UI's `/admin/database/backup` and `/admin/database/restore` so s
 - **Leave Planning Board** (`/leave/planning`) - The shared board: one lane per team member, one column per business day, showing who is on site, away, working from home, or has a request waiting for an admin.
 - **Leave Queue** (`/admin/leave/queue`) - The pending leave requests with the on-site guidance for each requested day, and the approve / decline actions (admin only).
 - **Leave Impact** (`/leave/impact`) - The on-site impact strip for a proposed date range (used by the request form).
+- **Leave Requests** (`/leave/requests`) - Every leave request at once, whoever asked for it and whatever became of it, with a status filter. Open to everyone.
 - **Someone Called In Sick** (`/leave/report-sick`) - Same-day leave on behalf of another team member (any authenticated user). Pinned to today; date inputs are server-validated; duplicates refused. The non-admin relax of the regular leave-report path so a colleague's call-in can be registered without admin intervention.
 - **Schedule View** (`/schedule/current`) - Current week schedule
 - **Calendar** (`/calendar`) - Calendar subscription management

@@ -249,6 +249,10 @@ type Querier interface {
 	ListActiveUsers(ctx context.Context) ([]User, error)
 	ListAdminUsers(ctx context.Context) ([]User, error)
 	ListDeactivatedUsers(ctx context.Context) ([]User, error)
+	// Every request, whoever asked and whatever the decision was. The
+	// requests page shows them all at once.
+	//
+	ListLeaveProposals(ctx context.Context) ([]LeaveProposal, error)
 	ListLeaveProposalsByStatus(ctx context.Context, status string) ([]LeaveProposal, error)
 	// The range queries use named parameters on purpose: with positional
 	// placeholders the two dates bind to the comparison in the order they
@@ -258,6 +262,10 @@ type Querier interface {
 	// Users awaiting admin approval. Excludes admin-deactivated
 	// users (those have deactivated_at set).
 	ListPendingUsers(ctx context.Context) ([]User, error)
+	// Every user, whoever decided what. The leave requests page names the
+	// admin who decided a request, so it needs the whole list once.
+	//
+	ListUsers(ctx context.Context) ([]User, error)
 	MarkAdminWFH(ctx context.Context, arg MarkAdminWFHParams) (sql.Result, error)
 	MarkAssignmentSwapped(ctx context.Context, id string) error
 	MarkOutboxDead(ctx context.Context, arg MarkOutboxDeadParams) (sql.Result, error)

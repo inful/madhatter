@@ -1,0 +1,134 @@
+{{define "leave_requests.html"}}
+{{template "base" .}}
+{{end}}
+
+{{define "leave_requests_title"}}Leave Requests{{end}}
+
+{{define "leave_requests_content"}}
+{{template "user_card" .}}
+{{template "page_header" (dict "Title" "Leave Requests" "Icon" "fas fa-list-check" "BackHref" "/" "BackLabel" "Dashboard")}}
+
+<div class="notification is-info is-light mb-4">
+    <i class="fas fa-info-circle mr-2"></i>
+    Every leave request, whoever asked for it and whatever became of it. {{.PendingCount}} waiting for an admin, {{.ApprovedCount}} approved, {{.DeniedCount}} declined.
+</div>
+
+<div class="card">
+    <header class="card-header">
+        <p class="card-header-title">
+            <i class="fas fa-list mr-2"></i>
+            Requests
+        </p>
+    </header>
+    <div class="card-content">
+        <form method="GET" action="/leave/requests" class="field is-horizontal mb-4">
+            <div class="control">
+                <label class="label" for="request-status">Status</label>
+                <div class="select">
+                    <select id="request-status" name="status" data-auto-submit>
+                        <option value="" {{if eq .Status ""}}selected{{end}}>All</option>
+                        <option value="proposed" {{if eq .Status "proposed"}}selected{{end}}>Waiting for an admin</option>
+                        <option value="approved" {{if eq .Status "approved"}}selected{{end}}>Approved</option>
+                        <option value="denied" {{if eq .Status "denied"}}selected{{end}}>Declined</option>
+                        <option value="cancelled" {{if eq .Status "cancelled"}}selected{{end}}>Withdrawn</option>
+                    </select>
+                </div>
+            </div>
+            <div class="control">
+                <button type="submit" class="button is-light">Filter</button>
+            </div>
+        </form>
+
+        {{if .Rows}}
+        <div class="table-container">
+            <table class="table is-fullwidth is-hoverable">
+                <caption class="is-sr-only">
+                    Every leave request — who asked, which days, the status, who decided it and when.
+                </caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Member</th>
+                        <th scope="col">Start Date</th>
+                        <th scope="col">End Date</th>
+                        <th scope="col">Type</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Decided by</th>
+                        <th scope="col">Note</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{range .Rows}}
+                    <tr>
+                        <th scope="row">
+                            <strong>{{.MemberName}}</strong>
+                        </th>
+                        <td>{{.Request.StartDate}}</td>
+                        <td>{{.Request.EndDate}}</td>
+                        <td>
+                            {{if eq .Request.LeaveType "conference"}}
+                                <span class="tag is-link is-light"><i class="fas fa-people-group mr-1"></i> Conference</span>
+                            {{else}}
+                                <span class="tag is-light">Leave</span>
+                            {{end}}
+                        </td>
+                        <td>
+                            {{if eq .Request.Status "proposed"}}
+                                <span class="tag is-warning is-light">Waiting for an admin</span>
+                            {{else if eq .Request.Status "approved"}}
+                                <span class="tag is-success is-light">Approved</span>
+                            {{else if eq .Request.Status "denied"}}
+                                <span class="tag is-danger is-light">Declined</span>
+                            {{else}}
+                                <span class="tag is-light">Withdrawn</span>
+                            {{end}}
+                        </td>
+                        <td>
+                            {{if .DecidedByName}}
+                                {{.DecidedByName}}
+                            {{else if .DecidedAt}}
+                                <span class="has-text-grey">unknown</span>
+                            {{else}}
+                                <span class="has-text-grey">&mdash;</span>
+                            {{end}}
+                        </td>
+                        <td>
+                            {{if .CanSeeDetails}}
+                                {{if .Request.Note}}
+                                    <span class="is-block">{{.Request.Note}}</span>
+                                {{end}}
+                                {{if .Request.DenialReason}}
+                                    <span class="is-block has-text-grey">{{.Request.DenialReason}}</span>
+                                {{end}}
+                                {{if and (not .Request.Note) (not .Request.DenialReason)}}
+                                    <span class="has-text-grey">&mdash;</span>
+                                {{end}}
+                            {{else}}
+                                {{if or .Request.Note .Request.DenialReason}}
+                                    <span class="has-text-grey">not shown</span>
+                                {{else}}
+                                    <span class="has-text-grey">&mdash;</span>
+                                {{end}}
+                            {{end}}
+                        </td>
+                    </tr>
+                    {{end}}
+                </tbody>
+            </table>
+        </div>
+        {{else}}
+        <div class="empty-state">
+            <p class="has-text-grey mb-3">No leave requests yet</p>
+            <a href="/leave/report" class="button is-primary">
+                <i class="fas fa-plus mr-2"></i> Request Leave
+            </a>
+        </div>
+        {{end}}
+    </div>
+</div>
+{{end}}
+
+{{define "leave_requests_styles"}}
+{{end}}
+
+{{define "leave_requests_scripts"}}
+{{end}}

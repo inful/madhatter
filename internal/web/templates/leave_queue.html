@@ -2,11 +2,11 @@
 {{template "base" .}}
 {{end}}
 
-{{define "leave_queue_title"}}Leave Requests{{end}}
+{{define "leave_queue_title"}}Leave Requests to Approve{{end}}
 
 {{define "leave_queue_content"}}
 {{template "user_card" .}}
-{{template "page_header" (dict "Title" "Leave Requests" "Icon" "fas fa-inbox" "BackHref" "/" "BackLabel" "Dashboard")}}
+{{template "page_header" (dict "Title" "Leave Requests to Approve" "Icon" "fas fa-inbox" "BackHref" "/" "BackLabel" "Dashboard")}}
 
 {{if .ProposalApproved}}
 <div class="notification is-success is-light mb-4">
@@ -55,7 +55,7 @@
     <div class="card-content">
         {{if .Days}}
         <div class="table-container">
-            <table class="table is-fullwidth is-narrow is-size-7 leave-impact-table">
+            <table class="table is-narrow is-size-7 leave-impact-table">
                 <caption class="is-sr-only">On-site headcount for the requested dates</caption>
                 <thead>
                     <tr>

@@ -15,7 +15,7 @@
    a hint that they can scroll right without obscuring the
    table content.
 
-   The fade is anchored to .schedule-matrix-overflow (a wrapper
+   The fade is anchored to .table-overflow (a wrapper
    added around .schedule-matrix-wrap) rather than to the wrap
    itself, so it stays at the right edge of the *visible* area
    even as the user scrolls the table horizontally. A fade on
@@ -26,11 +26,11 @@
    state tracking) — always visible rather than scroll-aware,
    which is the conventional pattern for this kind of overflow
    affordance. */
-.schedule-matrix-overflow {
+.table-overflow {
     position: relative;
 }
 
-.schedule-matrix-overflow::after {
+.table-overflow::after {
     content: "";
     position: absolute;
     top: 0;

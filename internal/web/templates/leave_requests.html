@@ -21,9 +21,10 @@
         </p>
     </header>
     <div class="card-content">
-        <form method="GET" action="/leave/requests" class="field is-horizontal mb-4">
-            <div class="control">
-                <label class="label" for="request-status">Status</label>
+        <form method="GET" action="/leave/requests" class="mb-4">
+            <label class="label" for="request-status">Status</label>
+            <div class="field has-addons">
+                <div class="control">
                 <div class="select">
                     <select id="request-status" name="status" data-auto-submit>
                         <option value="" {{if eq .Status ""}}selected{{end}}>All</option>
@@ -33,15 +34,17 @@
                         <option value="cancelled" {{if eq .Status "cancelled"}}selected{{end}}>Withdrawn</option>
                     </select>
                 </div>
-            </div>
-            <div class="control">
-                <button type="submit" class="button is-light">Filter</button>
+                </div>
+                <div class="control">
+                    <button type="submit" class="button is-light">Filter</button>
+                </div>
             </div>
         </form>
 
         {{if .Rows}}
-        <div class="table-container">
-            <table class="table is-fullwidth is-hoverable">
+        <div class="table-overflow">
+        <div class="table-container" tabindex="0" role="region" aria-label="Leave requests">
+            <table class="table is-fullwidth is-hoverable leave-requests-table">
                 <caption class="is-sr-only">
                     Every leave request — who asked, which days, the status, who decided it and when.
                 </caption>
@@ -50,7 +53,6 @@
                         <th scope="col">Member</th>
                         <th scope="col">Start Date</th>
                         <th scope="col">End Date</th>
-                        <th scope="col">Type</th>
                         <th scope="col">Status</th>
                         <th scope="col">Decided by</th>
                         <th scope="col">Reason</th>
@@ -62,16 +64,12 @@
                         <th scope="row">
                             <strong>{{.MemberName}}</strong>
                         </th>
-                        <td>{{.Request.StartDate}}</td>
-                        <td>{{.Request.EndDate}}</td>
+                        <td class="leave-request-date">{{.Request.StartDate}}</td>
+                        <td class="leave-request-date">{{.Request.EndDate}}</td>
                         <td>
                             {{if eq .Request.LeaveType "conference"}}
-                                <span class="tag is-link is-light"><i class="fas fa-people-group mr-1"></i> Conference</span>
-                            {{else}}
-                                <span class="tag is-light">Leave</span>
+                                <i class="fas fa-people-group mr-1 has-text-link" title="Conference" aria-label="Conference"></i>
                             {{end}}
-                        </td>
-                        <td>
                             {{if eq .Request.Status "proposed"}}
                                 <span class="tag is-warning is-light">Waiting for an admin</span>
                             {{else if eq .Request.Status "approved"}}
@@ -92,24 +90,21 @@
                             {{end}}
                         </td>
                         <td>
-                            {{if .CanSeeDetails}}
-                                {{if .Request.DenialReason}}
-                                    <span class="is-block has-text-grey">{{.Request.DenialReason}}</span>
+                            {{if .Request.DenialReason}}
+                                {{if .CanSeeDetails}}
+                                    {{.Request.DenialReason}}
                                 {{else}}
-                                    <span class="has-text-grey">&mdash;</span>
+                                    <span class="is-size-7 has-text-grey">not shown</span>
                                 {{end}}
                             {{else}}
-                                {{if .Request.DenialReason}}
-                                    <span class="has-text-grey">not shown</span>
-                                {{else}}
-                                    <span class="has-text-grey">&mdash;</span>
-                                {{end}}
+                                <span class="has-text-grey">&mdash;</span>
                             {{end}}
                         </td>
                     </tr>
                     {{end}}
                 </tbody>
             </table>
+        </div>
         </div>
         {{else}}
         <div class="empty-state">
@@ -124,6 +119,14 @@
 {{end}}
 
 {{define "leave_requests_styles"}}
+<style>
+    /* The dates and the column headings are one line; wrapping them
+       makes the row hard to scan. */
+    .leave-requests-table th,
+    .leave-requests-table td.leave-request-date {
+        white-space: nowrap;
+    }
+</style>
 {{end}}
 
 {{define "leave_requests_scripts"}}

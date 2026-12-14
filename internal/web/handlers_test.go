@@ -845,19 +845,20 @@ func TestScheduleMatrixHasScrollHintFade(t *testing.T) {
 	css := readSharedMatrixCSS(t)
 
 	// The fade must be a pseudo-element on the new wrapper
-	// (.schedule-matrix-overflow) — not on the wrap itself. If the
-	// fade lives on the wrap, it's a child of the overflow-x: auto
-	// scrolling container and scrolls along with the table, which
-	// looks weird: the user expects the gradient to mark the right
-	// edge of what they can see, not the right edge of off-screen
-	// content. Anchoring to the wrapper keeps the fade at the
-	// visible right edge regardless of scroll position.
-	assert.Contains(t, css, ".schedule-matrix-overflow::after",
-		"scroll hint fade must be a pseudo-element on the matrix wrapper, not on the scrolling wrap")
+	// (.table-overflow, shared with the leave requests table) — not
+	// on the wrap itself. If the fade lives on the wrap, it's a child
+	// of the overflow-x: auto scrolling container and scrolls along
+	// with the table, which looks weird: the user expects the
+	// gradient to mark the right edge of what they can see, not the
+	// right edge of off-screen content. Anchoring to the wrapper
+	// keeps the fade at the visible right edge regardless of scroll
+	// position.
+	assert.Contains(t, css, ".table-overflow::after",
+		"scroll hint fade must be a pseudo-element on the wrapper, not on the scrolling wrap")
 	assert.NotContains(t, css, ".schedule-matrix-wrap::after",
 		"scroll hint fade must NOT be on the matrix wrap — that anchor scrolls with the content")
-	assert.Contains(t, css, ".schedule-matrix-overflow {",
-		"matrix wrapper must be defined as the fade anchor")
+	assert.Contains(t, css, ".table-overflow {",
+		"the wrapper must be defined as the fade anchor")
 	assert.Contains(t, css, "linear-gradient(to left,",
 		"fade must run from right (opaque) to left (transparent)")
 	assert.Contains(t, css, "rgba(255, 255, 255, 0.95)",

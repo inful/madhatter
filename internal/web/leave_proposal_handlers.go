@@ -534,16 +534,35 @@ func (h *Handler) handleLeaveImpact(w http.ResponseWriter, r *http.Request) {
 		memberID = h.resolveMemberID(ctx, user.Email)
 	}
 
-	days, err := h.buildGuidance(ctx, GuidanceInput{
-		MemberID:  memberID,
-		StartDate: r.URL.Query().Get("start_date"),
-		EndDate:   r.URL.Query().Get("end_date"),
-	})
-	if err != nil {
-		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
+	startDate := r.URL.Query().Get("start_date")
+	endDate := r.URL.Query().Get("end_date")
+
+	// The preview is asked for on every change of the form, including
+	// the changes where the dates are not filled in yet. An unfinished
+	// range is not a bad request — it is nothing to show yet.
+	if startDate == "" || endDate == "" {
+		h.renderLeaveImpact(w, r, nil)
 		return
 	}
 
+	days, err := h.buildGuidance(ctx, GuidanceInput{
+		MemberID:  memberID,
+		StartDate: startDate,
+		EndDate:   endDate,
+	})
+	if err != nil {
+		// A range that makes no sense (the end before the start) is
+		// still not an error: show nothing and let the form sort it out.
+		h.renderLeaveImpact(w, r, nil)
+		return
+	}
+
+	h.renderLeaveImpact(w, r, days)
+}
+
+// renderLeaveImpact renders the impact strip. With no days it renders
+// the hint instead of an empty table.
+func (h *Handler) renderLeaveImpact(w http.ResponseWriter, r *http.Request, days []DayGuidance) {
 	data := map[string]any{
 		"Template": "leave_impact",
 		"Days":     days,

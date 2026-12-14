@@ -46,7 +46,7 @@
                         <div class="day-totals">
                             <span title="On site"><i class="fas fa-building"></i> {{.OnSite}}</span>
                             {{if .PendingCount}}
-                                <span class="{{if .BelowFloor}}at-floor{{end}}" title="{{.PendingCount}} leave request(s) pending{{if .BelowFloor}} — they would take the day under the floor{{end}}"><i class="fas fa-hourglass-half"></i> {{.PendingCount}}</span>
+                                <span class="{{if .BelowFloor}}at-floor{{end}}" title="{{.PendingCount}} leave request{{if ne .PendingCount 1}}s{{end}} pending{{if .BelowFloor}} — they would take the day under the floor{{end}}"><i class="fas fa-hourglass-half"></i> {{.PendingCount}}</span>
                             {{end}}
                         </div>
                     </th>

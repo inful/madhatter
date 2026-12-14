@@ -34,7 +34,6 @@
                         <th scope="col">Member</th>
                         <th scope="col">Start Date</th>
                         <th scope="col">End Date</th>
-                        <th scope="col">Note</th>
                         <th scope="col">Actions</th>
                     </tr>
                 </thead>
@@ -46,7 +45,6 @@
                         </th>
                         <td>{{.Proposal.StartDate}}</td>
                         <td>{{.Proposal.EndDate}}</td>
-                        <td>{{.Proposal.Note}}</td>
                         <td>
                             <form method="POST" action="/leave/proposals/{{.Proposal.ID}}/cancel">
                                 <input type="hidden" name="csrf_token" value="{{ csrfToken }}">

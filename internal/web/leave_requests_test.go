@@ -99,7 +99,7 @@ func TestLeaveRequests_ShowsTheDecision(t *testing.T) {
 }
 
 func TestLeaveRequests_HidesTheFreeTextFromOtherMembers(t *testing.T) {
-	// Arrange — a request with a note and a decline reason.
+	// Arrange — a request with a decline reason.
 	ctx := context.Background()
 	db, h, cleanup := setupGuidanceHandler(t)
 	defer cleanup()
@@ -123,7 +123,6 @@ func TestLeaveRequests_HidesTheFreeTextFromOtherMembers(t *testing.T) {
 		MemberID:  aliceID,
 		StartDate: "2027-04-01",
 		EndDate:   "2027-04-02",
-		Note:      "my mothers funeral",
 	})
 	require.NoError(t, err)
 	decidedProposal(t, db, proposalID, database.LeaveProposalStatusDenied, admin.ID)
@@ -138,8 +137,6 @@ func TestLeaveRequests_HidesTheFreeTextFromOtherMembers(t *testing.T) {
 	body := rr.Body.String()
 	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
 	require.Contains(t, body, "2027-04-01")
-	require.NotContains(t, body, "my mothers funeral",
-		"a colleague's note is not for the whole team")
 	require.NotContains(t, body, "we need cover that week",
 		"the admin's reason is not for the whole team")
 
@@ -148,7 +145,6 @@ func TestLeaveRequests_HidesTheFreeTextFromOtherMembers(t *testing.T) {
 	req = withUser(req, "alice@example.com", "Alice", false)
 	rr = httptest.NewRecorder()
 	h.handleLeaveRequests(rr, req)
-	require.Contains(t, rr.Body.String(), "my mothers funeral")
 	require.Contains(t, rr.Body.String(), "we need cover that week")
 
 	// So does an admin.
@@ -156,7 +152,7 @@ func TestLeaveRequests_HidesTheFreeTextFromOtherMembers(t *testing.T) {
 	req = withUser(req, "admin@example.com", "Ada Admin", true)
 	rr = httptest.NewRecorder()
 	h.handleLeaveRequests(rr, req)
-	require.Contains(t, rr.Body.String(), "my mothers funeral")
+	require.Contains(t, rr.Body.String(), "we need cover that week")
 }
 
 func TestLeaveRequests_FiltersByStatus(t *testing.T) {

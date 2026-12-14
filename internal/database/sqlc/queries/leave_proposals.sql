@@ -1,15 +1,15 @@
 -- name: CreateLeaveProposal :execresult
-INSERT INTO leave_proposals (id, member_id, start_date, end_date, leave_type, status, note)
-VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO leave_proposals (id, member_id, start_date, end_date, leave_type, status)
+VALUES (?, ?, ?, ?, ?, ?);
 
 -- name: GetLeaveProposal :one
-SELECT id, member_id, start_date, end_date, leave_type, status, note,
+SELECT id, member_id, start_date, end_date, leave_type, status,
        decided_by, decided_at, denial_reason, created_at
 FROM leave_proposals
 WHERE id = ?;
 
 -- name: ListLeaveProposalsByStatus :many
-SELECT id, member_id, start_date, end_date, leave_type, status, note,
+SELECT id, member_id, start_date, end_date, leave_type, status,
        decided_by, decided_at, denial_reason, created_at
 FROM leave_proposals
 WHERE status = ?
@@ -20,7 +20,7 @@ ORDER BY start_date, created_at;
 -- appear, which silently swaps "range start" and "range end".
 --
 -- name: ListLeaveProposalsInRange :many
-SELECT id, member_id, start_date, end_date, leave_type, status, note,
+SELECT id, member_id, start_date, end_date, leave_type, status,
        decided_by, decided_at, denial_reason, created_at
 FROM leave_proposals
 WHERE start_date <= @end_date AND end_date >= @start_date
@@ -44,7 +44,7 @@ SELECT EXISTS(
 -- requests page shows them all at once.
 --
 -- name: ListLeaveProposals :many
-SELECT id, member_id, start_date, end_date, leave_type, status, note,
+SELECT id, member_id, start_date, end_date, leave_type, status,
        decided_by, decided_at, denial_reason, created_at
 FROM leave_proposals
 ORDER BY start_date DESC, created_at DESC;

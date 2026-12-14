@@ -278,9 +278,12 @@ func TestLeaveProposalMigration_AppliesAndRollsBack(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "leave_proposals", tableName)
 	require.True(t, leaveRecordsHasColumn(t, db, "source_proposal_id"), "leave_records.source_proposal_id should exist")
+	require.False(t, leaveProposalsHasColumn(t, db, "note"), "the note column was dropped")
 
-	// Act — roll the migration back.
-	require.NoError(t, RollbackMigration(db.db))
+	// Act — roll back to the version before the table existed. The
+	// note column was dropped in the migration after it, so one step
+	// back is not enough.
+	require.NoError(t, MigrateToVersion(db.db, 31))
 
 	// Assert — the table and the column are both gone.
 	err = db.db.QueryRowContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name='leave_proposals'").Scan(&tableName)
@@ -388,4 +391,31 @@ func TestApproveLeaveProposal_ConcurrentApprovalsLeaveOneLeave(t *testing.T) {
 	proposal, err := db1.GetLeaveProposal(ctx, proposalID)
 	require.NoError(t, err)
 	require.Equal(t, LeaveProposalStatusApproved, proposal.Status)
+}
+
+// leaveProposalsHasColumn reports whether leave_proposals has the
+// given column.
+func leaveProposalsHasColumn(t *testing.T, db *DB, column string) bool {
+	t.Helper()
+
+	rows, err := db.db.QueryContext(context.Background(), "PRAGMA table_info(leave_proposals)")
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var (
+			cid        int
+			name       string
+			colType    string
+			notNull    int
+			defaultVal any
+			primaryKey int
+		)
+		require.NoError(t, rows.Scan(&cid, &name, &colType, &notNull, &defaultVal, &primaryKey))
+		if name == column {
+			return true
+		}
+	}
+	require.NoError(t, rows.Err())
+	return false
 }

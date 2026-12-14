@@ -464,3 +464,54 @@ handled by the schedule generator.
    surfaces "starts in N days" and the board flags undecided proposals inside the window.
 5. **Backdated admin proposals** materialise leave for past dates, which the daily purge
    then deletes — the audit trail stays on the proposal row.
+
+---
+
+## Appendix — decisions taken during implementation
+
+The plan is the argument; these are the calls that were settled while building it, with what
+each one costs if it turns out to be the wrong call.
+
+1. **The API's response changed**: `{leave_id, covers}` became `{proposal_id, status,
+   start_date, end_date}`. A request has no covers yet, so the covers array would always be
+   empty. *Cost if wrong: every API client reading `leave_id` breaks.* Called out in the
+   release notes and `CONSOLIDATED_REFERENCE.md`.
+2. **The API coerces `member_id` to the caller for non-admins.** The endpoint took the id
+   from the body with no authorisation check, so any authenticated non-admin could file
+   leave for anyone. The web form already coerced it. *Cost if wrong: an integration that
+   legitimately filed leave for another member now files it for itself.*
+3. **The planning horizon applies to everyone, admins included.** The web form applied it to
+   admins; the API did not. A request the board cannot render is invisible to the team.
+   *Cost if wrong: an admin cannot record a request far in the future.*
+4. **The on-site floor is the physical one.** The withdrawal works on the count the guidance
+   shows — people actually in the office. The WFH *settlement* keeps its older, more
+   permissive model (a permanently-remote member still counts as available capacity), so
+   with such a member the two disagree and the leave approval is the stricter.
+   *Cost if wrong: the settlement is more permissive than the leave approval — which was
+   already true between the settlement and the dashboard.*
+5. **A leave's own seat-cap-assigned or swapped WFH row is not withdrawn.** Those rows move
+   through the reassign flow, which keeps the seat cap intact; withdrawing them here would
+   free a seat without a replacement. The leavee's own voluntary WFH is withdrawn, which
+   frees their quota slot too. *Cost if wrong: an involuntary WFH row survives a leave day.*
+6. **The leave must already be committed before the auto-withdraw runs.** The headcount is
+   read from the database, so the absence is only visible once the row exists. The service
+   documents the precondition and the fixture matches production.
+7. **A refused request returns 400 with the form re-rendered**, not the old 200. 401/403/409
+   are reserved for the auth and conflict cases the AGENTS.md contract names.
+8. **The request form redirects to the dashboard**, where the confirmation banner is
+   rendered, not to `/leave/manage`. The requests list is one click away.
+9. **The board's model is row-centric** (a lane per member, a cell per day) because that is
+   what the table renders; a day-centric model cannot be transposed in a template.
+10. **The matrix CSS was extracted verbatim** into `internal/web/assets/css/matrix.css` and
+    is linked by `base.html`. The dashboard's mobile rules (hide the table, show the cards)
+    stayed in `dashboard.html` on purpose: they would hide the planning board on a phone.
+11. **The proposal's note, the type and the dates are validated on the server**, and an
+    unknown member is a 400 rather than a 500.
+12. **The proposal and the leave row are written in one transaction, with the conditional
+    proposal update as the atomic gate** — a second admin approving the same request gets a
+    409 without ever attempting the insert. The cover assignments happen after the commit,
+    and a failure there is logged rather than turning a decided approval into an error.
+
+**A note on Go's reference layout**: `2006-01-02` is year-month-day; `2006-01-01` is
+year-month-*month*, because `01` is the month and `02` is the day. The repository has no
+other use of the latter.

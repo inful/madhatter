@@ -249,7 +249,7 @@ type Querier interface {
 	ListActiveUsers(ctx context.Context) ([]User, error)
 	ListAdminUsers(ctx context.Context) ([]User, error)
 	ListDeactivatedUsers(ctx context.Context) ([]User, error)
-	ListLeaveProposalsByStatus(ctx context.Context, arg ListLeaveProposalsByStatusParams) ([]LeaveProposal, error)
+	ListLeaveProposalsByStatus(ctx context.Context, status string) ([]LeaveProposal, error)
 	// The range queries use named parameters on purpose: with positional
 	// placeholders the two dates bind to the comparison in the order they
 	// appear, which silently swaps "range start" and "range end".

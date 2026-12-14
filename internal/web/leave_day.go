@@ -1,0 +1,148 @@
+package web
+
+import (
+	"github.com/inful/madhatter/internal/database"
+)
+
+// The cell states a member can be in on a given day. A member is in
+// exactly one state: approved leave wins, then a permanently-remote or
+// an approved WFH day, then a pending request.
+const (
+	PlanningStateOnSite     = "onsite"
+	PlanningStateLeave      = "leave"
+	PlanningStateConference = "conference"
+	PlanningStateWFH        = "wfh"
+	PlanningStateProposed   = "proposed"
+)
+
+// leaveDayStates is who is where on one day.
+type leaveDayStates struct {
+	// states is every member's state that day, keyed by member id.
+	states map[string]PlanningCell
+	// onSite is how many people are actually in the office: the
+	// active members, minus the permanently-remote ones, minus the
+	// approved leave and approved WFH days.
+	onSite int
+	// pending is the members with a leave request waiting for an
+	// admin. They are still in the office — a request is not an
+	// absence until it is approved.
+	pending map[string]struct{}
+}
+
+// buildLeaveDayStates works out who is where on a day.
+//
+// The planning board and the approval guidance both need this, and
+// they have to agree: the admin decides on the numbers the board
+// shows. Keeping it in one place is what stops them from drifting
+// apart.
+func buildLeaveDayStates(members []database.TeamMember, leaves []database.LeaveRecord, wfhRows []database.WFHRequest, proposals []database.LeaveProposal, dateStr string) leaveDayStates {
+	states := initialDayStates(members)
+	markPermanentWFH(states, members)
+	markLeave(states, leaves, dateStr)
+	markWFH(states, wfhRows, dateStr)
+	pending := markPendingProposals(states, proposals, dateStr)
+
+	return leaveDayStates{
+		states:  states,
+		onSite:  countOnSite(states),
+		pending: pending,
+	}
+}
+
+// initialDayStates puts every member in the office.
+func initialDayStates(members []database.TeamMember) map[string]PlanningCell {
+	states := make(map[string]PlanningCell, len(members))
+	for i := range members {
+		states[members[i].ID] = PlanningCell{State: PlanningStateOnSite}
+	}
+	return states
+}
+
+// markPermanentWFH marks the members who never come on site.
+func markPermanentWFH(states map[string]PlanningCell, members []database.TeamMember) {
+	for i := range members {
+		if !members[i].IsPermanentWFH {
+			continue
+		}
+		states[members[i].ID] = PlanningCell{State: PlanningStateWFH}
+	}
+}
+
+// markLeave marks the members who are away on approved leave.
+//
+// Two overlapping rows for the same person are one absence, not two:
+// the second row does not change the state.
+func markLeave(states map[string]PlanningCell, leaves []database.LeaveRecord, dateStr string) {
+	for i := range leaves {
+		l := &leaves[i]
+		if !leaveCoversDate(l, dateStr) {
+			continue
+		}
+		current, known := states[l.MemberID]
+		if !known || current.State == PlanningStateLeave || current.State == PlanningStateConference {
+			continue
+		}
+		state := PlanningStateLeave
+		if l.LeaveType == database.LeaveTypeConference {
+			state = PlanningStateConference
+		}
+		states[l.MemberID] = PlanningCell{State: state}
+	}
+}
+
+// markWFH marks the members who work from home that day.
+func markWFH(states map[string]PlanningCell, wfhRows []database.WFHRequest, dateStr string) {
+	for i := range wfhRows {
+		w := &wfhRows[i]
+		if w.Date != dateStr {
+			continue
+		}
+		current, known := states[w.MemberID]
+		if !known || current.State != PlanningStateOnSite {
+			continue
+		}
+		states[w.MemberID] = PlanningCell{State: PlanningStateWFH}
+	}
+}
+
+// markPendingProposals marks the members with a request waiting for
+// an admin and returns the members they cover. A request is not an
+// absence: the member is still in the office until it is approved.
+func markPendingProposals(states map[string]PlanningCell, proposals []database.LeaveProposal, dateStr string) map[string]struct{} {
+	pending := make(map[string]struct{})
+	for i := range proposals {
+		p := &proposals[i]
+		if !proposalCoversDate(p, dateStr) {
+			continue
+		}
+		current, known := states[p.MemberID]
+		if !known || current.State != PlanningStateOnSite {
+			continue
+		}
+		states[p.MemberID] = PlanningCell{State: PlanningStateProposed, ProposalID: p.ID}
+		pending[p.MemberID] = struct{}{}
+	}
+	return pending
+}
+
+// countOnSite counts the members who are in the office that day. A
+// pending request does not change it.
+func countOnSite(states map[string]PlanningCell) int {
+	onSite := 0
+	for _, cell := range states {
+		if cell.State == PlanningStateOnSite || cell.State == PlanningStateProposed {
+			onSite++
+		}
+	}
+	return onSite
+}
+
+// onSiteState reports whether the member is in the office that day,
+// counting a member with a pending request as still in the office.
+func (s leaveDayStates) onSiteState(memberID string) bool {
+	cell, known := s.states[memberID]
+	if !known {
+		return false
+	}
+	return cell.State == PlanningStateOnSite || cell.State == PlanningStateProposed
+}

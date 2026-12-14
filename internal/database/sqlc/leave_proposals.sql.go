@@ -90,17 +90,12 @@ const listLeaveProposalsByStatus = `-- name: ListLeaveProposalsByStatus :many
 SELECT id, member_id, start_date, end_date, leave_type, status, note,
        decided_by, decided_at, denial_reason, created_at
 FROM leave_proposals
-WHERE (status = ? OR ? = '')
+WHERE status = ?
 ORDER BY start_date, created_at
 `
 
-type ListLeaveProposalsByStatusParams struct {
-	Status  string      `json:"status"`
-	Column2 interface{} `json:"column_2"`
-}
-
-func (q *Queries) ListLeaveProposalsByStatus(ctx context.Context, arg ListLeaveProposalsByStatusParams) ([]LeaveProposal, error) {
-	rows, err := q.db.QueryContext(ctx, listLeaveProposalsByStatus, arg.Status, arg.Column2)
+func (q *Queries) ListLeaveProposalsByStatus(ctx context.Context, status string) ([]LeaveProposal, error) {
+	rows, err := q.db.QueryContext(ctx, listLeaveProposalsByStatus, status)
 	if err != nil {
 		return nil, err
 	}
@@ -139,27 +134,21 @@ SELECT id, member_id, start_date, end_date, leave_type, status, note,
        decided_by, decided_at, denial_reason, created_at
 FROM leave_proposals
 WHERE start_date <= ? AND end_date >= ?
-  AND (status = ? OR ? = '')
+  AND status = ?
 ORDER BY start_date, created_at
 `
 
 type ListLeaveProposalsInRangeParams struct {
-	EndDate   time.Time   `json:"end_date"`
-	StartDate time.Time   `json:"start_date"`
-	Status    string      `json:"status"`
-	Column4   interface{} `json:"column_4"`
+	EndDate   time.Time `json:"end_date"`
+	StartDate time.Time `json:"start_date"`
+	Status    string    `json:"status"`
 }
 
 // The range queries use named parameters on purpose: with positional
 // placeholders the two dates bind to the comparison in the order they
 // appear, which silently swaps "range start" and "range end".
 func (q *Queries) ListLeaveProposalsInRange(ctx context.Context, arg ListLeaveProposalsInRangeParams) ([]LeaveProposal, error) {
-	rows, err := q.db.QueryContext(ctx, listLeaveProposalsInRange,
-		arg.EndDate,
-		arg.StartDate,
-		arg.Status,
-		arg.Column4,
-	)
+	rows, err := q.db.QueryContext(ctx, listLeaveProposalsInRange, arg.EndDate, arg.StartDate, arg.Status)
 	if err != nil {
 		return nil, err
 	}

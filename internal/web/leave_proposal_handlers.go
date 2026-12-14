@@ -21,6 +21,10 @@ import (
 // when LEAVE_PLANNING_MONTHS is not set.
 const defaultLeavePlanningMonths = 12
 
+// maxLeaveNoteLength is the longest note a request may carry. The
+// API rejects a longer one; the web form trims it.
+const maxLeaveNoteLength = 200
+
 // LeavePlanningHorizonMonths returns how far ahead leave may be
 // proposed. The API reads the same number, so the web form and the
 // API agree on the horizon.
@@ -78,6 +82,9 @@ func (h *Handler) handleLeaveProposalCreate(w http.ResponseWriter, r *http.Reque
 	endDate := r.PostForm.Get("end_date")
 	leaveType := r.FormValue("leave_type")
 	note := strings.TrimSpace(r.FormValue("note"))
+	if len(note) > maxLeaveNoteLength {
+		note = strings.TrimSpace(note[:maxLeaveNoteLength])
+	}
 
 	if err := h.validateLeaveProposal(ctx, memberID, startDate, endDate, isAdmin); err != nil {
 		h.renderLeaveProposalError(w, r, err.Error(), memberID, startDate, endDate, leaveType, note)
@@ -214,14 +221,17 @@ func (h *Handler) handleLeaveProposalQueue(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	// One lookup for the whole queue: a request per member would be a
+	// query per request.
+	names := h.memberNames(ctx)
+
 	rows := make([]proposalRow, 0, len(proposals))
 	for i := range proposals {
 		p := &proposals[i]
 		days, err := h.buildGuidance(ctx, GuidanceInput{
-			MemberID:          p.MemberID,
-			StartDate:         p.StartDate,
-			EndDate:           p.EndDate,
-			ExcludeProposalID: p.ID,
+			MemberID:  p.MemberID,
+			StartDate: p.StartDate,
+			EndDate:   p.EndDate,
 		})
 		if err != nil {
 			httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
@@ -229,7 +239,7 @@ func (h *Handler) handleLeaveProposalQueue(w http.ResponseWriter, r *http.Reques
 		}
 		rows = append(rows, proposalRow{
 			Proposal:   *p,
-			MemberName: h.memberName(ctx, p.MemberID),
+			MemberName: names[p.MemberID],
 			Days:       days,
 			StartsIn:   daysUntil(p.StartDate),
 		})
@@ -465,6 +475,8 @@ func (h *Handler) handleLeaveProposalCancel(w http.ResponseWriter, r *http.Reque
 // writeProposalError maps a domain error onto its HTTP status.
 func (h *Handler) writeProposalError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, database.ErrDatabaseBusy):
+		http.Error(w, "another decision is in progress — reload the queue and try again", http.StatusConflict)
 	case errors.Is(err, database.ErrLeaveProposalNotFound):
 		http.Error(w, "leave request not found", http.StatusNotFound)
 	case errors.Is(err, database.ErrLeaveProposalStateConflict):
@@ -503,7 +515,11 @@ func applyProposalFlash(data map[string]any, f *Flash) {
 	if f.Kind == FlashKindLeaveProposalDenied {
 		data["ProposalDenied"] = true
 	}
-	if f.Kind == FlashKindLeaveProposalApproved || f.Kind == FlashKindLeaveProposalDenied {
+	if f.Kind == FlashKindLeaveProposalCancelled {
+		data["ProposalCancelled"] = true
+	}
+	if f.Kind == FlashKindLeaveProposalApproved || f.Kind == FlashKindLeaveProposalDenied ||
+		f.Kind == FlashKindLeaveProposalCancelled {
 		data["ProposalStartDate"] = f.StartDate
 		data["ProposalEndDate"] = f.EndDate
 	}

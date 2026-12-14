@@ -147,7 +147,7 @@ func TestBuildGuidance_OtherPendingProposalsCauseWarn(t *testing.T) {
 	_, err := db.CreateLeaveRecord(ctx, bob, guidanceDay, guidanceDay, database.LeaveTypeLeave)
 	require.NoError(t, err)
 
-	carolProposal, err := db.CreateLeaveProposal(ctx, database.LeaveProposal{
+	_, err = db.CreateLeaveProposal(ctx, database.LeaveProposal{
 		MemberID:  carol,
 		StartDate: guidanceDay,
 		EndDate:   guidanceDay,
@@ -162,10 +162,9 @@ func TestBuildGuidance_OtherPendingProposalsCauseWarn(t *testing.T) {
 
 	// Act
 	days, err := h.buildGuidance(ctx, GuidanceInput{
-		MemberID:          carol,
-		StartDate:         guidanceDay,
-		EndDate:           guidanceDay,
-		ExcludeProposalID: carolProposal,
+		MemberID:  carol,
+		StartDate: guidanceDay,
+		EndDate:   guidanceDay,
 	})
 
 	// Assert
@@ -202,9 +201,9 @@ func TestBuildGuidance_SameMemberTwoPendingProposalsCountOnce(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	// Act — the proposal under evaluation is Bob's, who is already on
+	// Act — the request under evaluation is Bob's, who is already on
 	// leave that day.
-	bobProposal, err := db.CreateLeaveProposal(ctx, database.LeaveProposal{
+	_, err = db.CreateLeaveProposal(ctx, database.LeaveProposal{
 		MemberID:  bob,
 		StartDate: guidanceDay,
 		EndDate:   guidanceDay,
@@ -212,10 +211,9 @@ func TestBuildGuidance_SameMemberTwoPendingProposalsCountOnce(t *testing.T) {
 	require.NoError(t, err)
 
 	days, err := h.buildGuidance(ctx, GuidanceInput{
-		MemberID:          bob,
-		StartDate:         guidanceDay,
-		EndDate:           guidanceDay,
-		ExcludeProposalID: bobProposal,
+		MemberID:  bob,
+		StartDate: guidanceDay,
+		EndDate:   guidanceDay,
 	})
 
 	// Assert

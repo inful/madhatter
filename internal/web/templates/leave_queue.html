@@ -11,7 +11,13 @@
 {{if .ProposalApproved}}
 <div class="notification is-success is-light mb-4">
     <i class="fas fa-check-circle mr-2"></i>
-    Leave approved for {{.ProposalStartDate}}&ndash;{{.ProposalEndDate}}. The rota was updated.
+    Leave approved for {{.ProposalStartDate}}&ndash;{{.ProposalEndDate}}.
+</div>
+{{end}}
+{{if .ProposalCancelled}}
+<div class="notification is-info is-light mb-4">
+    <i class="fas fa-info-circle mr-2"></i>
+    Leave request for {{.ProposalStartDate}}&ndash;{{.ProposalEndDate}} withdrawn.
 </div>
 {{end}}
 {{if .ProposalDenied}}
@@ -37,10 +43,12 @@
             {{if eq .Proposal.LeaveType "conference"}}
                 <span class="tag is-link is-light ml-2"><i class="fas fa-people-group mr-1"></i> Conference</span>
             {{end}}
-            {{if .StartsIn}}
+            {{if gt .StartsIn 0}}
                 <span class="tag is-warning is-light ml-2" title="How long until the requested days start">in {{.StartsIn}} day{{if ne .StartsIn 1}}s{{end}}</span>
-            {{else}}
+            {{else if eq .StartsIn 0}}
                 <span class="tag is-danger is-light ml-2">starting now</span>
+            {{else}}
+                <span class="tag is-light ml-2">already started</span>
             {{end}}
         </p>
     </header>

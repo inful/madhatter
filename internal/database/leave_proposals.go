@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/inful/madhatter/internal/database/sqlc"
+	"github.com/ncruces/go-sqlite3"
 )
 
 // The leave proposal lifecycle. A proposal is the intent stage: an
@@ -38,6 +39,12 @@ var (
 	// ErrLeaveOverlap is returned when the member already has leave
 	// covering the requested range.
 	ErrLeaveOverlap = errors.New("overlapping leave")
+
+	// ErrDatabaseBusy is returned when SQLite could not take the
+	// write lock — another process is writing. Two admins deciding
+	// the same request at the same moment hits this; it is a
+	// conflict to show the admin, not a server error.
+	ErrDatabaseBusy = errors.New("database is busy")
 )
 
 // LeaveProposal is the application-level proposal shape. Dates are
@@ -115,12 +122,14 @@ func (db *DB) GetLeaveProposal(ctx context.Context, id string) (*LeaveProposal, 
 }
 
 // ListLeaveProposalsByStatus returns the proposals with the given
-// status, ordered by start date. An empty status returns all of them.
+// status, ordered by start date.
+//
+// The status is matched exactly. An earlier version also accepted an
+// empty status for "all of them", but that made the query plan a full
+// table scan instead of an index seek, because SQLite cannot use the
+// (status, start_date) index when the status column is an OR.
 func (db *DB) ListLeaveProposalsByStatus(ctx context.Context, status string) ([]LeaveProposal, error) {
-	rows, err := db.queries.ListLeaveProposalsByStatus(ctx, sqlc.ListLeaveProposalsByStatusParams{
-		Status:  status,
-		Column2: status,
-	})
+	rows, err := db.queries.ListLeaveProposalsByStatus(ctx, status)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +148,6 @@ func (db *DB) ListLeaveProposalsInRange(ctx context.Context, status, startDate, 
 		StartDate: startTime,
 		EndDate:   endTime,
 		Status:    status,
-		Column4:   status,
 	})
 	if err != nil {
 		return nil, err
@@ -234,13 +242,25 @@ func (db *DB) ApproveLeaveProposal(ctx context.Context, proposalID, adminUserID 
 
 	leaveID, err := db.approveLeaveProposalTx(ctx, db.queries.WithTx(tx), proposalID, adminUserID)
 	if err != nil {
-		return "", err
+		return "", translateBusy(err)
 	}
 
 	if err := tx.Commit(); err != nil {
-		return "", err
+		return "", translateBusy(err)
 	}
 	return leaveID, nil
+}
+
+// translateBusy maps SQLite's "database is locked" onto
+// ErrDatabaseBusy, so the caller can treat it as a conflict.
+func translateBusy(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, sqlite3.BUSY) {
+		return ErrDatabaseBusy
+	}
+	return err
 }
 
 // approveLeaveProposalTx performs the transactional half of

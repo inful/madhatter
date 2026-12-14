@@ -12,7 +12,7 @@ WHERE id = ?;
 SELECT id, member_id, start_date, end_date, leave_type, status, note,
        decided_by, decided_at, denial_reason, created_at
 FROM leave_proposals
-WHERE (status = ? OR ? = '')
+WHERE status = ?
 ORDER BY start_date, created_at;
 
 -- The range queries use named parameters on purpose: with positional
@@ -24,7 +24,7 @@ SELECT id, member_id, start_date, end_date, leave_type, status, note,
        decided_by, decided_at, denial_reason, created_at
 FROM leave_proposals
 WHERE start_date <= @end_date AND end_date >= @start_date
-  AND (status = ? OR ? = '')
+  AND status = ?
 ORDER BY start_date, created_at;
 
 -- name: TransitionLeaveProposal :execresult

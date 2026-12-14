@@ -523,3 +523,100 @@ func TestCancelLeaveProposal_MissingSessionIs401(t *testing.T) {
 	require.Equal(t, database.LeaveProposalStatusProposed, proposal.Status,
 		"a request may not be withdrawn without a session")
 }
+
+func TestWriteProposalError_DatabaseBusyIsAConflict(t *testing.T) {
+	// Arrange — SQLite could not take the write lock, which happens
+	// when two admins decide the same request at once.
+	_, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost,
+		"/leave/proposals/x/approve", nil)
+
+	// Act
+	h.writeProposalError(rr, req, database.ErrDatabaseBusy)
+
+	// Assert — a conflict, not a server error.
+	require.Equal(t, http.StatusConflict, rr.Code)
+}
+
+func TestLeaveProposalQueue_ShowsTheWithdrawalOutcome(t *testing.T) {
+	// Arrange — an admin withdrew a request and landed back on the
+	// queue.
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	createTestProposal(t, db, aliceID, start, start)
+
+	// Act
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet,
+		"/admin/leave/queue?leave_proposal_cancelled=ok&start_date="+start+"&end_date="+start, nil)
+	req = withUser(req, "admin@example.com", "Admin", true)
+	rr := httptest.NewRecorder()
+	h.handleLeaveProposalQueue(rr, req)
+
+	// Assert
+	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+	require.Contains(t, rr.Body.String(), "withdrawn",
+		"the queue must say the request was withdrawn")
+}
+
+func TestLeaveProposalQueue_SaysABackdatedRequestAlreadyStarted(t *testing.T) {
+	// Arrange — a request for days that have already passed.
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	past := time.Now().UTC().AddDate(0, 0, -3).Format("2006-01-02")
+	createTestProposal(t, db, aliceID, past, past)
+
+	// Act
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/admin/leave/queue", nil)
+	req = withUser(req, "admin@example.com", "Admin", true)
+	rr := httptest.NewRecorder()
+	h.handleLeaveProposalQueue(rr, req)
+
+	// Assert — not "in -3 days".
+	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+	body := rr.Body.String()
+	require.Contains(t, body, "already started")
+	require.NotContains(t, body, "in -3 days")
+}
+
+func TestLeaveProposalCreate_TrimsALongNote(t *testing.T) {
+	// Arrange
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	longNote := strings.Repeat("x", 400)
+
+	// Act
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/leave/report",
+		strings.NewReader(proposalForm(aliceID, start, start)+"&note="+url.QueryEscape(longNote)))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req = withUser(req, "alice@example.com", "Alice", false)
+	rr := httptest.NewRecorder()
+	h.handleLeaveProposalCreate(rr, req)
+
+	// Assert — the note is capped, like the API caps it.
+	require.Equal(t, http.StatusSeeOther, rr.Code, "body=%s", rr.Body.String())
+
+	proposals, err := db.ListLeaveProposalsByStatus(ctx, database.LeaveProposalStatusProposed)
+	require.NoError(t, err)
+	require.Len(t, proposals, 1)
+	require.Len(t, proposals[0].Note, 200)
+}

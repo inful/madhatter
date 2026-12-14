@@ -98,6 +98,9 @@ func (h *Handler) registerRoutes() {
 		// The shared planning board: every member sees who is away
 		// and which leave requests are still waiting for an admin.
 		r.HandleFunc("/leave/planning", h.handleLeavePlanning)
+		// Every leave request at once, whoever asked for it and
+		// whatever became of it. Everyone can read it.
+		r.HandleFunc("/leave/requests", h.handleLeaveRequests)
 		r.Post("/leave/{id}/edit", h.handleLeaveEdit)
 		r.Post("/leave/{id}/delete", h.handleLeaveDelete)
 		// The proposal lifecycle: a member files a request and can

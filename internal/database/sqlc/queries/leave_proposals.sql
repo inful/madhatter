@@ -39,3 +39,12 @@ SELECT EXISTS(
       AND status = 'proposed'
       AND start_date <= @end_date AND end_date >= @start_date
 );
+
+-- Every request, whoever asked and whatever the decision was. The
+-- requests page shows them all at once.
+--
+-- name: ListLeaveProposals :many
+SELECT id, member_id, start_date, end_date, leave_type, status, note,
+       decided_by, decided_at, denial_reason, created_at
+FROM leave_proposals
+ORDER BY start_date DESC, created_at DESC;

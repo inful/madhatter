@@ -121,3 +121,10 @@ RETURNING *;
 
 -- name: DeleteUser :exec
 DELETE FROM users WHERE id = ?;
+-- Every user, whoever decided what. The leave requests page names the
+-- admin who decided a request, so it needs the whole list once.
+--
+-- name: ListUsers :many
+SELECT *
+FROM users
+ORDER BY name;

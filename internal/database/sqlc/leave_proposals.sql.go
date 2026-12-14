@@ -86,6 +86,50 @@ func (q *Queries) HasOverlappingLeaveProposal(ctx context.Context, arg HasOverla
 	return column_1, err
 }
 
+const listLeaveProposals = `-- name: ListLeaveProposals :many
+SELECT id, member_id, start_date, end_date, leave_type, status, note,
+       decided_by, decided_at, denial_reason, created_at
+FROM leave_proposals
+ORDER BY start_date DESC, created_at DESC
+`
+
+// Every request, whoever asked and whatever the decision was. The
+// requests page shows them all at once.
+func (q *Queries) ListLeaveProposals(ctx context.Context) ([]LeaveProposal, error) {
+	rows, err := q.db.QueryContext(ctx, listLeaveProposals)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LeaveProposal{}
+	for rows.Next() {
+		var i LeaveProposal
+		if err := rows.Scan(
+			&i.ID,
+			&i.MemberID,
+			&i.StartDate,
+			&i.EndDate,
+			&i.LeaveType,
+			&i.Status,
+			&i.Note,
+			&i.DecidedBy,
+			&i.DecidedAt,
+			&i.DenialReason,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLeaveProposalsByStatus = `-- name: ListLeaveProposalsByStatus :many
 SELECT id, member_id, start_date, end_date, leave_type, status, note,
        decided_by, decided_at, denial_reason, created_at

@@ -121,6 +121,16 @@ func (db *DB) GetLeaveProposal(ctx context.Context, id string) (*LeaveProposal, 
 	return leaveProposalFromSQLC(row), nil
 }
 
+// ListLeaveProposals returns every request, newest first: whoever
+// asked for it and whatever the decision was.
+func (db *DB) ListLeaveProposals(ctx context.Context) ([]LeaveProposal, error) {
+	rows, err := db.queries.ListLeaveProposals(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return leaveProposalsFromSQLC(rows), nil
+}
+
 // ListLeaveProposalsByStatus returns the proposals with the given
 // status, ordered by start date.
 //

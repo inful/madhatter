@@ -95,6 +95,9 @@ func (h *Handler) registerRoutes() {
 		// like, against the floor the team keeps.
 		r.HandleFunc("/leave/impact", h.handleLeaveImpact)
 		r.HandleFunc("/leave/manage", h.handleLeaveManagement)
+		// The shared planning board: every member sees who is away
+		// and which leave requests are still waiting for an admin.
+		r.HandleFunc("/leave/planning", h.handleLeavePlanning)
 		r.Post("/leave/{id}/edit", h.handleLeaveEdit)
 		r.Post("/leave/{id}/delete", h.handleLeaveDelete)
 		r.HandleFunc("/calendar", h.handleCalendar)

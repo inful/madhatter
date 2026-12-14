@@ -1,0 +1,103 @@
+{{define "leave_planning.html"}}
+{{template "base" .}}
+{{end}}
+
+{{define "leave_planning_title"}}Leave Planning{{end}}
+
+{{define "leave_planning_content"}}
+{{template "user_card" .}}
+{{template "page_header" (dict "Title" "Leave Planning" "Icon" "fas fa-calendar-days" "BackHref" "/" "BackLabel" "Dashboard")}}
+
+<nav class="level is-mobile mb-3" aria-label="Month navigation">
+    <div class="level-left">
+        <div class="level-item">
+            <a class="button is-light" href="{{.PrevMonth}}" aria-label="Previous month">
+                <i class="fas fa-chevron-left"></i>
+            </a>
+        </div>
+        <div class="level-item">
+            <span class="tag is-medium is-link is-light">{{.Month.Month}}</span>
+        </div>
+        <div class="level-item">
+            <a class="button is-light" href="{{.NextMonth}}" aria-label="Next month">
+                <i class="fas fa-chevron-right"></i>
+            </a>
+        </div>
+    </div>
+    <div class="level-right">
+        <div class="level-item">
+            <a class="button is-small is-info is-light" href="{{.CurrentMonth}}">This month</a>
+        </div>
+    </div>
+</nav>
+
+<div class="schedule-matrix-overflow">
+<div class="table-container schedule-matrix-wrap">
+    <table class="table is-fullwidth is-bordered is-hoverable schedule-matrix-table">
+        <caption class="is-sr-only">
+            Leave planning board. Rows are team members, columns are business days. Each cell shows whether the member is on site, working from home, on leave, or has a leave request waiting for an admin. The head of each day shows how many people are on site that day and how many leave requests are pending.
+        </caption>
+        <thead>
+            <tr>
+                <th class="member-col" scope="col"></th>
+                {{range .Month.Days}}
+                    <th class="day-col" scope="col">
+                        <div class="day-head">{{.Weekday}} {{.DayNumber}}</div>
+                        <div class="day-totals">
+                            <span title="On site"><i class="fas fa-building"></i> {{.OnSite}}</span>
+                            {{if .PendingCount}}
+                                <span class="{{if .BelowFloor}}at-floor{{end}}" title="{{.PendingCount}} leave request(s) pending{{if .BelowFloor}} — they would take the day under the floor{{end}}"><i class="fas fa-hourglass-half"></i> {{.PendingCount}}</span>
+                            {{end}}
+                        </div>
+                    </th>
+                {{end}}
+            </tr>
+        </thead>
+        <tbody>
+            {{range .Month.Rows}}
+                <tr>
+                    <th class="member-col" scope="row">{{.MemberName}}</th>
+                    {{range .Cells}}
+                        <td class="status-cell {{if eq .State "leave"}}status-away{{else if eq .State "conference"}}status-away conference-leave{{else if eq .State "wfh"}}status-wfh{{else if eq .State "proposed"}}status-proposed{{else}}status-onsite{{end}}">
+                            <span class="status-chip">
+                                {{if eq .State "onsite"}}<i class="fas fa-building mr-1" aria-hidden="true"></i><span class="is-sr-only">On site</span>{{end}}
+                                {{if eq .State "wfh"}}<i class="fas fa-home mr-1" aria-hidden="true"></i><span class="is-sr-only">Working from home</span>{{end}}
+                                {{if eq .State "leave"}}<i class="fas fa-plane-departure mr-1" aria-hidden="true"></i><span class="is-sr-only">On leave</span>{{end}}
+                                {{if eq .State "conference"}}<i class="fas fa-people-group mr-1" aria-hidden="true"></i><span class="is-sr-only">At a conference</span>{{end}}
+                                {{if eq .State "proposed"}}<i class="fas fa-hourglass-half mr-1" aria-hidden="true"></i><span class="is-sr-only">Leave requested, waiting for an admin</span>{{end}}
+                            </span>
+                        </td>
+                    {{end}}
+                </tr>
+            {{end}}
+        </tbody>
+    </table>
+</div>
+</div>
+
+{{if not .Month.Days}}
+<div class="notification is-info is-light">
+    <i class="fas fa-info-circle mr-2"></i>
+    There are no business days to show for this month.
+</div>
+{{end}}
+
+<div class="notification is-info is-light mt-4">
+    <i class="fas fa-info-circle mr-2"></i>
+    <strong>Reading the board:</strong> the number under each day is how many people are on site that day; the floor is {{.Month.Floor}}. A dashed amber cell is a leave request that no admin has decided yet — it is not counted in the on-site number, but a day marked in red would fall below the floor if every pending request were approved.
+</div>
+
+<dl class="status-legend mt-4">
+    <div class="status-onsite"><dt><span class="status-chip"><i class="fas fa-building mr-1" aria-hidden="true"></i>On site</span></dt></div>
+    <div class="status-wfh"><dt><span class="status-chip"><i class="fas fa-home mr-1" aria-hidden="true"></i>Working from home</span></dt></div>
+    <div class="status-away"><dt><span class="status-chip"><i class="fas fa-plane-departure mr-1" aria-hidden="true"></i>On leave</span></dt></div>
+    <div class="status-away conference-leave"><dt><span class="status-chip"><i class="fas fa-people-group mr-1" aria-hidden="true"></i>Conference</span></dt></div>
+    <div class="status-proposed"><dt><span class="status-chip"><i class="fas fa-hourglass-half mr-1" aria-hidden="true"></i>Requested, not decided</span></dt></div>
+</dl>
+{{end}}
+
+{{define "leave_planning_styles"}}
+{{end}}
+
+{{define "leave_planning_scripts"}}
+{{end}}

@@ -836,6 +836,14 @@ func TestScheduleMatrixHasScrollHintFade(t *testing.T) {
 
 	body := w.Body.String()
 
+	// The matrix styling lives in the shared stylesheet, so the page
+	// links it rather than carrying it inline.
+	assert.Contains(t, body, "/static/css/matrix.css",
+		"the dashboard must load the shared matrix stylesheet")
+
+	// The rules themselves live in that stylesheet.
+	css := readSharedMatrixCSS(t)
+
 	// The fade must be a pseudo-element on the new wrapper
 	// (.schedule-matrix-overflow) — not on the wrap itself. If the
 	// fade lives on the wrap, it's a child of the overflow-x: auto
@@ -844,20 +852,30 @@ func TestScheduleMatrixHasScrollHintFade(t *testing.T) {
 	// edge of what they can see, not the right edge of off-screen
 	// content. Anchoring to the wrapper keeps the fade at the
 	// visible right edge regardless of scroll position.
-	assert.Contains(t, body, ".schedule-matrix-overflow::after",
+	assert.Contains(t, css, ".schedule-matrix-overflow::after",
 		"scroll hint fade must be a pseudo-element on the matrix wrapper, not on the scrolling wrap")
-	assert.NotContains(t, body, ".schedule-matrix-wrap::after",
+	assert.NotContains(t, css, ".schedule-matrix-wrap::after",
 		"scroll hint fade must NOT be on the matrix wrap — that anchor scrolls with the content")
-	assert.Contains(t, body, ".schedule-matrix-overflow {",
+	assert.Contains(t, css, ".schedule-matrix-overflow {",
 		"matrix wrapper must be defined as the fade anchor")
-	assert.Contains(t, body, "linear-gradient(to left,",
+	assert.Contains(t, css, "linear-gradient(to left,",
 		"fade must run from right (opaque) to left (transparent)")
-	assert.Contains(t, body, "rgba(255, 255, 255, 0.95)",
+	assert.Contains(t, css, "rgba(255, 255, 255, 0.95)",
 		"fade must start near-white to match the table background")
-	assert.Contains(t, body, "rgba(255, 255, 255, 0)",
+	assert.Contains(t, css, "rgba(255, 255, 255, 0)",
 		"fade must end transparent so the table content shows through")
-	assert.Contains(t, body, "pointer-events: none",
+	assert.Contains(t, css, "pointer-events: none",
 		"fade must not block clicks on the rightmost table cells")
+}
+
+// readSharedMatrixCSS reads the matrix stylesheet that both the
+// dashboard and the leave planning board load.
+func readSharedMatrixCSS(t *testing.T) string {
+	t.Helper()
+
+	css, err := os.ReadFile(filepath.Join("assets", "css", "matrix.css"))
+	require.NoError(t, err)
+	return string(css)
 }
 
 // TestScheduleMatrixHasAccessibleStructure guards the screen-reader

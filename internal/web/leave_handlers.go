@@ -142,9 +142,42 @@ func (h *Handler) handleLeaveManagement(w http.ResponseWriter, r *http.Request) 
 	data["Members"] = members
 	data["Leaves"] = h.enrichLeavesWithNames(ctx, leaves, members)
 
+	// The pending leave requests the caller may see: their own, or
+	// everyone's for an admin.
+	proposals, err := h.loadProposalsForScope(ctx, scopeMemberID)
+	if err != nil {
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+		return
+	}
+	data["Proposals"] = proposals
+
 	if err := h.tmpl.ExecuteTemplate(w, "leave_management.html", data); err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 	}
+}
+
+// loadProposalsForScope returns the pending leave requests visible to
+// the current user: all of them for an admin, only the caller's own
+// for everyone else.
+func (h *Handler) loadProposalsForScope(ctx context.Context, scopeMemberID string) ([]proposalRow, error) {
+	pending, err := h.db.ListLeaveProposalsByStatus(ctx, database.LeaveProposalStatusProposed)
+	if err != nil {
+		return nil, err
+	}
+
+	rows := make([]proposalRow, 0, len(pending))
+	for i := range pending {
+		p := &pending[i]
+		if scopeMemberID != "" && p.MemberID != scopeMemberID {
+			continue
+		}
+		rows = append(rows, proposalRow{
+			Proposal:   *p,
+			MemberName: h.memberName(ctx, p.MemberID),
+			StartsIn:   daysUntil(p.StartDate),
+		})
+	}
+	return rows, nil
 }
 
 // loadLeaveRowsForScope returns the leave rows visible to the

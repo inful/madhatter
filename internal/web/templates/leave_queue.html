@@ -1,0 +1,124 @@
+{{define "leave_queue.html"}}
+{{template "base" .}}
+{{end}}
+
+{{define "leave_queue_title"}}Leave Requests{{end}}
+
+{{define "leave_queue_content"}}
+{{template "user_card" .}}
+{{template "page_header" (dict "Title" "Leave Requests" "Icon" "fas fa-inbox" "BackHref" "/" "BackLabel" "Dashboard")}}
+
+{{if .ProposalApproved}}
+<div class="notification is-success is-light mb-4">
+    <i class="fas fa-check-circle mr-2"></i>
+    Leave approved for {{.ProposalStartDate}}&ndash;{{.ProposalEndDate}}. The cover assignments have been made.
+</div>
+{{end}}
+{{if .ProposalDenied}}
+<div class="notification is-warning is-light mb-4">
+    <i class="fas fa-times-circle mr-2"></i>
+    Leave declined for {{.ProposalStartDate}}&ndash;{{.ProposalEndDate}}.
+</div>
+{{end}}
+
+{{if not .Rows}}
+<div class="notification is-info is-light">
+    <i class="fas fa-info-circle mr-2"></i>
+    There are no leave requests waiting for a decision.
+</div>
+{{end}}
+
+{{range .Rows}}
+<div class="card mb-4">
+    <header class="card-header">
+        <p class="card-header-title">
+            <i class="fas fa-calendar-times mr-2"></i>
+            {{.MemberName}} — {{.Proposal.StartDate}}&ndash;{{.Proposal.EndDate}}
+            {{if eq .Proposal.LeaveType "conference"}}
+                <span class="tag is-link is-light ml-2"><i class="fas fa-people-group mr-1"></i> Conference</span>
+            {{end}}
+            {{if .StartsIn}}
+                <span class="tag is-warning is-light ml-2" title="How long until the requested days start">in {{.StartsIn}} day{{if ne .StartsIn 1}}s{{end}}</span>
+            {{else}}
+                <span class="tag is-danger is-light ml-2">starting now</span>
+            {{end}}
+        </p>
+    </header>
+    <div class="card-content">
+        {{if .Proposal.Note}}
+        <p class="notification is-light mb-4">
+            <i class="fas fa-quote-left mr-2"></i>
+            {{.Proposal.Note}}
+        </p>
+        {{end}}
+
+        {{if .Days}}
+        <div class="table-container">
+            <table class="table is-fullwidth is-narrow is-size-7 leave-impact-table">
+                <caption class="is-sr-only">On-site headcount for the requested dates</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Day</th>
+                        <th scope="col" class="has-text-right">On site</th>
+                        <th scope="col" class="has-text-right">After</th>
+                        <th scope="col" class="has-text-right">Floor</th>
+                        <th scope="col">Verdict</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {{range .Days}}
+                    <tr class="leave-impact-row leave-impact-{{.Verdict}}">
+                        <th scope="row">{{.Date}}</th>
+                        <td class="has-text-right">{{.OnSite}}</td>
+                        <td class="has-text-right">{{.OnSiteAfter}}</td>
+                        <td class="has-text-right">{{.Floor}}</td>
+                        <td>
+                            {{if eq .Verdict "below-floor"}}
+                                <span class="tag is-danger">below floor</span>
+                            {{else if eq .Verdict "warn"}}
+                                <span class="tag is-warning">{{.PendingOthers}} more pending</span>
+                            {{else}}
+                                <span class="tag is-success">ok</span>
+                            {{end}}
+                        </td>
+                    </tr>
+                {{end}}
+                </tbody>
+            </table>
+        </div>
+        {{else}}
+        <p class="has-text-grey">These dates are not business days.</p>
+        {{end}}
+
+        <div class="buttons mt-4">
+            <form method="POST" action="/leave/proposals/{{.Proposal.ID}}/approve">
+                <input type="hidden" name="csrf_token" value="{{ csrfToken }}">
+                <button type="submit" class="button is-primary">
+                    <i class="fas fa-check mr-2"></i> Approve
+                </button>
+            </form>
+            <form method="POST" action="/leave/proposals/{{.Proposal.ID}}/deny" class="is-inline-block">
+                <input type="hidden" name="csrf_token" value="{{ csrfToken }}">
+                <div class="field has-addons mb-0">
+                    <div class="control">
+                        <input class="input" type="text" name="denial_reason" placeholder="Reason (optional)" maxlength="200">
+                    </div>
+                    <div class="control">
+                        <button type="submit" class="button is-warning">
+                            <i class="fas fa-times mr-2"></i> Decline
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+        <p class="help mt-2">The guidance is advisory: approving a request that dips below the floor is allowed, but the day will be thin.</p>
+    </div>
+</div>
+{{end}}
+{{end}}
+
+{{define "leave_queue_styles"}}
+{{end}}
+
+{{define "leave_queue_scripts"}}
+{{end}}

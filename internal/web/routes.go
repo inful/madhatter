@@ -100,6 +100,9 @@ func (h *Handler) registerRoutes() {
 		r.HandleFunc("/leave/planning", h.handleLeavePlanning)
 		r.Post("/leave/{id}/edit", h.handleLeaveEdit)
 		r.Post("/leave/{id}/delete", h.handleLeaveDelete)
+		// The proposal lifecycle: a member files a request and can
+		// withdraw it; an admin approves or declines it.
+		r.Post("/leave/proposals/{id}/cancel", h.handleLeaveProposalCancel)
 		r.HandleFunc("/calendar", h.handleCalendar)
 		r.HandleFunc("/swaps", h.handleSwaps)
 		r.Post("/swaps/{id}/cancel", h.handleSwapCancel)
@@ -190,6 +193,11 @@ func (h *Handler) registerRoutes() {
 		r.Post("/calendar/subscriptions/cleanup", h.handleCalendarSubscriptionsCleanup)
 		r.Post("/swaps/{id}/delete", h.handleSwapAdminDelete)
 		r.Get("/admin/wfh", h.handleWFHAdminPage)
+		// The leave approval queue: pending leave requests with the
+		// on-site guidance needed to decide them.
+		r.Get("/admin/leave/queue", h.handleLeaveProposalQueue)
+		r.Post("/leave/proposals/{id}/approve", h.handleLeaveProposalApprove)
+		r.Post("/leave/proposals/{id}/deny", h.handleLeaveProposalDeny)
 		r.Post("/admin/wfh/{id}/withdraw", h.handleWFHAdminWithdraw)
 		r.Post("/admin/wfh/{id}/reassign", h.handleWFHAdminReassign)
 		r.Post("/admin/wfh/settle", h.handleWFHAdminSettle)

@@ -8,6 +8,55 @@
 {{template "user_card" .}}
 {{template "page_header" (dict "Title" "Leave Management" "Icon" "fas fa-calendar-times" "BackHref" "/" "BackLabel" "Dashboard")}}
 
+{{if .Proposals}}
+<div class="card mb-4">
+    <header class="card-header">
+        <p class="card-header-title">
+            <i class="fas fa-hourglass-half mr-2"></i>
+            {{if .IsAdmin}}Pending Leave Requests{{else}}My Leave Requests{{end}}
+        </p>
+    </header>
+    <div class="card-content">
+        <div class="table-container">
+            <table class="table is-fullwidth is-hoverable">
+                <caption class="is-sr-only">
+                    Leave requests waiting for a decision — member, dates, note, and the action to withdraw the request.
+                </caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Member</th>
+                        <th scope="col">Start Date</th>
+                        <th scope="col">End Date</th>
+                        <th scope="col">Note</th>
+                        <th scope="col">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{range .Proposals}}
+                    <tr>
+                        <th scope="row">
+                            <strong>{{.MemberName}}</strong>
+                        </th>
+                        <td>{{.Proposal.StartDate}}</td>
+                        <td>{{.Proposal.EndDate}}</td>
+                        <td>{{.Proposal.Note}}</td>
+                        <td>
+                            <form method="POST" action="/leave/proposals/{{.Proposal.ID}}/cancel">
+                                <input type="hidden" name="csrf_token" value="{{ csrfToken }}">
+                                <button type="submit" class="button is-small is-warning" data-confirm="Withdraw this leave request?">
+                                    <i class="fas fa-times mr-1"></i> Withdraw
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                    {{end}}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{{end}}
+
 <div class="card">
     <header class="card-header">
         <p class="card-header-title">

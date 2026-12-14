@@ -105,8 +105,14 @@ func (h *Handler) applyDashboardFlash(r *http.Request, data map[string]any) {
 	if f == nil {
 		return
 	}
-	// Dispatch table — each case calls a small typed writer so the
-	// switch itself stays under the cyclomatic-complexity cap.
+	h.applyDashboardFlashKind(data, f)
+}
+
+// applyDashboardFlashKind dispatches one flash to its writer.
+//
+// Dispatch table — each case calls a small typed writer so the
+// switch itself stays under the cyclomatic-complexity cap.
+func (h *Handler) applyDashboardFlashKind(data map[string]any, f *Flash) {
 	switch f.Kind {
 	case FlashKindReportWFHToday:
 		applyWFHReportTodayFlash(data, f)
@@ -131,6 +137,10 @@ func (h *Handler) applyDashboardFlash(r *http.Request, data map[string]any) {
 		// Admin-only surfaces; the /admin/wfh page consumes these
 		// directly via applyPurgeFlash / applyMarkFlash, so the
 		// dashboard doesn't need to surface them.
+	case FlashKindLeaveProposalApproved, FlashKindLeaveProposalDenied, FlashKindLeaveProposalCancelled:
+		// The leave pages consume these directly: the outcome of a
+		// decision lands on /admin/leave/queue, and a withdrawal on
+		// /leave/manage.
 	}
 }
 

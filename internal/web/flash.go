@@ -53,6 +53,18 @@ const (
 	// and EndDate carry the reported period (display only).
 	FlashKindReportLeaveSubmitted FlashKind = "leave_submitted"
 
+	// FlashKindLeaveProposalApproved surfaces the outcome of an
+	// admin approving a leave request on /admin/leave/queue.
+	FlashKindLeaveProposalApproved FlashKind = "leave_proposal_approved"
+
+	// FlashKindLeaveProposalDenied surfaces the outcome of an admin
+	// declining a leave request on /admin/leave/queue.
+	FlashKindLeaveProposalDenied FlashKind = "leave_proposal_denied"
+
+	// FlashKindLeaveProposalCancelled surfaces the outcome of a
+	// member withdrawing their own leave request on /leave/manage.
+	FlashKindLeaveProposalCancelled FlashKind = "leave_proposal_cancelled"
+
 	// FlashKindReportScheduleGenerated surfaces the success of
 	// /schedule/generate POST on the schedule page. Count carries
 	// the number of days generated (display only).
@@ -159,6 +171,9 @@ func kindValueFor(f Flash) string {
 		FlashKindMarkAdminWFH,
 		FlashKindReportMemberAdded,
 		FlashKindReportLeaveSubmitted,
+		FlashKindLeaveProposalApproved,
+		FlashKindLeaveProposalDenied,
+		FlashKindLeaveProposalCancelled,
 		FlashKindReportScheduleGenerated,
 		FlashKindReportSwapRequested,
 		FlashKindReportWFHRequested:
@@ -249,6 +264,9 @@ func allFlashKinds() []FlashKind {
 		FlashKindMarkAdminWFH,
 		FlashKindReportMemberAdded,
 		FlashKindReportLeaveSubmitted,
+		FlashKindLeaveProposalApproved,
+		FlashKindLeaveProposalDenied,
+		FlashKindLeaveProposalCancelled,
 		FlashKindReportScheduleGenerated,
 		FlashKindReportSwapRequested,
 		FlashKindReportWFHRequested,

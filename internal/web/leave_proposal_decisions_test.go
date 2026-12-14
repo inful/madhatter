@@ -1,0 +1,391 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inful/madhatter/internal/database"
+	"github.com/stretchr/testify/require"
+)
+
+// createTestProposal stores a pending proposal for the member.
+func createTestProposal(t *testing.T, db *database.DB, memberID, startDate, endDate string) string {
+	t.Helper()
+
+	id, err := db.CreateLeaveProposal(context.Background(), database.LeaveProposal{
+		MemberID:  memberID,
+		StartDate: startDate,
+		EndDate:   endDate,
+	})
+	require.NoError(t, err)
+	return id
+}
+
+// approveProposal posts the approve action for a proposal as the given
+// user.
+func approveProposal(h *Handler, id, email, name string, isAdmin bool) *httptest.ResponseRecorder {
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost,
+		"/leave/proposals/"+id+"/approve", nil)
+	req = withChiParam(req, id)
+	req = withUser(req, email, name, isAdmin)
+	rr := httptest.NewRecorder()
+	h.handleLeaveProposalApprove(rr, req)
+	return rr
+}
+
+// coverRotationIndex reads the cover rotation state, treating "no state
+// yet" as index zero.
+func coverRotationIndex(t *testing.T, db *database.DB) int {
+	t.Helper()
+
+	_, index, err := db.GetCoverRotationState(context.Background())
+	if err != nil {
+		return 0
+	}
+	return index
+}
+
+func TestApproveLeaveProposal_CreatesLeaveAndMarksApproved(t *testing.T) {
+	// Arrange
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t, nil)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	end := time.Now().UTC().AddDate(0, 1, 2).Format("2006-01-02")
+	proposalID := createTestProposal(t, db, aliceID, start, end)
+
+	// Act
+	rr := approveProposal(h, proposalID, "admin@example.com", "Admin", true)
+
+	// Assert
+	require.Equal(t, http.StatusSeeOther, rr.Code, "body=%s", rr.Body.String())
+
+	leaves, err := db.GetLeaveRecords(ctx)
+	require.NoError(t, err)
+	require.Len(t, leaves, 1, "approving creates the leave")
+	require.Equal(t, aliceID, leaves[0].MemberID)
+	require.Equal(t, start, leaves[0].StartDate.Format("2006-01-02"))
+	require.Equal(t, end, leaves[0].EndDate.Format("2006-01-02"))
+
+	proposal, err := db.GetLeaveProposal(ctx, proposalID)
+	require.NoError(t, err)
+	require.Equal(t, database.LeaveProposalStatusApproved, proposal.Status)
+}
+
+func TestApproveLeaveProposal_AssignsCoverForNearDates(t *testing.T) {
+	// Arrange — leave starting tomorrow, with the schedule in place.
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t, nil)
+	defer cleanup()
+
+	_, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	require.NoError(t, err)
+
+	_, err = h.maintenance.EnsureSchedule(ctx)
+	require.NoError(t, err)
+
+	tomorrow := time.Now().UTC().AddDate(0, 0, 1).Format("2006-01-02")
+
+	// The member rostered for that day is the one who needs a cover.
+	assignments, err := db.GetAssignmentsByDate(ctx, tomorrow)
+	require.NoError(t, err)
+	require.NotEmpty(t, assignments, "the schedule should cover tomorrow")
+	onDuty := assignments[0].MemberID
+
+	proposalID := createTestProposal(t, db, onDuty, tomorrow, tomorrow)
+
+	// Act
+	rr := approveProposal(h, proposalID, "admin@example.com", "Admin", true)
+	require.Equal(t, http.StatusSeeOther, rr.Code, "body=%s", rr.Body.String())
+
+	// Assert — the on-call day gets a cover.
+	after, err := db.GetAssignmentsByDate(ctx, tomorrow)
+	require.NoError(t, err)
+	hasCover := false
+	for _, a := range after {
+		if a.IsCover {
+			hasCover = true
+			require.NotEqual(t, onDuty, a.MemberID, "the person on leave cannot cover themselves")
+		}
+	}
+	require.True(t, hasCover, "a cover assignment should exist for %s", tomorrow)
+	_ = bobID
+}
+
+func TestApproveLeaveProposal_FarFutureLeaveCreatesNoCoverRows(t *testing.T) {
+	// Arrange — leave six months out: no rota exists that far ahead,
+	// so no cover can be assigned yet.
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t, nil)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	_, err = h.maintenance.EnsureSchedule(ctx)
+	require.NoError(t, err)
+
+	farStart := time.Now().UTC().AddDate(0, 6, 0).Format("2006-01-02")
+	farEnd := time.Now().UTC().AddDate(0, 6, 2).Format("2006-01-02")
+	proposalID := createTestProposal(t, db, aliceID, farStart, farEnd)
+
+	beforeIndex := coverRotationIndex(t, db)
+
+	// Act
+	rr := approveProposal(h, proposalID, "admin@example.com", "Admin", true)
+	require.Equal(t, http.StatusSeeOther, rr.Code, "body=%s", rr.Body.String())
+
+	// Assert — nothing was written for those dates and the cover
+	// rotation did not move.
+	assignments, err := db.GetAssignmentsByDate(ctx, farStart)
+	require.NoError(t, err)
+	require.Empty(t, assignments, "no rota rows exist for a date that far ahead")
+
+	require.Equal(t, beforeIndex, coverRotationIndex(t, db), "the cover rotation must not move for a far-future leave")
+}
+
+func TestApproveLeaveProposal_NonAdminIs403(t *testing.T) {
+	// Arrange
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t, nil)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	proposalID := createTestProposal(t, db, aliceID, start, start)
+
+	// Act — a regular member tries to approve.
+	rr := approveProposal(h, proposalID, "alice@example.com", "Alice", false)
+
+	// Assert
+	require.Equal(t, http.StatusForbidden, rr.Code)
+
+	proposal, err := db.GetLeaveProposal(ctx, proposalID)
+	require.NoError(t, err)
+	require.Equal(t, database.LeaveProposalStatusProposed, proposal.Status,
+		"the proposal must not be decided by a non-admin")
+
+	leaves, err := db.GetLeaveRecords(ctx)
+	require.NoError(t, err)
+	require.Empty(t, leaves, "no leave may be created by a non-admin")
+}
+
+func TestApproveLeaveProposal_MissingSessionIs401(t *testing.T) {
+	// Arrange — a raw POST with no session at all.
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t, nil)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	proposalID := createTestProposal(t, db, aliceID, start, start)
+
+	// Act
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/leave/proposals/"+proposalID+"/approve", nil)
+	req = withChiParam(req, proposalID)
+	rr := httptest.NewRecorder()
+	h.handleLeaveProposalApprove(rr, req)
+
+	// Assert
+	require.Equal(t, http.StatusUnauthorized, rr.Code)
+
+	proposal, err := db.GetLeaveProposal(ctx, proposalID)
+	require.NoError(t, err)
+	require.Equal(t, database.LeaveProposalStatusProposed, proposal.Status)
+}
+
+func TestApproveLeaveProposal_AlreadyDecidedIs409(t *testing.T) {
+	// Arrange
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t, nil)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	end := time.Now().UTC().AddDate(0, 1, 2).Format("2006-01-02")
+	proposalID := createTestProposal(t, db, aliceID, start, end)
+
+	require.Equal(t, http.StatusSeeOther, approveProposal(h, proposalID, "admin@example.com", "Admin", true).Code)
+
+	// Act — the same proposal approved a second time.
+	rr := approveProposal(h, proposalID, "admin@example.com", "Admin", true)
+
+	// Assert
+	require.Equal(t, http.StatusConflict, rr.Code)
+
+	leaves, err := db.GetLeaveRecords(ctx)
+	require.NoError(t, err)
+	require.Len(t, leaves, 1, "the second approval must not create a second leave")
+}
+
+func TestApproveLeaveProposal_OverlappingLeaveIs409(t *testing.T) {
+	// Arrange — the member already has leave over the range.
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t, nil)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	end := time.Now().UTC().AddDate(0, 1, 2).Format("2006-01-02")
+	_, err = db.CreateLeaveRecord(ctx, aliceID, start, end, database.LeaveTypeLeave)
+	require.NoError(t, err)
+
+	proposalID := createTestProposal(t, db, aliceID, start, end)
+
+	// Act
+	rr := approveProposal(h, proposalID, "admin@example.com", "Admin", true)
+
+	// Assert
+	require.Equal(t, http.StatusConflict, rr.Code)
+
+	leaves, err := db.GetLeaveRecords(ctx)
+	require.NoError(t, err)
+	require.Len(t, leaves, 1, "no second leave may be created")
+
+	proposal, err := db.GetLeaveProposal(ctx, proposalID)
+	require.NoError(t, err)
+	require.Equal(t, database.LeaveProposalStatusProposed, proposal.Status)
+}
+
+func TestDenyLeaveProposal_StoresReason(t *testing.T) {
+	// Arrange
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t, nil)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	proposalID := createTestProposal(t, db, aliceID, start, start)
+
+	// Act
+	form := url.Values{}
+	form.Set("denial_reason", "We need cover that week")
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/leave/proposals/"+proposalID+"/deny", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req = withChiParam(req, proposalID)
+	req = withUser(req, "admin@example.com", "Admin", true)
+	rr := httptest.NewRecorder()
+	h.handleLeaveProposalDeny(rr, req)
+
+	// Assert
+	require.Equal(t, http.StatusSeeOther, rr.Code, "body=%s", rr.Body.String())
+
+	proposal, err := db.GetLeaveProposal(ctx, proposalID)
+	require.NoError(t, err)
+	require.Equal(t, database.LeaveProposalStatusDenied, proposal.Status)
+	require.Equal(t, "We need cover that week", proposal.DenialReason)
+
+	leaves, err := db.GetLeaveRecords(ctx)
+	require.NoError(t, err)
+	require.Empty(t, leaves, "a denied proposal creates no leave")
+}
+
+func TestCancelLeaveProposal_NonOwnerIs403(t *testing.T) {
+	// Arrange
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t, nil)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	_, err = db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	require.NoError(t, err)
+
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	proposalID := createTestProposal(t, db, aliceID, start, start)
+
+	// Act — Bob tries to cancel Alice's request.
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/leave/proposals/"+proposalID+"/cancel", nil)
+	req = withChiParam(req, proposalID)
+	req = withUser(req, "bob@example.com", "Bob", false)
+	rr := httptest.NewRecorder()
+	h.handleLeaveProposalCancel(rr, req)
+
+	// Assert
+	require.Equal(t, http.StatusForbidden, rr.Code)
+
+	proposal, err := db.GetLeaveProposal(ctx, proposalID)
+	require.NoError(t, err)
+	require.Equal(t, database.LeaveProposalStatusProposed, proposal.Status,
+		"another member must not cancel the request")
+}
+
+func TestCancelLeaveProposal_OwnerSucceeds(t *testing.T) {
+	// Arrange
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t, nil)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	proposalID := createTestProposal(t, db, aliceID, start, start)
+
+	// Act
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/leave/proposals/"+proposalID+"/cancel", nil)
+	req = withChiParam(req, proposalID)
+	req = withUser(req, "alice@example.com", "Alice", false)
+	rr := httptest.NewRecorder()
+	h.handleLeaveProposalCancel(rr, req)
+
+	// Assert
+	require.Equal(t, http.StatusSeeOther, rr.Code, "body=%s", rr.Body.String())
+
+	proposal, err := db.GetLeaveProposal(ctx, proposalID)
+	require.NoError(t, err)
+	require.Equal(t, database.LeaveProposalStatusCancelled, proposal.Status)
+}
+
+func TestLeaveManagementPage_ListsOwnProposals(t *testing.T) {
+	// Arrange
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t, nil)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	require.NoError(t, err)
+
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	aliceProposal := createTestProposal(t, db, aliceID, start, start)
+	createTestProposal(t, db, bobID, start, start)
+
+	// Act
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/leave/manage", nil)
+	req = withUser(req, "alice@example.com", "Alice", false)
+	rr := httptest.NewRecorder()
+	h.handleLeaveManagement(rr, req)
+
+	// Assert
+	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+	body := rr.Body.String()
+	require.Contains(t, body, aliceProposal, "the caller's own request should be listed")
+	require.NotContains(t, body, bobID, "another member's request must not be listed")
+}

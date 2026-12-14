@@ -390,6 +390,45 @@ func (db *DB) GetApprovedWFHRequestsInRange(ctx context.Context, startDate, endD
 	return result, nil
 }
 
+// GetApprovedWFHRequestsByDateOrderedBySettled returns the approved
+// WFH rows for a date, most recently settled first. The leave
+// approval path uses that order to free the newest grant first.
+func (db *DB) GetApprovedWFHRequestsByDateOrderedBySettled(ctx context.Context, date string) ([]WFHRequest, error) {
+	dateTime, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return nil, ErrWFHInvalidDate
+	}
+
+	rows, err := db.queries.GetApprovedWFHRequestsByDateOrderedBySettled(ctx, sqlc.GetApprovedWFHRequestsByDateOrderedBySettledParams{
+		Status:    WFHStatusApproved,
+		Julianday: dateTime,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]WFHRequest, len(rows))
+	for i := range rows {
+		result[i] = wfhFromSQLCFields(wfhFields{
+			ID:            rows[i].ID,
+			MemberID:      rows[i].MemberID,
+			Date:          rows[i].Date,
+			Status:        rows[i].Status,
+			CreatedAt:     rows[i].CreatedAt,
+			SettledAt:     rows[i].SettledAt,
+			WithdrawnBy:   rows[i].WithdrawnBy,
+			WithdrawnAt:   rows[i].WithdrawnAt,
+			IsRecurring:   rows[i].IsRecurring,
+			IsAdminMarked: rows[i].IsAdminMarked,
+			MarkedBy:      rows[i].MarkedBy,
+			MarkedAt:      rows[i].MarkedAt,
+			DenialReason:  rows[i].DenialReason,
+			Origin:        rows[i].Origin,
+		})
+	}
+	return result, nil
+}
+
 // GetUpcomingWFHForMember returns the member's future approved
 // WFH rows within the lookahead window. The per-member calendar
 // feed uses this to render WFH days as separate VEVENTs alongside

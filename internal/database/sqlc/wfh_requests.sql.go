@@ -184,6 +184,76 @@ func (q *Queries) GetAllWFHRequests(ctx context.Context) ([]GetAllWFHRequestsRow
 	return items, nil
 }
 
+const getApprovedWFHRequestsByDateOrderedBySettled = `-- name: GetApprovedWFHRequestsByDateOrderedBySettled :many
+SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+FROM wfh_requests
+WHERE status = ? AND julianday(date) = julianday(?)
+ORDER BY settled_at DESC
+`
+
+type GetApprovedWFHRequestsByDateOrderedBySettledParams struct {
+	Status    string      `json:"status"`
+	Julianday interface{} `json:"julianday"`
+}
+
+type GetApprovedWFHRequestsByDateOrderedBySettledRow struct {
+	ID            string         `json:"id"`
+	MemberID      string         `json:"member_id"`
+	Date          time.Time      `json:"date"`
+	Status        string         `json:"status"`
+	CreatedAt     sql.NullTime   `json:"created_at"`
+	SettledAt     sql.NullTime   `json:"settled_at"`
+	WithdrawnBy   sql.NullString `json:"withdrawn_by"`
+	WithdrawnAt   sql.NullTime   `json:"withdrawn_at"`
+	IsRecurring   int64          `json:"is_recurring"`
+	IsAdminMarked int64          `json:"is_admin_marked"`
+	MarkedBy      sql.NullString `json:"marked_by"`
+	MarkedAt      sql.NullTime   `json:"marked_at"`
+	DenialReason  sql.NullString `json:"denial_reason"`
+	Origin        string         `json:"origin"`
+}
+
+// The approved WFH rows for one date, most recently settled first.
+// The leave approval path uses this order to free the newest grant
+// first when a day dips below the on-site floor.
+func (q *Queries) GetApprovedWFHRequestsByDateOrderedBySettled(ctx context.Context, arg GetApprovedWFHRequestsByDateOrderedBySettledParams) ([]GetApprovedWFHRequestsByDateOrderedBySettledRow, error) {
+	rows, err := q.db.QueryContext(ctx, getApprovedWFHRequestsByDateOrderedBySettled, arg.Status, arg.Julianday)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetApprovedWFHRequestsByDateOrderedBySettledRow{}
+	for rows.Next() {
+		var i GetApprovedWFHRequestsByDateOrderedBySettledRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MemberID,
+			&i.Date,
+			&i.Status,
+			&i.CreatedAt,
+			&i.SettledAt,
+			&i.WithdrawnBy,
+			&i.WithdrawnAt,
+			&i.IsRecurring,
+			&i.IsAdminMarked,
+			&i.MarkedBy,
+			&i.MarkedAt,
+			&i.DenialReason,
+			&i.Origin,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getApprovedWFHRequestsInRange = `-- name: GetApprovedWFHRequestsInRange :many
 SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
 FROM wfh_requests

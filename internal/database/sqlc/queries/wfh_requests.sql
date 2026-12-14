@@ -71,6 +71,16 @@ WHERE status = 'approved'
   AND julianday(date) <= julianday(@end_date)
 ORDER BY date ASC;
 
+-- The approved WFH rows for one date, most recently settled first.
+-- The leave approval path uses this order to free the newest grant
+-- first when a day dips below the on-site floor.
+--
+-- name: GetApprovedWFHRequestsByDateOrderedBySettled :many
+SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+FROM wfh_requests
+WHERE status = ? AND julianday(date) = julianday(?)
+ORDER BY settled_at DESC;
+
 -- name: GetWFHRequestsVoluntaryInPeriod :many
 SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
 FROM wfh_requests

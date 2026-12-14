@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/testutil"
 	"github.com/stretchr/testify/require"
 )
 
@@ -265,6 +266,36 @@ func TestApproveLeaveProposal_OverlappingLeaveIs409(t *testing.T) {
 	proposal, err := db.GetLeaveProposal(ctx, proposalID)
 	require.NoError(t, err)
 	require.Equal(t, database.LeaveProposalStatusProposed, proposal.Status)
+}
+
+func TestApproveLeaveProposal_WithdrawsConflictingWFH(t *testing.T) {
+	// Arrange — Bob has WFH approved for the day Alice takes leave.
+	// The approval must free that WFH day so the team keeps its
+	// on-site floor.
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t, nil)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	require.NoError(t, err)
+
+	day := testutil.NextBusinessDay(time.Now().UTC()).Format("2006-01-02")
+	require.NoError(t, db.CreateApprovedRecurringWFHRequest(ctx, bobID, day, time.Now().UTC()))
+
+	proposalID := createTestProposal(t, db, aliceID, day, day)
+
+	// Act
+	rr := approveProposal(h, proposalID, "admin@example.com", "Admin", true)
+	require.Equal(t, http.StatusSeeOther, rr.Code, "body=%s", rr.Body.String())
+
+	// Assert — Bob's WFH day was withdrawn.
+	rows, err := db.GetWFHRequestsByMember(ctx, bobID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, database.WFHStatusWithdrawn, rows[0].Status,
+		"the conflicting WFH day must be withdrawn so the floor holds")
 }
 
 func TestDenyLeaveProposal_StoresReason(t *testing.T) {

@@ -10,6 +10,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/database/sqlc"
+	"github.com/inful/madhatter/internal/errreport"
 )
 
 // defaultLeavePlanningMonths is how far ahead leave may be proposed
@@ -286,11 +288,35 @@ func (h *Handler) handleLeaveProposalApprove(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	// The approval may leave the day below the on-site floor. The
+	// conflicting WFH days are withdrawn so the floor holds — and the
+	// affected members are told. A withdrawal failure does not undo
+	// the approval: the admin already saw the guidance and decided.
+	h.withdrawConflictingWFH(ctx, leaveID, user)
+
 	SetFlash(w, r, "/admin/leave/queue", Flash{
 		Kind:      FlashKindLeaveProposalApproved,
 		StartDate: proposal.StartDate,
 		EndDate:   proposal.EndDate,
 	})
+}
+
+// withdrawConflictingWFH frees the WFH days that clash with the
+// newly approved leave.
+func (h *Handler) withdrawConflictingWFH(ctx context.Context, leaveID string, user *sqlc.GetSessionByTokenRow) {
+	if h.wfhService == nil {
+		return
+	}
+
+	leave, err := h.db.GetLeaveByID(ctx, leaveID)
+	if err != nil {
+		errreport.Capture(ctx, err)
+		return
+	}
+
+	if _, err := h.wfhService.WithdrawWFHConflictingWithLeave(ctx, *leave, user.UserID, user.Name); err != nil {
+		errreport.Capture(ctx, err)
+	}
 }
 
 // handleLeaveProposalDeny declines a request. The reason is stored on

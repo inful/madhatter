@@ -27,6 +27,8 @@
 </div>
 {{end}}
 
+{{template "leave_gantt" .Gantt}}
+
 {{if not .Rows}}
 <div class="notification is-info is-light">
     <i class="fas fa-info-circle mr-2"></i>
@@ -35,7 +37,7 @@
 {{end}}
 
 {{range .Rows}}
-<div class="card mb-4">
+<div class="card mb-4" id="proposal-{{.Proposal.ID}}">
     <header class="card-header">
         <p class="card-header-title">
             <i class="fas fa-calendar-times mr-2"></i>

@@ -13,6 +13,8 @@
     Every leave request, whoever asked for it and whatever became of it. {{.PendingCount}} waiting for an admin, {{.ApprovedCount}} approved, {{.DeniedCount}} declined.
 </div>
 
+{{template "leave_gantt" .Gantt}}
+
 <div class="card">
     <header class="card-header">
         <p class="card-header-title">
@@ -60,7 +62,7 @@
                 </thead>
                 <tbody>
                     {{range .Rows}}
-                    <tr>
+                    <tr id="request-{{.Request.ID}}">
                         <th scope="row">
                             <strong>{{.MemberName}}</strong>
                         </th>

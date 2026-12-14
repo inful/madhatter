@@ -128,7 +128,10 @@ type LeaveRecord struct {
 	CoverMemberID string    `json:"cover_member_id"`
 	Status        string    `json:"status"`
 	LeaveType     string    `json:"leave_type"`
-	CreatedAt     time.Time `json:"created_at"`
+	// SourceProposalID is the request this leave was created from, or
+	// empty when the leave was reported directly.
+	SourceProposalID string    `json:"source_proposal_id"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 // RotaAssignment is the application-level rota row. The Date

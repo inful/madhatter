@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/inful/madhatter/internal/auth"
@@ -47,29 +48,23 @@ func (h *Handler) handleLeaveRequests(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// One lookup each for the names, not one per request.
-	memberNames := h.memberNames(ctx)
-	userNames := h.db.UserNames(ctx)
-
 	status := r.URL.Query().Get("status")
-	rows := make([]leaveRequestRow, 0, len(requests))
-	for i := range requests {
-		req := &requests[i]
-		if status != "" && req.Status != status {
-			continue
-		}
-		row := leaveRequestRow{
-			Request:       *req,
-			MemberName:    memberNames[req.MemberID],
-			DecidedByName: userNames[req.DecidedBy],
-			DecidedAt:     req.DecidedAt,
-			CanSeeDetails: isAdmin || (selfMemberID != "" && req.MemberID == selfMemberID),
-		}
-		rows = append(rows, row)
+	rows := h.leaveRequestRows(ctx, requests, status, selfMemberID, isAdmin)
+
+	// The chart shows the same requests the list below it shows.
+	shown := make([]database.LeaveProposal, 0, len(rows))
+	for i := range rows {
+		shown = append(shown, rows[i].Request)
+	}
+	gantt, err := h.buildLeaveGantt(ctx, shown, "request-")
+	if err != nil {
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+		return
 	}
 
 	data := map[string]any{
 		"Template":      "leave_requests",
+		"Gantt":         gantt,
 		"User":          user,
 		"IsAdmin":       isAdmin,
 		"Rows":          rows,
@@ -81,6 +76,30 @@ func (h *Handler) handleLeaveRequests(w http.ResponseWriter, r *http.Request) {
 	if err := h.tmpl.ExecuteTemplate(w, "leave_requests.html", data); err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 	}
+}
+
+// leaveRequestRows turns the requests into the rows the page shows.
+//
+// The names are looked up once each, not once per request.
+func (h *Handler) leaveRequestRows(ctx context.Context, requests []database.LeaveProposal, status, selfMemberID string, isAdmin bool) []leaveRequestRow {
+	memberNames := h.memberNames(ctx)
+	userNames := h.db.UserNames(ctx)
+
+	rows := make([]leaveRequestRow, 0, len(requests))
+	for i := range requests {
+		req := &requests[i]
+		if status != "" && req.Status != status {
+			continue
+		}
+		rows = append(rows, leaveRequestRow{
+			Request:       *req,
+			MemberName:    memberNames[req.MemberID],
+			DecidedByName: userNames[req.DecidedBy],
+			DecidedAt:     req.DecidedAt,
+			CanSeeDetails: isAdmin || (selfMemberID != "" && req.MemberID == selfMemberID),
+		})
+	}
+	return rows
 }
 
 // countRequestsByStatus counts the rows in one status.

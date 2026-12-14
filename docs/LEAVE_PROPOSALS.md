@@ -108,12 +108,12 @@ The on-site floor is the WFH one: `WFH_MIN_ONSITE_PERCENTAGE` (default 50) and
 | Method | Path | Who | What |
 |---|---|---|---|
 | `GET` | `/leave/planning` | any member | The shared planning board (`?month=YYYY-MM`) |
-| `GET` | `/leave/requests` | any member | Every request at once — pending, approved, declined and withdrawn — with a status filter (`?status=`) |
+| `GET` | `/leave/requests` | any member | Every request at once — pending, approved, declined and withdrawn — with a status filter (`?status=`) and the leave Gantt chart |
 | `GET` | `/leave/impact` | any member | The on-site impact strip for a range |
 | `GET` | `/leave/report` | any member | The request form |
 | `POST` | `/leave/report` | any member | File a request |
 | `POST` | `/leave/proposals/{id}/cancel` | owner or admin | Withdraw a request that has not been decided |
-| `GET` | `/admin/leave/queue` | admin | The pending requests with their guidance |
+| `GET` | `/admin/leave/queue` | admin | The pending requests with their guidance and the leave Gantt chart |
 | `POST` | `/leave/proposals/{id}/approve` | admin | Approve a request (creates the leave and its covers) |
 | `POST` | `/leave/proposals/{id}/deny` | admin | Decline a request (stores the reason) |
 | `POST` | `/api/v1/leave` | any member | File a request over the API (returns `proposal_id`) |
@@ -126,6 +126,25 @@ It is open to everyone, because the planning board already shows the whole team'
 One thing is deliberately not shown to everyone: the admin's reason for a decline. It was
 written for the requester, so a colleague sees the shape of the request — who, which days,
 what status, who decided it — and not the wording.
+
+## The leave Gantt
+
+Above the list — and above the approval queue — is a chart of the whole planning horizon.
+It is the planning board's data drawn wider: the same team, the same leave, the same day
+states and the same on-site floor, seen across every week of the horizon instead of one
+month at a time.
+
+* One lane per team member, one column per week.
+* The number under each week is the smallest on-site headcount of that week.
+* A bar per request — dashed amber while nobody has decided, green once approved, grey for
+  a declined or withdrawn request — and a bar per approved leave, conference and WFH day.
+* A week marked in red is one the requests waiting for an admin would take under the floor.
+  The guidance is still advisory; the chart only says what approving them would do.
+
+On `/leave/requests` a bar links to the request's row in the list below it. On
+`/admin/leave/queue` it links to the request's card, where the approve and decline actions
+are. The bars follow the status filter: with `?status=proposed` the chart shows the requests
+waiting for an admin and the absences around them, and nothing else.
 
 ## Ops queries
 

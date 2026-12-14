@@ -374,3 +374,5 @@ func (notifyNoop) SwapCancelled(_ context.Context, _ notify.SwapEvent)          
 func (notifyNoop) WFHStateChanged(_ context.Context, _ notify.WFHEvent)                     {}
 func (notifyNoop) CoverAssigned(_ context.Context, _ notify.CoverEvent)                     {}
 func (notifyNoop) UserPendingApproval(_ context.Context, _ notify.UserPendingApprovalEvent) {}
+func (notifyNoop) LeaveApproved(_ context.Context, _ notify.LeaveEvent)                     {}
+func (notifyNoop) LeaveDenied(_ context.Context, _ notify.LeaveEvent)                       {}

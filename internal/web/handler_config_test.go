@@ -55,6 +55,8 @@ func (n *configTestNotifier) CoverAssigned(_ context.Context, _ notify.CoverEven
 func (n *configTestNotifier) UserPendingApproval(_ context.Context, _ notify.UserPendingApprovalEvent) {
 	n.userPendingCalls++
 }
+func (n *configTestNotifier) LeaveApproved(_ context.Context, _ notify.LeaveEvent) {}
+func (n *configTestNotifier) LeaveDenied(_ context.Context, _ notify.LeaveEvent)   {}
 
 // holidayLookupStub satisfies calendar.HolidayLookup with a fixed
 // (name, isHoliday) return so the wiring test stays a wiring test,

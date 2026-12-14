@@ -35,6 +35,8 @@ const (
 	EventWFHStateChange      = "wfh.state_changed"
 	EventCoverAssigned       = "cover.assigned"
 	EventUserPendingApproval = "user.pending_approval"
+	EventLeaveApproved       = "leave.approved"
+	EventLeaveDenied         = "leave.denied"
 )
 
 // ChannelName values used in NOTIFY_CHANNELS and the

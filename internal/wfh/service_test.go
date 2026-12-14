@@ -692,6 +692,8 @@ func (r *recordingNotifier) SwapCancelled(_ context.Context, _ notify.SwapEvent)
 func (r *recordingNotifier) CoverAssigned(_ context.Context, _ notify.CoverEvent) {}
 func (r *recordingNotifier) UserPendingApproval(_ context.Context, _ notify.UserPendingApprovalEvent) {
 }
+func (r *recordingNotifier) LeaveApproved(_ context.Context, _ notify.LeaveEvent) {}
+func (r *recordingNotifier) LeaveDenied(_ context.Context, _ notify.LeaveEvent)   {}
 
 func TestSettlePendingRequests_FiresNotifierForEachTransition(t *testing.T) {
 	ctx := context.Background()

@@ -59,3 +59,18 @@ type UserPendingApprovalEvent struct {
 	// the admin can see how long the request has been waiting.
 	CreatedAt string
 }
+
+// LeaveEvent is the data for a leave request decision notification.
+// The recipient is the member who asked for the leave; the notifier
+// resolves them from ProposerMemberID.
+type LeaveEvent struct {
+	ProposalID   string
+	ProposerID   string // team_members.id of the member who asked
+	ProposerName string
+	ActorName    string // the admin who decided
+	StartDate    string // "2006-01-02"
+	EndDate      string // "2006-01-02"
+	// DenialReason carries the admin's explanation on a decline; it
+	// is empty on an approval.
+	DenialReason string
+}

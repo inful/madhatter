@@ -12,6 +12,7 @@ import (
 	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/database/sqlc"
 	"github.com/inful/madhatter/internal/errreport"
+	"github.com/inful/madhatter/internal/notify"
 )
 
 // defaultLeavePlanningMonths is how far ahead leave may be proposed
@@ -294,6 +295,16 @@ func (h *Handler) handleLeaveProposalApprove(w http.ResponseWriter, r *http.Requ
 	// the approval: the admin already saw the guidance and decided.
 	h.withdrawConflictingWFH(ctx, leaveID, user)
 
+	// The proposer hears the outcome.
+	h.notifierOrNil().LeaveApproved(ctx, notify.LeaveEvent{
+		ProposalID:   proposalID,
+		ProposerID:   proposal.MemberID,
+		ProposerName: h.memberName(ctx, proposal.MemberID),
+		ActorName:    user.Name,
+		StartDate:    proposal.StartDate,
+		EndDate:      proposal.EndDate,
+	})
+
 	SetFlash(w, r, "/admin/leave/queue", Flash{
 		Kind:      FlashKindLeaveProposalApproved,
 		StartDate: proposal.StartDate,
@@ -355,6 +366,17 @@ func (h *Handler) handleLeaveProposalDeny(w http.ResponseWriter, r *http.Request
 		h.writeProposalError(w, r, err)
 		return
 	}
+
+	// The proposer hears the outcome, with the reason.
+	h.notifierOrNil().LeaveDenied(ctx, notify.LeaveEvent{
+		ProposalID:   proposalID,
+		ProposerID:   proposal.MemberID,
+		ProposerName: h.memberName(ctx, proposal.MemberID),
+		ActorName:    user.Name,
+		StartDate:    proposal.StartDate,
+		EndDate:      proposal.EndDate,
+		DenialReason: reason,
+	})
 
 	SetFlash(w, r, "/admin/leave/queue", Flash{
 		Kind:      FlashKindLeaveProposalDenied,

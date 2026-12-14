@@ -83,6 +83,31 @@ func TestRenderer_RendersAllEventKinds(t *testing.T) {
 			wantSubject: []string{"Alice", "2026-09-01"},
 			wantBody:    []string{"Alice", "2026-09-01", "2026-09-05"},
 		},
+		{
+			name: "leave.approved",
+			kind: EventLeaveApproved,
+			event: LeaveEvent{
+				ProposerName: "Alice",
+				ActorName:    "Admin",
+				StartDate:    "2026-12-21",
+				EndDate:      "2026-12-28",
+			},
+			wantSubject: []string{"Alice", "2026-12-21"},
+			wantBody:    []string{"Alice", "2026-12-21", "2026-12-28", "Admin"},
+		},
+		{
+			name: "leave.denied",
+			kind: EventLeaveDenied,
+			event: LeaveEvent{
+				ProposerName: "Alice",
+				ActorName:    "Admin",
+				StartDate:    "2026-12-21",
+				EndDate:      "2026-12-28",
+				DenialReason: "We need cover that week",
+			},
+			wantSubject: []string{"Alice"},
+			wantBody:    []string{"Alice", "2026-12-21", "2026-12-28", "We need cover that week"},
+		},
 	}
 
 	for _, tc := range cases {

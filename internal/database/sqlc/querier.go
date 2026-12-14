@@ -138,6 +138,11 @@ type Querier interface {
 	GetActiveTeamMembers(ctx context.Context) ([]TeamMember, error)
 	GetAllSubscriptions(ctx context.Context) ([]CalendarSubscription, error)
 	GetAllWFHRequests(ctx context.Context) ([]GetAllWFHRequestsRow, error)
+	// The approved WFH rows for one date, most recently settled first.
+	// The leave approval path uses this order to free the newest grant
+	// first when a day dips below the on-site floor.
+	//
+	GetApprovedWFHRequestsByDateOrderedBySettled(ctx context.Context, arg GetApprovedWFHRequestsByDateOrderedBySettledParams) ([]GetApprovedWFHRequestsByDateOrderedBySettledRow, error)
 	GetApprovedWFHRequestsInRange(ctx context.Context, arg GetApprovedWFHRequestsInRangeParams) ([]GetApprovedWFHRequestsInRangeRow, error)
 	GetAssignmentByID(ctx context.Context, id string) (GetAssignmentByIDRow, error)
 	GetAssignmentsByDate(ctx context.Context, date time.Time) ([]GetAssignmentsByDateRow, error)

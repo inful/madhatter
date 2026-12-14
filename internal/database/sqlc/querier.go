@@ -138,6 +138,7 @@ type Querier interface {
 	GetActiveTeamMembers(ctx context.Context) ([]TeamMember, error)
 	GetAllSubscriptions(ctx context.Context) ([]CalendarSubscription, error)
 	GetAllWFHRequests(ctx context.Context) ([]GetAllWFHRequestsRow, error)
+	GetApprovedWFHRequestsInRange(ctx context.Context, arg GetApprovedWFHRequestsInRangeParams) ([]GetApprovedWFHRequestsInRangeRow, error)
 	GetAssignmentByID(ctx context.Context, id string) (GetAssignmentByIDRow, error)
 	GetAssignmentsByDate(ctx context.Context, date time.Time) ([]GetAssignmentsByDateRow, error)
 	GetAssignmentsByDateRange(ctx context.Context, arg GetAssignmentsByDateRangeParams) ([]GetAssignmentsByDateRangeRow, error)
@@ -153,10 +154,15 @@ type Querier interface {
 	GetLatestAssignmentDate(ctx context.Context) (interface{}, error)
 	GetLatestCoPresenceWithCohortA(ctx context.Context, arg GetLatestCoPresenceWithCohortAParams) ([]time.Time, error)
 	GetLatestCoPresenceWithCohortB(ctx context.Context, arg GetLatestCoPresenceWithCohortBParams) ([]time.Time, error)
-	GetLeaveByDate(ctx context.Context, arg GetLeaveByDateParams) ([]GetLeaveByDateRow, error)
-	GetLeaveByID(ctx context.Context, id string) (GetLeaveByIDRow, error)
+	GetLeaveByDate(ctx context.Context, arg GetLeaveByDateParams) ([]LeaveRecord, error)
+	GetLeaveByID(ctx context.Context, id string) (LeaveRecord, error)
 	GetLeaveProposal(ctx context.Context, id string) (LeaveProposal, error)
-	GetLeaveRecords(ctx context.Context, arg GetLeaveRecordsParams) ([]GetLeaveRecordsRow, error)
+	GetLeaveRecords(ctx context.Context, arg GetLeaveRecordsParams) ([]LeaveRecord, error)
+	// The range queries use named parameters on purpose: with positional
+	// placeholders the two dates bind to the comparison in the order they
+	// appear, which silently swaps "range start" and "range end".
+	//
+	GetLeaveRecordsInRange(ctx context.Context, arg GetLeaveRecordsInRangeParams) ([]LeaveRecord, error)
 	GetMemberByEmail(ctx context.Context, email string) (TeamMember, error)
 	GetMemberByID(ctx context.Context, id string) (TeamMember, error)
 	GetMemberByToken(ctx context.Context, token string) (TeamMember, error)

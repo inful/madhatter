@@ -3,7 +3,7 @@ INSERT INTO leave_records (id, member_id, start_date, end_date, status, leave_ty
 VALUES (?, ?, ?, ?, 'pending', ?, ?);
 
 -- name: GetLeaveByDate :many
-SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, created_at
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
 FROM leave_records
 WHERE ? >= start_date AND ? <= end_date AND status != 'completed';
 
@@ -13,12 +13,12 @@ SET status = ?
 WHERE id = ?;
 
 -- name: GetLeaveByID :one
-SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, created_at
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
 FROM leave_records
 WHERE id = ?;
 
 -- name: GetLeaveRecords :many
-SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, created_at
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
 FROM leave_records
 WHERE (status = ? OR ? = '')
 ORDER BY start_date DESC;
@@ -40,6 +40,16 @@ WHERE id = ?;
 -- name: DeleteExpiredLeaveRecords :exec
 DELETE FROM leave_records
 WHERE end_date < ?;
+
+-- The range queries use named parameters on purpose: with positional
+-- placeholders the two dates bind to the comparison in the order they
+-- appear, which silently swaps "range start" and "range end".
+--
+-- name: GetLeaveRecordsInRange :many
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
+FROM leave_records
+WHERE start_date <= @end_date AND end_date >= @start_date
+ORDER BY start_date;
 
 -- name: HasOverlappingLeave :one
 SELECT EXISTS(

@@ -57,7 +57,7 @@ func (q *Queries) DeleteLeaveRecord(ctx context.Context, id string) error {
 }
 
 const getLeaveByDate = `-- name: GetLeaveByDate :many
-SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, created_at
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
 FROM leave_records
 WHERE ? >= start_date AND ? <= end_date AND status != 'completed'
 `
@@ -67,26 +67,15 @@ type GetLeaveByDateParams struct {
 	EndDate   time.Time `json:"end_date"`
 }
 
-type GetLeaveByDateRow struct {
-	ID            string         `json:"id"`
-	MemberID      string         `json:"member_id"`
-	StartDate     time.Time      `json:"start_date"`
-	EndDate       time.Time      `json:"end_date"`
-	CoverMemberID sql.NullString `json:"cover_member_id"`
-	Status        string         `json:"status"`
-	LeaveType     string         `json:"leave_type"`
-	CreatedAt     sql.NullTime   `json:"created_at"`
-}
-
-func (q *Queries) GetLeaveByDate(ctx context.Context, arg GetLeaveByDateParams) ([]GetLeaveByDateRow, error) {
+func (q *Queries) GetLeaveByDate(ctx context.Context, arg GetLeaveByDateParams) ([]LeaveRecord, error) {
 	rows, err := q.db.QueryContext(ctx, getLeaveByDate, arg.StartDate, arg.EndDate)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []GetLeaveByDateRow{}
+	items := []LeaveRecord{}
 	for rows.Next() {
-		var i GetLeaveByDateRow
+		var i LeaveRecord
 		if err := rows.Scan(
 			&i.ID,
 			&i.MemberID,
@@ -95,6 +84,7 @@ func (q *Queries) GetLeaveByDate(ctx context.Context, arg GetLeaveByDateParams) 
 			&i.CoverMemberID,
 			&i.Status,
 			&i.LeaveType,
+			&i.SourceProposalID,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -111,25 +101,14 @@ func (q *Queries) GetLeaveByDate(ctx context.Context, arg GetLeaveByDateParams) 
 }
 
 const getLeaveByID = `-- name: GetLeaveByID :one
-SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, created_at
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
 FROM leave_records
 WHERE id = ?
 `
 
-type GetLeaveByIDRow struct {
-	ID            string         `json:"id"`
-	MemberID      string         `json:"member_id"`
-	StartDate     time.Time      `json:"start_date"`
-	EndDate       time.Time      `json:"end_date"`
-	CoverMemberID sql.NullString `json:"cover_member_id"`
-	Status        string         `json:"status"`
-	LeaveType     string         `json:"leave_type"`
-	CreatedAt     sql.NullTime   `json:"created_at"`
-}
-
-func (q *Queries) GetLeaveByID(ctx context.Context, id string) (GetLeaveByIDRow, error) {
+func (q *Queries) GetLeaveByID(ctx context.Context, id string) (LeaveRecord, error) {
 	row := q.db.QueryRowContext(ctx, getLeaveByID, id)
-	var i GetLeaveByIDRow
+	var i LeaveRecord
 	err := row.Scan(
 		&i.ID,
 		&i.MemberID,
@@ -138,13 +117,14 @@ func (q *Queries) GetLeaveByID(ctx context.Context, id string) (GetLeaveByIDRow,
 		&i.CoverMemberID,
 		&i.Status,
 		&i.LeaveType,
+		&i.SourceProposalID,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const getLeaveRecords = `-- name: GetLeaveRecords :many
-SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, created_at
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
 FROM leave_records
 WHERE (status = ? OR ? = '')
 ORDER BY start_date DESC
@@ -155,26 +135,15 @@ type GetLeaveRecordsParams struct {
 	Column2 interface{} `json:"column_2"`
 }
 
-type GetLeaveRecordsRow struct {
-	ID            string         `json:"id"`
-	MemberID      string         `json:"member_id"`
-	StartDate     time.Time      `json:"start_date"`
-	EndDate       time.Time      `json:"end_date"`
-	CoverMemberID sql.NullString `json:"cover_member_id"`
-	Status        string         `json:"status"`
-	LeaveType     string         `json:"leave_type"`
-	CreatedAt     sql.NullTime   `json:"created_at"`
-}
-
-func (q *Queries) GetLeaveRecords(ctx context.Context, arg GetLeaveRecordsParams) ([]GetLeaveRecordsRow, error) {
+func (q *Queries) GetLeaveRecords(ctx context.Context, arg GetLeaveRecordsParams) ([]LeaveRecord, error) {
 	rows, err := q.db.QueryContext(ctx, getLeaveRecords, arg.Status, arg.Column2)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []GetLeaveRecordsRow{}
+	items := []LeaveRecord{}
 	for rows.Next() {
-		var i GetLeaveRecordsRow
+		var i LeaveRecord
 		if err := rows.Scan(
 			&i.ID,
 			&i.MemberID,
@@ -183,6 +152,55 @@ func (q *Queries) GetLeaveRecords(ctx context.Context, arg GetLeaveRecordsParams
 			&i.CoverMemberID,
 			&i.Status,
 			&i.LeaveType,
+			&i.SourceProposalID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getLeaveRecordsInRange = `-- name: GetLeaveRecordsInRange :many
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
+FROM leave_records
+WHERE start_date <= ?1 AND end_date >= ?2
+ORDER BY start_date
+`
+
+type GetLeaveRecordsInRangeParams struct {
+	EndDate   time.Time `json:"end_date"`
+	StartDate time.Time `json:"start_date"`
+}
+
+// The range queries use named parameters on purpose: with positional
+// placeholders the two dates bind to the comparison in the order they
+// appear, which silently swaps "range start" and "range end".
+func (q *Queries) GetLeaveRecordsInRange(ctx context.Context, arg GetLeaveRecordsInRangeParams) ([]LeaveRecord, error) {
+	rows, err := q.db.QueryContext(ctx, getLeaveRecordsInRange, arg.EndDate, arg.StartDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LeaveRecord{}
+	for rows.Next() {
+		var i LeaveRecord
+		if err := rows.Scan(
+			&i.ID,
+			&i.MemberID,
+			&i.StartDate,
+			&i.EndDate,
+			&i.CoverMemberID,
+			&i.Status,
+			&i.LeaveType,
+			&i.SourceProposalID,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err

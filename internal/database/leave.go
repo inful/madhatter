@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -36,11 +37,12 @@ func (db *DB) CreateLeaveRecord(ctx context.Context, memberID, startDate, endDat
 	}
 
 	params := sqlc.CreateLeaveRecordParams{
-		ID:        id,
-		MemberID:  memberID,
-		StartDate: startTime,
-		EndDate:   endTime,
-		LeaveType: leaveType,
+		ID:               id,
+		MemberID:         memberID,
+		StartDate:        startTime,
+		EndDate:          endTime,
+		LeaveType:        leaveType,
+		SourceProposalID: sql.NullString{},
 	}
 
 	_, err = db.queries.CreateLeaveRecord(ctx, params)

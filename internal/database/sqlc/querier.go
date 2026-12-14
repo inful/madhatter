@@ -61,6 +61,7 @@ type Querier interface {
 	CreateApprovedRecurringWFHRequest(ctx context.Context, arg CreateApprovedRecurringWFHRequestParams) (sql.Result, error)
 	CreateCalendarSubscription(ctx context.Context, arg CreateCalendarSubscriptionParams) (sql.Result, error)
 	CreateHatSwap(ctx context.Context, arg CreateHatSwapParams) (sql.Result, error)
+	CreateLeaveProposal(ctx context.Context, arg CreateLeaveProposalParams) (sql.Result, error)
 	CreateLeaveRecord(ctx context.Context, arg CreateLeaveRecordParams) (sql.Result, error)
 	CreateOAuthToken(ctx context.Context, arg CreateOAuthTokenParams) (OauthToken, error)
 	CreateOutboxEntry(ctx context.Context, arg CreateOutboxEntryParams) (sql.Result, error)
@@ -152,9 +153,10 @@ type Querier interface {
 	GetLatestAssignmentDate(ctx context.Context) (interface{}, error)
 	GetLatestCoPresenceWithCohortA(ctx context.Context, arg GetLatestCoPresenceWithCohortAParams) ([]time.Time, error)
 	GetLatestCoPresenceWithCohortB(ctx context.Context, arg GetLatestCoPresenceWithCohortBParams) ([]time.Time, error)
-	GetLeaveByDate(ctx context.Context, arg GetLeaveByDateParams) ([]LeaveRecord, error)
-	GetLeaveByID(ctx context.Context, id string) (LeaveRecord, error)
-	GetLeaveRecords(ctx context.Context, arg GetLeaveRecordsParams) ([]LeaveRecord, error)
+	GetLeaveByDate(ctx context.Context, arg GetLeaveByDateParams) ([]GetLeaveByDateRow, error)
+	GetLeaveByID(ctx context.Context, id string) (GetLeaveByIDRow, error)
+	GetLeaveProposal(ctx context.Context, id string) (LeaveProposal, error)
+	GetLeaveRecords(ctx context.Context, arg GetLeaveRecordsParams) ([]GetLeaveRecordsRow, error)
 	GetMemberByEmail(ctx context.Context, email string) (TeamMember, error)
 	GetMemberByID(ctx context.Context, id string) (TeamMember, error)
 	GetMemberByToken(ctx context.Context, token string) (TeamMember, error)
@@ -224,6 +226,8 @@ type Querier interface {
 	GetWFHRequestsByMember(ctx context.Context, memberID string) ([]GetWFHRequestsByMemberRow, error)
 	GetWFHRequestsByMemberAndPeriod(ctx context.Context, arg GetWFHRequestsByMemberAndPeriodParams) ([]GetWFHRequestsByMemberAndPeriodRow, error)
 	GetWFHRequestsVoluntaryInPeriod(ctx context.Context, arg GetWFHRequestsVoluntaryInPeriodParams) ([]GetWFHRequestsVoluntaryInPeriodRow, error)
+	HasOverlappingLeave(ctx context.Context, arg HasOverlappingLeaveParams) (int64, error)
+	HasOverlappingLeaveProposal(ctx context.Context, arg HasOverlappingLeaveProposalParams) (int64, error)
 	IsAdminMarkedWFH(ctx context.Context, arg IsAdminMarkedWFHParams) (int64, error)
 	// Returns 1 when the member has not disabled email, 0 when they
 	// have. Returns 1 by default (no row) so callers don't have to
@@ -234,6 +238,12 @@ type Querier interface {
 	ListActiveUsers(ctx context.Context) ([]User, error)
 	ListAdminUsers(ctx context.Context) ([]User, error)
 	ListDeactivatedUsers(ctx context.Context) ([]User, error)
+	ListLeaveProposalsByStatus(ctx context.Context, arg ListLeaveProposalsByStatusParams) ([]LeaveProposal, error)
+	// The range queries use named parameters on purpose: with positional
+	// placeholders the two dates bind to the comparison in the order they
+	// appear, which silently swaps "range start" and "range end".
+	//
+	ListLeaveProposalsInRange(ctx context.Context, arg ListLeaveProposalsInRangeParams) ([]LeaveProposal, error)
 	// Users awaiting admin approval. Excludes admin-deactivated
 	// users (those have deactivated_at set).
 	ListPendingUsers(ctx context.Context) ([]User, error)
@@ -260,6 +270,7 @@ type Querier interface {
 	SetTeamMemberRecurringWFHDays(ctx context.Context, arg SetTeamMemberRecurringWFHDaysParams) error
 	TouchMeetingsSubscription(ctx context.Context, token string) error
 	TouchRotaSubscription(ctx context.Context, token string) error
+	TransitionLeaveProposal(ctx context.Context, arg TransitionLeaveProposalParams) (sql.Result, error)
 	UpdateAPITokenLastUsed(ctx context.Context, id string) (sql.Result, error)
 	UpdateAssignmentMember(ctx context.Context, arg UpdateAssignmentMemberParams) error
 	UpdateCoverMember(ctx context.Context, arg UpdateCoverMemberParams) error

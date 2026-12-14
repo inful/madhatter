@@ -28,9 +28,29 @@ CREATE TABLE IF NOT EXISTS leave_records (
     cover_member_id TEXT,
     status TEXT NOT NULL,
     leave_type TEXT NOT NULL DEFAULT 'leave' CHECK (leave_type IN ('leave', 'conference')),
+    source_proposal_id TEXT REFERENCES leave_proposals(id) ON DELETE SET NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (member_id) REFERENCES team_members(id) ON DELETE CASCADE,
-    FOREIGN KEY (cover_member_id) REFERENCES team_members(id) ON DELETE SET NULL
+    FOREIGN KEY (cover_member_id) REFERENCES team_members(id) ON DELETE SET NULL,
+    FOREIGN KEY (source_proposal_id) REFERENCES leave_proposals(id) ON DELETE SET NULL
+);
+
+-- The intent stage: a proposed leave request that has not been decided yet.
+CREATE TABLE IF NOT EXISTS leave_proposals (
+    id TEXT PRIMARY KEY,
+    member_id TEXT NOT NULL,
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    leave_type TEXT NOT NULL DEFAULT 'leave' CHECK (leave_type IN ('leave', 'conference')),
+    status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'approved', 'denied', 'cancelled')),
+    note TEXT,
+    decided_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    decided_at DATETIME,
+    denial_reason TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (member_id) REFERENCES team_members(id) ON DELETE CASCADE,
+    FOREIGN KEY (decided_by) REFERENCES users(id) ON DELETE SET NULL,
+    CHECK (end_date >= start_date)
 );
 
 CREATE TABLE IF NOT EXISTS rota_assignments (

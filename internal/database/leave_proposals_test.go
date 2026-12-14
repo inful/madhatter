@@ -3,6 +3,8 @@ package database
 import (
 	"context"
 	"database/sql"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -311,4 +313,79 @@ func leaveRecordsHasColumn(t *testing.T, db *DB, column string) bool {
 	}
 	require.NoError(t, rows.Err())
 	return false
+}
+
+// TestApproveLeaveProposal_ConcurrentApprovalsLeaveOneLeave covers two
+// admins deciding the same request at the same moment.
+//
+// Exactly one of them may win: the transaction's conditional update is
+// the gate, and SQLite gives the other one a lock error. Either way
+// there is one leave row and one approved request — the loser must
+// not leave a second leave behind, and must not find the request
+// still pending.
+func TestApproveLeaveProposal_ConcurrentApprovalsLeaveOneLeave(t *testing.T) {
+	// Arrange — two connections to the same file, so both admins are
+	// really writing.
+	path := filepath.Join(t.TempDir(), "concurrent.db")
+	db1, err := New(path)
+	require.NoError(t, err)
+	defer func() { _ = db1.Close() }()
+	db2, err := New(path)
+	require.NoError(t, err)
+	defer func() { _ = db2.Close() }()
+
+	ctx := context.Background()
+	memberID, err := db1.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	user, err := db1.GetQueries().CreateActiveUser(ctx, sqlc.CreateActiveUserParams{
+		ID:         uuid.New().String(),
+		Email:      "admin@example.com",
+		Name:       "Admin",
+		Provider:   "test",
+		ProviderID: "admin@example.com",
+		IsAdmin:    sql.NullInt64{Int64: 1, Valid: true},
+	})
+	require.NoError(t, err)
+
+	proposalID, err := db1.CreateLeaveProposal(ctx, LeaveProposal{
+		MemberID:  memberID,
+		StartDate: "2027-05-03",
+		EndDate:   "2027-05-07",
+	})
+	require.NoError(t, err)
+
+	// Act
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := range 2 {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			db := db1
+			if i == 1 {
+				db = db2
+			}
+			_, approveErr := db.ApproveLeaveProposal(ctx, proposalID, user.ID)
+			errs[i] = approveErr
+		}(i)
+	}
+	wg.Wait()
+
+	// Assert — one approval, one leave, and the request is decided.
+	successes := 0
+	for _, err := range errs {
+		if err == nil {
+			successes++
+		}
+	}
+	require.Equal(t, 1, successes, "exactly one admin may approve the request (errors: %v, %v)", errs[0], errs[1])
+
+	leaves, err := db1.GetLeaveRecords(ctx)
+	require.NoError(t, err)
+	require.Len(t, leaves, 1, "the request must not become two leaves")
+
+	proposal, err := db1.GetLeaveProposal(ctx, proposalID)
+	require.NoError(t, err)
+	require.Equal(t, LeaveProposalStatusApproved, proposal.Status)
 }

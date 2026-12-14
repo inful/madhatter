@@ -88,7 +88,7 @@ The floor comes from the WFH configuration (`WFH_MIN_ONSITE_PERCENTAGE`,
 | `start_date`, `end_date` | the requested range, inclusive |
 | `leave_type` | `leave` or `conference` |
 | `status` | `proposed` → `approved` / `denied` / `cancelled` |
-| `note` | free text from the requester, shown to the admin |
+| `note` | free text from the requester, shown to the admin (up to 200 characters) |
 | `decided_by`, `decided_at` | who decided it and when |
 | `denial_reason` | the admin's explanation on a decline |
 

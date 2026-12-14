@@ -52,9 +52,6 @@ type GuidanceInput struct {
 	// "2006-01-02".
 	StartDate string
 	EndDate   string
-	// ExcludeProposalID is the proposal under evaluation. It is left
-	// out of PendingOthers so the proposal does not count itself.
-	ExcludeProposalID string
 }
 
 // buildGuidance computes the per-day on-site guidance for a proposed
@@ -91,12 +88,11 @@ func (h *Handler) buildGuidance(ctx context.Context, in GuidanceInput) ([]DayGui
 
 	floor := h.minOnsiteCount(len(members))
 	day := guidanceDayData{
-		members:        members,
-		leaves:         leaves,
-		wfh:            wfhRows,
-		proposals:      proposals,
-		evaluatedID:    in.MemberID,
-		excludePropoID: in.ExcludeProposalID,
+		members:     members,
+		leaves:      leaves,
+		wfh:         wfhRows,
+		proposals:   proposals,
+		evaluatedID: in.MemberID,
 	}
 
 	days := make([]DayGuidance, 0, len(members))
@@ -135,38 +131,32 @@ func (h *Handler) isNonBusinessDay(d time.Time) bool {
 // guidanceDayData holds the loaded state the per-day guidance is
 // computed from.
 type guidanceDayData struct {
-	members        []database.TeamMember
-	leaves         []database.LeaveRecord
-	wfh            []database.WFHRequest
-	proposals      []database.LeaveProposal
-	evaluatedID    string
-	excludePropoID string
+	members     []database.TeamMember
+	leaves      []database.LeaveRecord
+	wfh         []database.WFHRequest
+	proposals   []database.LeaveProposal
+	evaluatedID string
 }
 
 // guidanceFor computes the guidance for one day.
+//
+// The day states are the same ones the planning board draws, so the
+// numbers the admin decides on and the numbers the team sees agree.
 func (g guidanceDayData) guidanceFor(d time.Time, floor int) DayGuidance {
 	dateStr := d.Format("2006-01-02")
+	day := buildLeaveDayStates(g.members, g.leaves, g.wfh, g.proposals, dateStr)
 
-	absent := g.absentMembers(dateStr)
-	onSite := 0
-	evaluatedOnSite := false
-	for i := range g.members {
-		m := &g.members[i]
-		if _, isAbsent := absent[m.ID]; isAbsent {
-			continue
-		}
-		onSite++
-		if m.ID == g.evaluatedID {
-			evaluatedOnSite = true
-		}
-	}
-
-	after := onSite
-	if evaluatedOnSite {
+	after := day.onSite
+	if day.onSiteState(g.evaluatedID) {
 		after--
 	}
 
-	pendingOthers := g.pendingAbsentMembers(dateStr, absent)
+	// The request under evaluation is not one of the other pending
+	// requests.
+	pendingOthers := len(day.pending)
+	if _, isPending := day.pending[g.evaluatedID]; isPending {
+		pendingOthers--
+	}
 
 	verdict := GuidanceVerdictOK
 	switch {
@@ -178,62 +168,12 @@ func (g guidanceDayData) guidanceFor(d time.Time, floor int) DayGuidance {
 
 	return DayGuidance{
 		Date:          dateStr,
-		OnSite:        onSite,
+		OnSite:        day.onSite,
 		OnSiteAfter:   after,
 		PendingOthers: pendingOthers,
 		Floor:         floor,
 		Verdict:       verdict,
 	}
-}
-
-// absentMembers returns the members who are not on site on the given
-// day: the permanently-remote ones, the ones on approved leave, and
-// the ones on approved WFH.
-func (g guidanceDayData) absentMembers(dateStr string) map[string]struct{} {
-	absent := make(map[string]struct{}, len(g.members))
-	for i := range g.members {
-		if g.members[i].IsPermanentWFH {
-			absent[g.members[i].ID] = struct{}{}
-		}
-	}
-	for i := range g.leaves {
-		if !leaveCoversDate(&g.leaves[i], dateStr) {
-			continue
-		}
-		absent[g.leaves[i].MemberID] = struct{}{}
-	}
-	for i := range g.wfh {
-		if g.wfh[i].Date != dateStr {
-			continue
-		}
-		absent[g.wfh[i].MemberID] = struct{}{}
-	}
-	return absent
-}
-
-// pendingAbsentMembers counts the members who are currently on site
-// and have a pending proposal covering the day. The proposal under
-// evaluation is left out, and a member who is already absent is not
-// counted twice.
-func (g guidanceDayData) pendingAbsentMembers(dateStr string, absent map[string]struct{}) int {
-	seen := make(map[string]struct{}, len(g.proposals))
-	for i := range g.proposals {
-		p := &g.proposals[i]
-		if p.ID == g.excludePropoID {
-			continue
-		}
-		if p.MemberID == g.evaluatedID {
-			continue
-		}
-		if !leaveCoversDate(&database.LeaveRecord{StartDate: dateToTime(p.StartDate), EndDate: dateToTime(p.EndDate)}, dateStr) {
-			continue
-		}
-		if _, isAbsent := absent[p.MemberID]; isAbsent {
-			continue
-		}
-		seen[p.MemberID] = struct{}{}
-	}
-	return len(seen)
 }
 
 // leaveCoversDate reports whether a leave record covers the given day.
@@ -257,14 +197,4 @@ func parseGuidanceRange(startDate, endDate string) (time.Time, time.Time, error)
 		return time.Time{}, time.Time{}, fmt.Errorf("end date %q is before start date %q", endDate, startDate)
 	}
 	return start, end, nil
-}
-
-// dateToTime parses a "2006-01-02" string into a time.Time at midnight
-// UTC.
-func dateToTime(dateStr string) time.Time {
-	t, err := time.Parse("2006-01-02", dateStr)
-	if err != nil {
-		return time.Time{}
-	}
-	return t
 }

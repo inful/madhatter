@@ -10,17 +10,6 @@ import (
 	"github.com/inful/madhatter/internal/database"
 )
 
-// The cell states a member can be in on a given day. A member is in
-// exactly one state per day: leave wins over WFH, and WFH wins over
-// a pending proposal.
-const (
-	PlanningStateOnSite     = "onsite"
-	PlanningStateLeave      = "leave"
-	PlanningStateConference = "conference"
-	PlanningStateWFH        = "wfh"
-	PlanningStateProposed   = "proposed"
-)
-
 // daysInMonthCap is the capacity hint for a month's day list.
 const daysInMonthCap = 31
 
@@ -244,107 +233,15 @@ func (h *Handler) planningDay(d time.Time, inputs planningInputs, floor int) (Pl
 		HolidayName: holidayName,
 	}
 
-	states := make(map[string]PlanningCell, len(inputs.members))
-	for i := range inputs.members {
-		states[inputs.members[i].ID] = PlanningCell{State: PlanningStateOnSite}
-	}
+	// The same day states the approval guidance uses, so the board and
+	// the queue agree on who is in the office.
+	dayStates := buildLeaveDayStates(inputs.members, inputs.leaves, inputs.wfh, inputs.proposals, dateStr)
 
-	// A permanently-remote member is never in the office.
-	applyPermanentWFHStates(states, inputs.members)
-	applyLeaveStates(states, inputs.leaves, dateStr)
-	applyWFHStates(states, inputs.wfh, dateStr)
-	day.PendingCount = len(applyProposalStates(states, inputs.proposals, dateStr))
-
-	// The on-site count is the physical one — the same count the
-	// approval guidance shows: a pending request is not an absence.
-	day.OnSite = countOnSite(states)
+	day.OnSite = dayStates.onSite
+	day.PendingCount = len(dayStates.pending)
 	day.BelowFloor = day.OnSite-day.PendingCount < floor
 
-	return day, states
-}
-
-// countOnSite counts the members who are in the office that day. A
-// pending request does not change it.
-func countOnSite(states map[string]PlanningCell) int {
-	onSite := 0
-	for _, cell := range states {
-		if cell.State == PlanningStateOnSite || cell.State == PlanningStateProposed {
-			onSite++
-		}
-	}
-	return onSite
-}
-
-// applyPermanentWFHStates marks the members who never come on site.
-func applyPermanentWFHStates(states map[string]PlanningCell, members []database.TeamMember) {
-	for i := range members {
-		if !members[i].IsPermanentWFH {
-			continue
-		}
-		if _, known := states[members[i].ID]; !known {
-			continue
-		}
-		states[members[i].ID] = PlanningCell{State: PlanningStateWFH}
-	}
-}
-
-// applyLeaveStates marks the members who are away on approved leave.
-//
-// A member with two overlapping leave rows is one absence, not two:
-// the second row does not change the state or the count.
-func applyLeaveStates(states map[string]PlanningCell, leaves []database.LeaveRecord, dateStr string) {
-	for i := range leaves {
-		l := &leaves[i]
-		if !leaveCoversDate(l, dateStr) {
-			continue
-		}
-		current, known := states[l.MemberID]
-		if !known {
-			continue
-		}
-		if current.State == PlanningStateLeave || current.State == PlanningStateConference {
-			continue
-		}
-		state := PlanningStateLeave
-		if l.LeaveType == database.LeaveTypeConference {
-			state = PlanningStateConference
-		}
-		states[l.MemberID] = PlanningCell{State: state}
-	}
-}
-
-// applyWFHStates marks the members who work from home that day.
-func applyWFHStates(states map[string]PlanningCell, wfhRows []database.WFHRequest, dateStr string) {
-	for i := range wfhRows {
-		w := &wfhRows[i]
-		if w.Date != dateStr {
-			continue
-		}
-		current, known := states[w.MemberID]
-		if !known || current.State != PlanningStateOnSite {
-			continue
-		}
-		states[w.MemberID] = PlanningCell{State: PlanningStateWFH}
-	}
-}
-
-// applyProposalStates marks the members with a pending proposal and
-// returns the members they cover.
-func applyProposalStates(states map[string]PlanningCell, proposals []database.LeaveProposal, dateStr string) map[string]struct{} {
-	pending := make(map[string]struct{})
-	for i := range proposals {
-		p := &proposals[i]
-		if !proposalCoversDate(p, dateStr) {
-			continue
-		}
-		current, known := states[p.MemberID]
-		if !known || current.State != PlanningStateOnSite {
-			continue
-		}
-		states[p.MemberID] = PlanningCell{State: PlanningStateProposed, ProposalID: p.ID}
-		pending[p.MemberID] = struct{}{}
-	}
-	return pending
+	return day, dayStates.states
 }
 
 // proposalCoversDate reports whether a proposal covers the given day.

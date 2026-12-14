@@ -23,6 +23,22 @@ func (h *Handler) resolveMemberID(ctx context.Context, email string) string {
 	return member.ID
 }
 
+// memberNames returns the display name of every active member, keyed
+// by member id. A page that shows many members loads them once instead
+// of asking for each name.
+func (h *Handler) memberNames(ctx context.Context) map[string]string {
+	names := map[string]string{}
+
+	members, err := h.db.GetActiveTeamMembers(ctx)
+	if err != nil {
+		return names
+	}
+	for i := range members {
+		names[members[i].ID] = members[i].Name
+	}
+	return names
+}
+
 // memberName returns the display name for a member id, or "" if the
 // member doesn't exist. Used to populate the RequesterName/TargetName
 // fields on the notify event without making the handler do a second

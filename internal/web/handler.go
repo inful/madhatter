@@ -252,7 +252,7 @@ func NewHandlerConfig(cfg HandlerConfig) (*Handler, error) {
 	if cfg.LeavePlanningMonths > 0 {
 		h.leavePlanningMonths = cfg.LeavePlanningMonths
 	} else {
-		h.leavePlanningMonths = envutil.Int("LEAVE_PLANNING_MONTHS", defaultLeavePlanningMonths)
+		h.leavePlanningMonths = LeavePlanningHorizonMonths()
 	}
 	switch {
 	case cfg.UnsubscribeSecret != "" && cfg.PublicBaseURL != "":

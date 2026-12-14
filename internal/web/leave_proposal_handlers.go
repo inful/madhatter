@@ -11,6 +11,7 @@ import (
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/database/sqlc"
+	"github.com/inful/madhatter/internal/envutil"
 	"github.com/inful/madhatter/internal/errreport"
 	"github.com/inful/madhatter/internal/notify"
 )
@@ -18,6 +19,13 @@ import (
 // defaultLeavePlanningMonths is how far ahead leave may be proposed
 // when LEAVE_PLANNING_MONTHS is not set.
 const defaultLeavePlanningMonths = 12
+
+// LeavePlanningHorizonMonths returns how far ahead leave may be
+// proposed. The API reads the same number, so the web form and the
+// API agree on the horizon.
+func LeavePlanningHorizonMonths() int {
+	return envutil.Int("LEAVE_PLANNING_MONTHS", defaultLeavePlanningMonths)
+}
 
 // The reasons a proposal is refused. They are user-facing, so they
 // read as sentences rather than as codes.

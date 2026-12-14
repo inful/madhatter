@@ -57,7 +57,6 @@ type LeaveProposal struct {
 	EndDate      string `json:"end_date"`
 	LeaveType    string `json:"leave_type"`
 	Status       string `json:"status"`
-	Note         string `json:"note"`
 	DecidedBy    string `json:"decided_by"`
 	DecidedAt    string `json:"decided_at"`
 	DenialReason string `json:"denial_reason"`
@@ -100,7 +99,6 @@ func (db *DB) CreateLeaveProposal(ctx context.Context, p LeaveProposal) (string,
 		EndDate:   endTime,
 		LeaveType: p.LeaveType,
 		Status:    p.Status,
-		Note:      nullableString(p.Note),
 	}
 
 	if _, err := db.queries.CreateLeaveProposal(ctx, params); err != nil {
@@ -348,7 +346,6 @@ func leaveProposalFromSQLC(row sqlc.LeaveProposal) *LeaveProposal {
 		EndDate:      row.EndDate.Format(proposalDateFormat),
 		LeaveType:    row.LeaveType,
 		Status:       row.Status,
-		Note:         row.Note.String,
 		DecidedBy:    row.DecidedBy.String,
 		DecidedAt:    nullTimeString(row.DecidedAt),
 		DenialReason: row.DenialReason.String,

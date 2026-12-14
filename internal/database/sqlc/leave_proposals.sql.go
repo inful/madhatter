@@ -12,18 +12,17 @@ import (
 )
 
 const createLeaveProposal = `-- name: CreateLeaveProposal :execresult
-INSERT INTO leave_proposals (id, member_id, start_date, end_date, leave_type, status, note)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO leave_proposals (id, member_id, start_date, end_date, leave_type, status)
+VALUES (?, ?, ?, ?, ?, ?)
 `
 
 type CreateLeaveProposalParams struct {
-	ID        string         `json:"id"`
-	MemberID  string         `json:"member_id"`
-	StartDate time.Time      `json:"start_date"`
-	EndDate   time.Time      `json:"end_date"`
-	LeaveType string         `json:"leave_type"`
-	Status    string         `json:"status"`
-	Note      sql.NullString `json:"note"`
+	ID        string    `json:"id"`
+	MemberID  string    `json:"member_id"`
+	StartDate time.Time `json:"start_date"`
+	EndDate   time.Time `json:"end_date"`
+	LeaveType string    `json:"leave_type"`
+	Status    string    `json:"status"`
 }
 
 func (q *Queries) CreateLeaveProposal(ctx context.Context, arg CreateLeaveProposalParams) (sql.Result, error) {
@@ -34,12 +33,11 @@ func (q *Queries) CreateLeaveProposal(ctx context.Context, arg CreateLeavePropos
 		arg.EndDate,
 		arg.LeaveType,
 		arg.Status,
-		arg.Note,
 	)
 }
 
 const getLeaveProposal = `-- name: GetLeaveProposal :one
-SELECT id, member_id, start_date, end_date, leave_type, status, note,
+SELECT id, member_id, start_date, end_date, leave_type, status,
        decided_by, decided_at, denial_reason, created_at
 FROM leave_proposals
 WHERE id = ?
@@ -55,7 +53,6 @@ func (q *Queries) GetLeaveProposal(ctx context.Context, id string) (LeaveProposa
 		&i.EndDate,
 		&i.LeaveType,
 		&i.Status,
-		&i.Note,
 		&i.DecidedBy,
 		&i.DecidedAt,
 		&i.DenialReason,
@@ -87,7 +84,7 @@ func (q *Queries) HasOverlappingLeaveProposal(ctx context.Context, arg HasOverla
 }
 
 const listLeaveProposals = `-- name: ListLeaveProposals :many
-SELECT id, member_id, start_date, end_date, leave_type, status, note,
+SELECT id, member_id, start_date, end_date, leave_type, status,
        decided_by, decided_at, denial_reason, created_at
 FROM leave_proposals
 ORDER BY start_date DESC, created_at DESC
@@ -111,7 +108,6 @@ func (q *Queries) ListLeaveProposals(ctx context.Context) ([]LeaveProposal, erro
 			&i.EndDate,
 			&i.LeaveType,
 			&i.Status,
-			&i.Note,
 			&i.DecidedBy,
 			&i.DecidedAt,
 			&i.DenialReason,
@@ -131,7 +127,7 @@ func (q *Queries) ListLeaveProposals(ctx context.Context) ([]LeaveProposal, erro
 }
 
 const listLeaveProposalsByStatus = `-- name: ListLeaveProposalsByStatus :many
-SELECT id, member_id, start_date, end_date, leave_type, status, note,
+SELECT id, member_id, start_date, end_date, leave_type, status,
        decided_by, decided_at, denial_reason, created_at
 FROM leave_proposals
 WHERE status = ?
@@ -154,7 +150,6 @@ func (q *Queries) ListLeaveProposalsByStatus(ctx context.Context, status string)
 			&i.EndDate,
 			&i.LeaveType,
 			&i.Status,
-			&i.Note,
 			&i.DecidedBy,
 			&i.DecidedAt,
 			&i.DenialReason,
@@ -174,7 +169,7 @@ func (q *Queries) ListLeaveProposalsByStatus(ctx context.Context, status string)
 }
 
 const listLeaveProposalsInRange = `-- name: ListLeaveProposalsInRange :many
-SELECT id, member_id, start_date, end_date, leave_type, status, note,
+SELECT id, member_id, start_date, end_date, leave_type, status,
        decided_by, decided_at, denial_reason, created_at
 FROM leave_proposals
 WHERE start_date <= ? AND end_date >= ?
@@ -207,7 +202,6 @@ func (q *Queries) ListLeaveProposalsInRange(ctx context.Context, arg ListLeavePr
 			&i.EndDate,
 			&i.LeaveType,
 			&i.Status,
-			&i.Note,
 			&i.DecidedBy,
 			&i.DecidedAt,
 			&i.DenialReason,

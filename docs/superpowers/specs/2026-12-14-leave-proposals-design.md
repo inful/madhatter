@@ -111,7 +111,6 @@ CREATE TABLE IF NOT EXISTS leave_proposals (
     leave_type    TEXT NOT NULL DEFAULT 'leave' CHECK (leave_type IN ('leave','conference')),
     status        TEXT NOT NULL DEFAULT 'proposed'
                   CHECK (status IN ('proposed','approved','denied','cancelled')),
-    note          TEXT,
     decided_by    TEXT REFERENCES users(id) ON DELETE SET NULL,
     decided_at    DATETIME,
     denial_reason TEXT,
@@ -216,10 +215,10 @@ Ben        ·  ·  ·  ·  ·  ·  ·  ·     ·  ·  ·  ·  ·  ·  ·  ·
 ### The approval queue — `GET /admin/leave/queue` (admin only)
 
 Proposals with status `proposed`, sorted by `start_date`. Each row carries its impact
-strip, the proposer's optional note, age, and "starts in N days":
+strip, the proposer's dates, age, and "starts in N days":
 
 ```
-Anna Müller — 24–31 Dec (leave) · note: "family wedding" · starts in 11 days
+Anna Müller — 24–31 Dec (leave) · starts in 11 days
    day     Mon24 Tue25 Wed26 Thu27 Fri28 Mon29 Tue30 Wed31
    on site    4     3     3     3     4     4     4     3
    floor      2     2     2     2     2     2     2     2
@@ -511,6 +510,10 @@ each one costs if it turns out to be the wrong call.
     proposal update as the atomic gate** — a second admin approving the same request gets a
     409 without ever attempting the insert. The cover assignments happen after the commit,
     and a failure there is logged rather than turning a decided approval into an error.
+
+**The note was dropped later (v0.43.0).** The requester's free text was read by nobody but
+the admin deciding the request, and the team coordinates better with the dates and the
+status. The column is gone (migration 000033); the notes that had been written went with it.
 
 **A note on Go's reference layout**: `2006-01-02` is year-month-day; `2006-01-01` is
 year-month-*month*, because `01` is the month and `02` is the day. The repository has no

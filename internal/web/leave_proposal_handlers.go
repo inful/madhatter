@@ -21,10 +21,6 @@ import (
 // when LEAVE_PLANNING_MONTHS is not set.
 const defaultLeavePlanningMonths = 12
 
-// maxLeaveNoteLength is the longest note a request may carry. The
-// API rejects a longer one; the web form trims it.
-const maxLeaveNoteLength = 200
-
 // LeavePlanningHorizonMonths returns how far ahead leave may be
 // proposed. The API reads the same number, so the web form and the
 // API agree on the horizon.
@@ -81,13 +77,9 @@ func (h *Handler) handleLeaveProposalCreate(w http.ResponseWriter, r *http.Reque
 	startDate := r.PostForm.Get("start_date")
 	endDate := r.PostForm.Get("end_date")
 	leaveType := r.FormValue("leave_type")
-	note := strings.TrimSpace(r.FormValue("note"))
-	if len(note) > maxLeaveNoteLength {
-		note = strings.TrimSpace(note[:maxLeaveNoteLength])
-	}
 
 	if err := h.validateLeaveProposal(ctx, memberID, startDate, endDate, isAdmin); err != nil {
-		h.renderLeaveProposalError(w, r, err.Error(), memberID, startDate, endDate, leaveType, note)
+		h.renderLeaveProposalError(w, r, err.Error(), memberID, startDate, endDate, leaveType)
 		return
 	}
 
@@ -96,10 +88,9 @@ func (h *Handler) handleLeaveProposalCreate(w http.ResponseWriter, r *http.Reque
 		StartDate: startDate,
 		EndDate:   endDate,
 		LeaveType: leaveType,
-		Note:      note,
 		Status:    database.LeaveProposalStatusProposed,
 	}); err != nil {
-		h.renderLeaveProposalError(w, r, err.Error(), memberID, startDate, endDate, leaveType, note)
+		h.renderLeaveProposalError(w, r, err.Error(), memberID, startDate, endDate, leaveType)
 		return
 	}
 
@@ -165,7 +156,7 @@ func (h *Handler) leavePlanningHorizonMonths() int {
 // renderLeaveProposalError re-renders the proposal form with the
 // reason it was refused. The status code travels with the page so the
 // caller (and the raw-HTTP safety net) can see the failure.
-func (h *Handler) renderLeaveProposalError(w http.ResponseWriter, r *http.Request, errMsg, memberID, startDate, endDate, leaveType, note string) {
+func (h *Handler) renderLeaveProposalError(w http.ResponseWriter, r *http.Request, errMsg, memberID, startDate, endDate, leaveType string) {
 	ctx := r.Context()
 	data := map[string]any{
 		"Template": "leave_report",
@@ -188,7 +179,6 @@ func (h *Handler) renderLeaveProposalError(w http.ResponseWriter, r *http.Reques
 	data["SelectedMemberID"] = memberID
 	data["StartDate"] = startDate
 	data["EndDate"] = endDate
-	data["Note"] = note
 	if leaveType == "" {
 		leaveType = database.LeaveTypeLeave
 	}

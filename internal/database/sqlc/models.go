@@ -56,7 +56,6 @@ type LeaveProposal struct {
 	EndDate      time.Time      `json:"end_date"`
 	LeaveType    string         `json:"leave_type"`
 	Status       string         `json:"status"`
-	Note         sql.NullString `json:"note"`
 	DecidedBy    sql.NullString `json:"decided_by"`
 	DecidedAt    sql.NullTime   `json:"decided_at"`
 	DenialReason sql.NullString `json:"denial_reason"`

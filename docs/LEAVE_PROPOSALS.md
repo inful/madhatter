@@ -88,7 +88,6 @@ The floor comes from the WFH configuration (`WFH_MIN_ONSITE_PERCENTAGE`,
 | `start_date`, `end_date` | the requested range, inclusive |
 | `leave_type` | `leave` or `conference` |
 | `status` | `proposed` → `approved` / `denied` / `cancelled` |
-| `note` | free text from the requester, shown to the admin (up to 200 characters) |
 | `decided_by`, `decided_at` | who decided it and when |
 | `denial_reason` | the admin's explanation on a decline |
 
@@ -124,16 +123,16 @@ The on-site floor is the WFH one: `WFH_MIN_ONSITE_PERCENTAGE` (default 50) and
 `/leave/requests` lists every request the team has made, newest first, with a status filter.
 It is open to everyone, because the planning board already shows the whole team's requests.
 
-One thing is deliberately not shown to everyone: the free text. The requester's note and the
-admin's reason were written for the requester and the admin, so a colleague sees the shape of
-the request — who, which days, what status, who decided it — and not its wording.
+One thing is deliberately not shown to everyone: the admin's reason for a decline. It was
+written for the requester, so a colleague sees the shape of the request — who, which days,
+what status, who decided it — and not the wording.
 
 ## Ops queries
 
 **What is still waiting for a decision?**
 
 ```sql
-SELECT member_id, start_date, end_date, note, created_at
+SELECT member_id, start_date, end_date, created_at
 FROM leave_proposals
 WHERE status = 'proposed'
 ORDER BY start_date;

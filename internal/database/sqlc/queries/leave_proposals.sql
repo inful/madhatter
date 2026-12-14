@@ -1,0 +1,41 @@
+-- name: CreateLeaveProposal :execresult
+INSERT INTO leave_proposals (id, member_id, start_date, end_date, leave_type, status, note)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- name: GetLeaveProposal :one
+SELECT id, member_id, start_date, end_date, leave_type, status, note,
+       decided_by, decided_at, denial_reason, created_at
+FROM leave_proposals
+WHERE id = ?;
+
+-- name: ListLeaveProposalsByStatus :many
+SELECT id, member_id, start_date, end_date, leave_type, status, note,
+       decided_by, decided_at, denial_reason, created_at
+FROM leave_proposals
+WHERE (status = ? OR ? = '')
+ORDER BY start_date, created_at;
+
+-- The range queries use named parameters on purpose: with positional
+-- placeholders the two dates bind to the comparison in the order they
+-- appear, which silently swaps "range start" and "range end".
+--
+-- name: ListLeaveProposalsInRange :many
+SELECT id, member_id, start_date, end_date, leave_type, status, note,
+       decided_by, decided_at, denial_reason, created_at
+FROM leave_proposals
+WHERE start_date <= @end_date AND end_date >= @start_date
+  AND (status = ? OR ? = '')
+ORDER BY start_date, created_at;
+
+-- name: TransitionLeaveProposal :execresult
+UPDATE leave_proposals
+SET status = ?, decided_by = ?, decided_at = ?, denial_reason = ?
+WHERE id = ? AND status = ?;
+
+-- name: HasOverlappingLeaveProposal :one
+SELECT EXISTS(
+    SELECT 1 FROM leave_proposals
+    WHERE member_id = @member_id
+      AND status = 'proposed'
+      AND start_date <= @end_date AND end_date >= @start_date
+);

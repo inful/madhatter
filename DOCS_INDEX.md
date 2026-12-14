@@ -17,6 +17,7 @@ Status legend: **Current** — verified against the code on 2026-09-28 · **Hist
 | Understand the holiday subsystem | [HOLIDAY_IMPLEMENTATION.md](HOLIDAY_IMPLEMENTATION.md) |
 | Understand the notification pipeline | [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md) |
 | Understand the seat-cap / Assigned WFH picker | [docs/ASSIGNED_WFH.md](docs/ASSIGNED_WFH.md) |
+| Request leave, or work through the leave queue | [docs/LEAVE_PROPOSALS.md](docs/LEAVE_PROPOSALS.md) |
 | Find a SQLC query and the right caller pattern | [internal/database/sqlc/queries/USAGE.md](internal/database/sqlc/queries/USAGE.md) |
 | Add a WFH feature | [plans/assigned-wfh-plan.md](plans/assigned-wfh-plan.md) — the model for spec-with-shipped-drift docs |
 | Learn how to use madhatter as an end user | [`/help`](README.md#api-reference) on the running server — short user guide (no operator details, no env vars, no reference links) |
@@ -32,6 +33,7 @@ Status legend: **Current** — verified against the code on 2026-09-28 · **Hist
 | [API_AUTH_IMPLEMENTATION.md](API_AUTH_IMPLEMENTATION.md) | API users + reviewers | 386 | 2026-09-28 | Current |
 | [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md) | Operators + devs | 257 | 2026-09-28 | Current |
 | [docs/ASSIGNED_WFH.md](docs/ASSIGNED_WFH.md) | Users + admins | 175 | 2026-09-04 | Current |
+| [docs/LEAVE_PROPOSALS.md](docs/LEAVE_PROPOSALS.md) | Users + admins + ops | 156 | 2026-12-14 | Current |
 | [plans/assigned-wfh-plan.md](plans/assigned-wfh-plan.md) | Mixed | 700 | 2026-09-03 | Live (status-tracked plan) |
 | [internal/database/sqlc/queries/USAGE.md](internal/database/sqlc/queries/USAGE.md) | Developers | 60 | 2025-09-05 | Current |
 | [HOLIDAY_IMPLEMENTATION.md](HOLIDAY_IMPLEMENTATION.md) | Developers + ops | 278 | 2026-09-28 | Current (see "Notes" below) |

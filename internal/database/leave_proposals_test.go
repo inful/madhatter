@@ -1,0 +1,314 @@
+package database
+
+import (
+	"context"
+	"database/sql"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/inful/madhatter/internal/database/sqlc"
+	"github.com/stretchr/testify/require"
+)
+
+func TestCreateLeaveProposal_DefaultsToProposed(t *testing.T) {
+	// Arrange
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	start := time.Now().AddDate(0, 1, 0).Format("2006-01-02")
+	end := time.Now().AddDate(0, 1, 3).Format("2006-01-02")
+
+	// Act
+	id, err := db.CreateLeaveProposal(ctx, LeaveProposal{
+		MemberID:  memberID,
+		StartDate: start,
+		EndDate:   end,
+	})
+
+	// Assert
+	require.NoError(t, err)
+	require.NotEmpty(t, id)
+
+	got, err := db.GetLeaveProposal(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, LeaveProposalStatusProposed, got.Status)
+	require.Equal(t, memberID, got.MemberID)
+	require.Equal(t, start, got.StartDate)
+	require.Equal(t, end, got.EndDate)
+	require.Empty(t, got.DecidedBy)
+	require.Empty(t, got.DecidedAt)
+	require.NotEmpty(t, got.CreatedAt)
+}
+
+func TestTransitionLeaveProposal_RejectsWrongFromStatus(t *testing.T) {
+	// Arrange
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	id, err := db.CreateLeaveProposal(ctx, LeaveProposal{
+		MemberID:  memberID,
+		StartDate: "2026-12-21",
+		EndDate:   "2026-12-23",
+	})
+	require.NoError(t, err)
+
+	// Act — the row is 'proposed', so a transition that claims it is
+	// 'denied' must not match.
+	err = db.TransitionLeaveProposal(ctx, id, LeaveProposalStatusDenied, LeaveProposalStatusApproved, "admin-1", "")
+
+	// Assert
+	require.Error(t, err)
+	require.ErrorIs(t, err, ErrLeaveProposalStateConflict)
+
+	got, err := db.GetLeaveProposal(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, LeaveProposalStatusProposed, got.Status)
+}
+
+func TestTransitionLeaveProposal_SetsDecisionFields(t *testing.T) {
+	// Arrange
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	adminID := createTestUser(t, db, "admin@example.com", true)
+
+	id, err := db.CreateLeaveProposal(ctx, LeaveProposal{
+		MemberID:  memberID,
+		StartDate: "2026-12-21",
+		EndDate:   "2026-12-23",
+	})
+	require.NoError(t, err)
+
+	// Act
+	err = db.TransitionLeaveProposal(ctx, id, LeaveProposalStatusProposed, LeaveProposalStatusApproved, adminID, "")
+
+	// Assert
+	require.NoError(t, err)
+
+	got, err := db.GetLeaveProposal(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, LeaveProposalStatusApproved, got.Status)
+	require.Equal(t, adminID, got.DecidedBy)
+	require.NotEmpty(t, got.DecidedAt)
+}
+
+func TestHasOverlappingLeaveProposal(t *testing.T) {
+	// Arrange
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	// Act — a second proposal overlapping the first.
+	_, err = db.CreateLeaveProposal(ctx, LeaveProposal{
+		MemberID:  memberID,
+		StartDate: "2026-12-23",
+		EndDate:   "2026-12-28",
+	})
+	require.NoError(t, err)
+
+	overlaps, err := db.HasOverlappingLeaveProposal(ctx, memberID, "2026-12-21", "2026-12-23")
+	require.NoError(t, err)
+	require.True(t, overlaps, "a proposal starting on the other proposal's last day overlaps")
+
+	// Assert — a range that starts the day after the other one ends
+	// shares no day with it, so it does not overlap.
+	overlaps, err = db.HasOverlappingLeaveProposal(ctx, memberID, "2026-12-29", "2026-12-30")
+	require.NoError(t, err)
+	require.False(t, overlaps, "abutting ranges do not overlap")
+
+	// A range that ends on the other proposal's last day shares that
+	// day, so it does overlap.
+	overlaps, err = db.HasOverlappingLeaveProposal(ctx, memberID, "2026-12-26", "2026-12-28")
+	require.NoError(t, err)
+	require.True(t, overlaps, "a proposal ending on the other proposal's last day overlaps")
+}
+
+func TestApproveLeaveProposal_CreatesLeaveAndMarksApproved(t *testing.T) {
+	// Arrange
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	adminID := createTestUser(t, db, "admin@example.com", true)
+
+	proposalID, err := db.CreateLeaveProposal(ctx, LeaveProposal{
+		MemberID:  memberID,
+		StartDate: "2026-12-21",
+		EndDate:   "2026-12-23",
+	})
+	require.NoError(t, err)
+
+	// Act
+	leaveID, err := db.ApproveLeaveProposal(ctx, proposalID, adminID)
+
+	// Assert
+	require.NoError(t, err)
+	require.NotEmpty(t, leaveID)
+
+	leave, err := db.GetLeaveByID(ctx, leaveID)
+	require.NoError(t, err)
+	require.Equal(t, memberID, leave.MemberID)
+	require.Equal(t, "2026-12-21", leave.StartDate.Format("2006-01-02"))
+	require.Equal(t, "2026-12-23", leave.EndDate.Format("2006-01-02"))
+	require.Equal(t, "pending", leave.Status)
+
+	got, err := db.GetLeaveProposal(ctx, proposalID)
+	require.NoError(t, err)
+	require.Equal(t, LeaveProposalStatusApproved, got.Status)
+	require.Equal(t, adminID, got.DecidedBy)
+}
+
+func TestApproveLeaveProposal_RollsBackWhenTheDecisionFails(t *testing.T) {
+	// Arrange
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	proposalID, err := db.CreateLeaveProposal(ctx, LeaveProposal{
+		MemberID:  memberID,
+		StartDate: "2026-12-21",
+		EndDate:   "2026-12-23",
+	})
+	require.NoError(t, err)
+
+	// Act — the decision references a user that does not exist, so the
+	// update fails after the leave row has been written.
+	leaveID, err := db.ApproveLeaveProposal(ctx, proposalID, "no-such-admin")
+
+	// Assert — the leave insert must not survive the failed approval.
+	require.Error(t, err)
+	require.Empty(t, leaveID)
+
+	leaves, err := db.GetLeaveRecords(ctx)
+	require.NoError(t, err)
+	require.Empty(t, leaves, "the rolled-back leave row must not be persisted")
+
+	got, err := db.GetLeaveProposal(ctx, proposalID)
+	require.NoError(t, err)
+	require.Equal(t, LeaveProposalStatusProposed, got.Status)
+}
+
+func TestApproveLeaveProposal_RejectsOverlappingLeave(t *testing.T) {
+	// Arrange
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	adminID := createTestUser(t, db, "admin@example.com", true)
+
+	_, err = db.CreateLeaveRecord(ctx, memberID, "2026-12-22", "2026-12-24", LeaveTypeLeave)
+	require.NoError(t, err)
+
+	proposalID, err := db.CreateLeaveProposal(ctx, LeaveProposal{
+		MemberID:  memberID,
+		StartDate: "2026-12-21",
+		EndDate:   "2026-12-23",
+	})
+	require.NoError(t, err)
+
+	// Act
+	leaveID, err := db.ApproveLeaveProposal(ctx, proposalID, adminID)
+
+	// Assert
+	require.Error(t, err)
+	require.ErrorIs(t, err, ErrLeaveOverlap)
+	require.Empty(t, leaveID)
+
+	got, err := db.GetLeaveProposal(ctx, proposalID)
+	require.NoError(t, err)
+	require.Equal(t, LeaveProposalStatusProposed, got.Status)
+}
+
+// createTestUser inserts an active user and returns its id. The
+// decided_by column is a foreign key, so a decision needs a real user.
+func createTestUser(t *testing.T, db *DB, email string, admin bool) string {
+	t.Helper()
+
+	isAdmin := sql.NullInt64{}
+	if admin {
+		isAdmin = sql.NullInt64{Int64: 1, Valid: true}
+	}
+
+	user, err := db.queries.CreateActiveUser(context.Background(), sqlc.CreateActiveUserParams{
+		ID:         uuid.New().String(),
+		Email:      email,
+		Name:       email,
+		Provider:   "test",
+		ProviderID: email,
+		IsAdmin:    isAdmin,
+	})
+	require.NoError(t, err)
+	return user.ID
+}
+
+func TestLeaveProposalMigration_AppliesAndRollsBack(t *testing.T) {
+	// Arrange — the test database is migrated on creation, so the
+	// proposal table and the traceability column must already be there.
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+
+	var tableName string
+	err := db.db.QueryRowContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name='leave_proposals'").Scan(&tableName)
+	require.NoError(t, err)
+	require.Equal(t, "leave_proposals", tableName)
+	require.True(t, leaveRecordsHasColumn(t, db, "source_proposal_id"), "leave_records.source_proposal_id should exist")
+
+	// Act — roll the migration back.
+	require.NoError(t, RollbackMigration(db.db))
+
+	// Assert — the table and the column are both gone.
+	err = db.db.QueryRowContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name='leave_proposals'").Scan(&tableName)
+	require.Error(t, err, "leave_proposals should not exist after the rollback")
+	require.False(t, leaveRecordsHasColumn(t, db, "source_proposal_id"), "leave_records.source_proposal_id should be gone")
+}
+
+// leaveRecordsHasColumn reports whether leave_records has the given
+// column.
+func leaveRecordsHasColumn(t *testing.T, db *DB, column string) bool {
+	t.Helper()
+
+	rows, err := db.db.QueryContext(context.Background(), "PRAGMA table_info(leave_records)")
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var (
+			cid        int
+			name       string
+			colType    string
+			notNull    int
+			defaultV   any
+			primaryKey int
+		)
+		require.NoError(t, rows.Scan(&cid, &name, &colType, &notNull, &defaultV, &primaryKey))
+		if name == column {
+			return true
+		}
+	}
+	require.NoError(t, rows.Err())
+	return false
+}

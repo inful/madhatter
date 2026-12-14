@@ -40,77 +40,13 @@ func (h *Handler) handleLeaveReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == http.MethodPost {
-		h.handleLeaveReportPost(w, r, data)
+		// A reported range is a request, not leave: it becomes a
+		// proposal and waits for an admin to approve it.
+		h.handleLeaveProposalCreate(w, r)
 		return
 	}
 
 	h.renderLeaveReportForm(w, r, data, "", "", "", "", "")
-}
-
-func (h *Handler) handleLeaveReportPost(w http.ResponseWriter, r *http.Request, data map[string]any) {
-	ctx := r.Context()
-	r.Body = http.MaxBytesReader(w, r.Body, maxLeaveFormBytes)
-
-	if err := r.ParseForm(); err != nil {
-		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
-		return
-	}
-
-	// For non-admins, ignore the form-supplied member_id and
-	// force it to the session's own member record. This closes the
-	// privilege-escalation vector where a curious user POSTs
-	// member_id=someone-elses-uuid to create a leave row on
-	// someone else's behalf. Admins keep the form value as-is.
-	//
-	// In production, the safeRequireAuth middleware guarantees a
-	// user is set; if it isn't, the route is being called from a
-	// place that bypassed auth — refuse the request rather than
-	// fall through to the unprotected form path.
-	user, ok := auth.GetUserFromContext(ctx)
-	if !ok || user == nil {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	memberID := r.FormValue("member_id")
-	if !auth.IsAdminSession(user) {
-		self := h.resolveMemberID(ctx, user.Email)
-		if self == "" {
-			http.Error(w, "no team member record for current user", http.StatusForbidden)
-			return
-		}
-		memberID = self
-	}
-
-	startDate := r.PostForm.Get("start_date")
-	endDate := r.PostForm.Get("end_date")
-
-	// Accept the typed value as-is; CreateLeaveRecord defaults bad
-	// input to plain leave so a malformed form value can't fail the
-	// write with an opaque DB error.
-	leaveType := r.FormValue("leave_type")
-
-	// Validate dates before hitting the database.
-	if err := validateLeaveDates(startDate, endDate); err != nil {
-		h.renderLeaveReportForm(w, r, data, err.Error(), memberID, startDate, endDate, leaveType)
-		return
-	}
-
-	leaveID, err := h.db.CreateLeaveRecord(ctx, memberID, startDate, endDate, leaveType)
-	if err != nil {
-		h.renderLeaveReportForm(w, r, data, err.Error(), memberID, startDate, endDate, leaveType)
-		return
-	}
-
-	if err := h.maintenance.HandleLeaveChange(ctx, leaveID); err != nil {
-		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
-		return
-	}
-
-	SetFlash(w, r, "/", Flash{
-		Kind:      FlashKindReportLeaveSubmitted,
-		StartDate: startDate,
-		EndDate:   endDate,
-	})
 }
 
 func (h *Handler) renderLeaveReportForm(w http.ResponseWriter, r *http.Request, data map[string]any, errMsg, memberID, startDate, endDate, leaveType string) {
@@ -169,7 +105,14 @@ func (h *Handler) handleLeaveManagement(w http.ResponseWriter, r *http.Request) 
 		"Template": "leave_management",
 	}
 
-	user, _ := auth.GetUserFromContext(ctx)
+	// The session check is strict: the route sits under the auth
+	// middleware, but the handler does not fall through to the
+	// unprotected page when the session is missing.
+	user, ok := auth.GetUserFromContext(ctx)
+	if !ok || user == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	isAdmin := auth.IsAdminSession(user)
 	data["User"] = user
 	data["IsAdmin"] = isAdmin
@@ -206,9 +149,56 @@ func (h *Handler) handleLeaveManagement(w http.ResponseWriter, r *http.Request) 
 	data["Members"] = members
 	data["Leaves"] = h.enrichLeavesWithNames(ctx, leaves, members)
 
+	// The pending leave requests the caller may see: their own, or
+	// everyone's for an admin.
+	proposals, err := h.loadProposalsForScope(ctx, scopeMemberID)
+	if err != nil {
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+		return
+	}
+	data["Proposals"] = proposals
+
+	// The outcome of a withdrawal lands here.
+	applyProposalCancelledFlash(data, PopFlash(r))
+
 	if err := h.tmpl.ExecuteTemplate(w, "leave_management.html", data); err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 	}
+}
+
+// applyProposalCancelledFlash writes the outcome of a withdrawal into
+// the template data.
+func applyProposalCancelledFlash(data map[string]any, f *Flash) {
+	if f == nil || f.Kind != FlashKindLeaveProposalCancelled {
+		return
+	}
+	data["ProposalCancelled"] = true
+	data["ProposalStartDate"] = f.StartDate
+	data["ProposalEndDate"] = f.EndDate
+}
+
+// loadProposalsForScope returns the pending leave requests visible to
+// the current user: all of them for an admin, only the caller's own
+// for everyone else.
+func (h *Handler) loadProposalsForScope(ctx context.Context, scopeMemberID string) ([]proposalRow, error) {
+	pending, err := h.db.ListLeaveProposalsByStatus(ctx, database.LeaveProposalStatusProposed)
+	if err != nil {
+		return nil, err
+	}
+
+	rows := make([]proposalRow, 0, len(pending))
+	for i := range pending {
+		p := &pending[i]
+		if scopeMemberID != "" && p.MemberID != scopeMemberID {
+			continue
+		}
+		rows = append(rows, proposalRow{
+			Proposal:   *p,
+			MemberName: h.memberName(ctx, p.MemberID),
+			StartsIn:   daysUntil(p.StartDate),
+		})
+	}
+	return rows, nil
 }
 
 // loadLeaveRowsForScope returns the leave rows visible to the

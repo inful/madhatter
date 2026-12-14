@@ -140,6 +140,8 @@ func (f *fakeNotifier) UserPendingApproval(_ context.Context, _ notify.UserPendi
 	// No-op for tests; the swap handlers in this package never fire
 	// this event — only the auth callback does.
 }
+func (f *fakeNotifier) LeaveApproved(_ context.Context, _ notify.LeaveEvent) {}
+func (f *fakeNotifier) LeaveDenied(_ context.Context, _ notify.LeaveEvent)   {}
 
 // mustGetMemberID looks up a team member by email and returns their
 // id, failing the test if not found. Convenience for tests that

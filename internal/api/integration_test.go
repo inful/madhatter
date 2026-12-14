@@ -295,7 +295,7 @@ func TestLeaveEndpoints(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	t.Run("ReportLeaveWithAutoCover", func(t *testing.T) {
+	t.Run("ReportLeaveCreatesARequest", func(t *testing.T) {
 		input := &ReportLeaveInput{}
 		input.Body.MemberID = aliceID
 		input.Body.StartDate = "2024-01-17"
@@ -303,23 +303,19 @@ func TestLeaveEndpoints(t *testing.T) {
 
 		resp, err := server.handleReportLeave(ctx, input)
 		require.NoError(t, err)
-		assert.NotEmpty(t, resp.Body.LeaveID)
+		assert.NotEmpty(t, resp.Body.ProposalID)
 
-		// Verify covers were assigned
-		// Jan 17 is a day Alice is scheduled, so it should be covered
+		// A reported range is a request: no leave and no cover until
+		// an admin approves it.
+		leaves, err := server.db.GetLeaveRecords(ctx)
+		require.NoError(t, err)
+		assert.Empty(t, leaves, "a request must not create leave")
+
 		assignments, err := server.db.GetAssignmentsByDate(ctx, "2024-01-17")
 		require.NoError(t, err)
-
-		// Find the cover assignment
-		var coverFound bool
 		for _, a := range assignments {
-			if a.IsCover {
-				coverFound = true
-				assert.NotNil(t, a.OriginalAssignmentID)
-				break
-			}
+			assert.False(t, a.IsCover, "a request must not assign a cover")
 		}
-		assert.True(t, coverFound, "Should have at least one cover assignment")
 	})
 
 	t.Run("ReportLeaveWithLeaveType", func(t *testing.T) {
@@ -335,10 +331,10 @@ func TestLeaveEndpoints(t *testing.T) {
 		resp, err := server.handleReportLeave(ctx, input)
 		require.NoError(t, err)
 
-		got2, err := server.db.GetLeaveByID(ctx, resp.Body.LeaveID)
+		got2, err := server.db.GetLeaveProposal(ctx, resp.Body.ProposalID)
 		require.NoError(t, err)
 		assert.Equal(t, "conference", got2.LeaveType,
-			"leave_type=conference must persist on the row")
+			"leave_type=conference must persist on the request")
 	})
 
 	t.Run("ReportLeaveDefaultsToLeave", func(t *testing.T) {
@@ -355,7 +351,7 @@ func TestLeaveEndpoints(t *testing.T) {
 		resp, err := server.handleReportLeave(ctx, input)
 		require.NoError(t, err)
 
-		got2, err := server.db.GetLeaveByID(ctx, resp.Body.LeaveID)
+		got2, err := server.db.GetLeaveProposal(ctx, resp.Body.ProposalID)
 		require.NoError(t, err)
 		assert.Equal(t, "leave", got2.LeaveType,
 			"a missing leave_type must default to plain leave")
@@ -374,23 +370,21 @@ func TestLeaveEndpoints(t *testing.T) {
 		resp, err := server.handleReportLeave(ctx, input)
 		require.NoError(t, err)
 
-		got2, err := server.db.GetLeaveByID(ctx, resp.Body.LeaveID)
+		got2, err := server.db.GetLeaveProposal(ctx, resp.Body.ProposalID)
 		require.NoError(t, err)
 		assert.Equal(t, "leave", got2.LeaveType,
 			"an invalid leave_type must coerce to plain leave rather than 500")
 	})
 
 	t.Run("UpdateLeaveRecord", func(t *testing.T) {
-		// Report leave first
-		input := &ReportLeaveInput{}
-		input.Body.MemberID = aliceID
-		input.Body.StartDate = "2024-01-20"
-		input.Body.EndDate = "2024-01-22"
-		resp, err := server.handleReportLeave(ctx, input)
+		// The update path works on real leave, so create the row
+		// directly — a reported range is a request until an admin
+		// approves it.
+		leaveID, err := server.db.CreateLeaveRecord(ctx, aliceID, "2024-01-20", "2024-01-22", database.LeaveTypeLeave)
 		require.NoError(t, err)
 
 		// Update the leave
-		updateInput := &UpdateLeaveInput{ID: resp.Body.LeaveID}
+		updateInput := &UpdateLeaveInput{ID: leaveID}
 		updateInput.Body.MemberID = aliceID
 		updateInput.Body.StartDate = "2024-01-25"
 		updateInput.Body.EndDate = "2024-01-27"
@@ -401,16 +395,14 @@ func TestLeaveEndpoints(t *testing.T) {
 	})
 
 	t.Run("DeleteLeaveRecord", func(t *testing.T) {
-		// Report leave first
-		input := &ReportLeaveInput{}
-		input.Body.MemberID = aliceID
-		input.Body.StartDate = "2024-01-28"
-		input.Body.EndDate = "2024-01-29"
-		resp, err := server.handleReportLeave(ctx, input)
+		// The delete path works on real leave, so create the row
+		// directly — a reported range is a request until an admin
+		// approves it.
+		leaveID, err := server.db.CreateLeaveRecord(ctx, aliceID, "2024-01-28", "2024-01-29", database.LeaveTypeLeave)
 		require.NoError(t, err)
 
 		// Delete the leave
-		deleteInput := &DeleteLeaveInput{ID: resp.Body.LeaveID}
+		deleteInput := &DeleteLeaveInput{ID: leaveID}
 		deleteResp, err := server.handleDeleteLeave(ctx, deleteInput)
 		require.NoError(t, err)
 		assert.Equal(t, "Leave record deleted successfully", deleteResp.Body.Message)

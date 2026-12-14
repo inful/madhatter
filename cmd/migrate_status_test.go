@@ -78,13 +78,13 @@ func TestRunMigrateStatus_FreshDatabase(t *testing.T) {
 
 	assert.Contains(t, report, "Applied version: 0")
 	assert.Contains(t, report, "Dirty:           false")
-	assert.Contains(t, report, "Latest on disk:  31", "project currently has 31 migrations on disk")
-	assert.Contains(t, report, "Pending:         31")
+	assert.Contains(t, report, "Latest on disk:  32", "project currently has 32 migrations on disk")
+	assert.Contains(t, report, "Pending:         32")
 }
 
 // TestRunMigrateStatus_AtVersion pins the partial-application
-// case. With the DB at version 25 and the project shipping 30
-// migrations, the operator should see "Pending: 5" so they know
+// case. With the DB at version 25 and the project shipping 32
+// migrations, the operator should see "Pending: 7" so they know
 // to restart the service for auto-apply.
 func TestRunMigrateStatus_AtVersion(t *testing.T) {
 	dbPath := setupMigrateStatusTestDB(t, 25)
@@ -94,8 +94,8 @@ func TestRunMigrateStatus_AtVersion(t *testing.T) {
 
 	assert.Contains(t, report, "Applied version: 25")
 	assert.Contains(t, report, "Dirty:           false")
-	assert.Contains(t, report, "Latest on disk:  31")
-	assert.Contains(t, report, "Pending:         6", "6 migrations sit ahead of 25: 26, 27, 28, 29, 30, 31 — but only when 25 is not on disk")
+	assert.Contains(t, report, "Latest on disk:  32")
+	assert.Contains(t, report, "Pending:         7", "7 migrations sit ahead of 25: 26, 27, 28, 29, 30, 31, 32 — but only when 25 is not on disk")
 }
 
 // TestRunMigrateStatus_Dirty pins the "operator must intervene

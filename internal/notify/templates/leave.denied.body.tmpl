@@ -1,0 +1,17 @@
+Hi {{.ProposerName}},
+
+Your leave request from {{.StartDate}} to {{.EndDate}} was declined by {{.ActorName}}.
+{{- if .Reason}}
+
+Reason: {{.Reason}}
+{{- end}}
+
+You can ask for different dates, or talk to the admin about it.
+
+  {{.BaseURL}}/leave/manage
+
+— MadHatter Rota
+{{- if .UnsubscribeURL}}
+
+To stop receiving these emails: {{.UnsubscribeURL}}
+{{- end }}

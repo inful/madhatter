@@ -1,0 +1,184 @@
+package wfh
+
+import (
+	"context"
+	"time"
+
+	"github.com/inful/madhatter/internal/database"
+)
+
+// WithdrawWFHConflictingWithLeave withdraws the WFH days that clash
+// with an approved leave, so approving leave never leaves the team
+// below the on-site floor.
+//
+// For every day of the leave:
+//
+//  1. the leavee's own approved WFH on that day is withdrawn — they
+//     are on leave, so they cannot be working from home;
+//  2. if the day is still over capacity (more people away than the
+//     floor allows), other members' approved WFH is withdrawn, most
+//     recently settled first, until the floor holds.
+//
+// Days that have already passed are left alone — a WFH day cannot be
+// withdrawn once it is behind us.
+//
+// The leave must already be committed: the headcount is read from the
+// database, so the leavee's absence is only visible once its row
+// exists.
+//
+// System-assigned and swap rows are never withdrawn here: they move
+// through the reassign path, which keeps the seat cap intact.
+//
+// The affected members are notified. The withdrawn rows are returned
+// so the caller can report them.
+func (s *Service) WithdrawWFHConflictingWithLeave(ctx context.Context, leave database.LeaveRecord, actorUserID, actorName string) ([]database.WFHRequest, error) {
+	withdrawn := []database.WFHRequest{}
+
+	for d := leave.StartDate; !d.After(leave.EndDate); d = d.AddDate(0, 0, 1) {
+		if !s.CanWithdraw(d) {
+			continue
+		}
+		dateStr := d.Format("2006-01-02")
+		// Weekends and public holidays carry no on-site headcount —
+		// the approval guidance skips them, so this must too.
+		if d.Weekday() == time.Saturday || d.Weekday() == time.Sunday || s.IsHoliday(dateStr) {
+			continue
+		}
+
+		own, err := s.withdrawLeaveesOwnWFH(ctx, leave.MemberID, dateStr, actorUserID, actorName)
+		if err != nil {
+			return withdrawn, err
+		}
+		withdrawn = append(withdrawn, own...)
+
+		others, err := s.withdrawWFHUntilFloorHolds(ctx, dateStr, actorUserID, actorName)
+		if err != nil {
+			return withdrawn, err
+		}
+		withdrawn = append(withdrawn, others...)
+	}
+
+	return withdrawn, nil
+}
+
+// withdrawLeaveesOwnWFH withdraws the member's own approved WFH on
+// the given date.
+//
+// A seat-cap-assigned or swapped row is deliberately left alone: those
+// rows are moved through the reassign flow, which keeps the seat cap
+// intact. The leavee's own voluntary WFH — the common case — is
+// withdrawn, which frees their quota slot too.
+func (s *Service) withdrawLeaveesOwnWFH(ctx context.Context, memberID, date, actorUserID, actorName string) ([]database.WFHRequest, error) {
+	rows, err := s.db.GetApprovedWFHRequestsByDateOrderedBySettled(ctx, date)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range rows {
+		row := &rows[i]
+		if row.MemberID != memberID {
+			continue
+		}
+		if !withdrawableWFHOrigin(row.Origin) {
+			continue
+		}
+		withdrawn, err := s.withdrawApprovedWFH(ctx, *row, actorUserID, actorName, leavesOwnWFHReason)
+		if err != nil {
+			return nil, err
+		}
+		return []database.WFHRequest{withdrawn}, nil
+	}
+	return nil, nil
+}
+
+// withdrawWFHUntilFloorHolds withdraws other members' approved WFH on
+// the date until the on-site floor holds.
+//
+// The count is the physical one: how many people are actually in the
+// office that day. It is the same count the approval guidance shows
+// the admin, so a "below floor" verdict means the system really does
+// try to fix it.
+func (s *Service) withdrawWFHUntilFloorHolds(ctx context.Context, date, actorUserID, actorName string) ([]database.WFHRequest, error) {
+	withdrawn := []database.WFHRequest{}
+
+	for {
+		cohort, err := s.NewCohort(ctx, date)
+		if err != nil {
+			return withdrawn, err
+		}
+		shortfall := s.MinOnsiteCount(len(cohort.All)) - len(cohort.OnSite())
+		if shortfall <= 0 {
+			return withdrawn, nil
+		}
+
+		rows, err := s.db.GetApprovedWFHRequestsByDateOrderedBySettled(ctx, date)
+		if err != nil {
+			return withdrawn, err
+		}
+		row, ok := pickWithdrawableWFH(rows, cohort.OnLeave)
+		if !ok {
+			// Nothing left to free — the day stays short, which is
+			// what the approval guidance showed the admin.
+			return withdrawn, nil
+		}
+
+		freed, err := s.withdrawApprovedWFH(ctx, row, actorUserID, actorName, leaveConflictReason)
+		if err != nil {
+			return withdrawn, err
+		}
+		withdrawn = append(withdrawn, freed)
+	}
+}
+
+// pickWithdrawableWFH returns the most recently settled approved WFH
+// row that may be withdrawn.
+//
+// The WFH of a member who is already away that day is skipped:
+// freeing it would not bring anybody into the office.
+func pickWithdrawableWFH(rows []database.WFHRequest, away map[string]struct{}) (database.WFHRequest, bool) {
+	for i := range rows {
+		if !withdrawableWFHOrigin(rows[i].Origin) {
+			continue
+		}
+		if _, isAway := away[rows[i].MemberID]; isAway {
+			continue
+		}
+		return rows[i], true
+	}
+	return database.WFHRequest{}, false
+}
+
+// withdrawApprovedWFH withdraws one approved row and notifies the
+// member.
+func (s *Service) withdrawApprovedWFH(ctx context.Context, row database.WFHRequest, actorUserID, actorName, reason string) (database.WFHRequest, error) {
+	if err := s.db.WithdrawWFHRequest(ctx, row.ID, actorUserID); err != nil {
+		return database.WFHRequest{}, err
+	}
+
+	withdrawn, err := s.db.GetWFHRequestByID(ctx, row.ID)
+	if err != nil {
+		return database.WFHRequest{}, err
+	}
+
+	s.fireWFHStateChangedWithReason(ctx, *withdrawn, database.WFHStatusApproved, database.WFHStatusWithdrawn, reason, actorName)
+	return *withdrawn, nil
+}
+
+// withdrawableWFHOrigin reports whether a row may be withdrawn by an
+// admin. System-assigned and swap rows move through the reassign path
+// instead, so they are left alone.
+func withdrawableWFHOrigin(origin string) bool {
+	return origin != "assigned" && origin != "swap"
+}
+
+// The reasons the affected member is given when their WFH day is
+// withdrawn.
+//
+// The leavee's own day was not freed to make room for somebody else:
+// they are away that day, so their WFH day cannot stand. The other
+// members give up a day to keep the team above the on-site floor.
+const (
+	leavesOwnWFHReason = "You are on leave that day, so your WFH day was withdrawn and your quota slot was freed."
+
+	leaveConflictReason = "An approved leave left too few people on site, so this WFH day was withdrawn. Please pick another day."
+)

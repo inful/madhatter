@@ -61,6 +61,8 @@ func newRenderer(baseURL string, unsubscribeURL func(memberID string) string) (*
 		EventSwapCancelled,
 		EventWFHStateChange,
 		EventCoverAssigned,
+		EventLeaveApproved,
+		EventLeaveDenied,
 		// The pending-approval templates are embedded, but the kind was
 		// missing here, so render() failed with "no subject template
 		// registered" and the notifier silently skipped every admin —
@@ -185,6 +187,9 @@ type data struct {
 	UserEmail string
 	Provider  string
 	CreatedAt string
+
+	// Leave decision
+	ProposerName string
 }
 
 // render produces the (subject, body) pair for the given event.
@@ -253,6 +258,14 @@ func toData(eventKind string, event any) (data, error) {
 			UserEmail: e.UserEmail,
 			Provider:  e.Provider,
 			CreatedAt: e.CreatedAt,
+		}, nil
+	case LeaveEvent:
+		return data{
+			ProposerName: e.ProposerName,
+			ActorName:    e.ActorName,
+			StartDate:    e.StartDate,
+			EndDate:      e.EndDate,
+			Reason:       e.DenialReason,
 		}, nil
 	default:
 		return data{}, fmt.Errorf("notify: unknown event type %T for kind %s", event, eventKind)

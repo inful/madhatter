@@ -22,6 +22,8 @@ type Notifier interface {
 	WFHStateChanged(ctx context.Context, e WFHEvent)
 	CoverAssigned(ctx context.Context, e CoverEvent)
 	UserPendingApproval(ctx context.Context, e UserPendingApprovalEvent)
+	LeaveApproved(ctx context.Context, e LeaveEvent)
+	LeaveDenied(ctx context.Context, e LeaveEvent)
 }
 
 // LogNotifier is a Notifier that calls a registered set of channels
@@ -162,6 +164,24 @@ func (n *LogNotifier) WFHStateChanged(ctx context.Context, e WFHEvent) {
 func (n *LogNotifier) CoverAssigned(ctx context.Context, e CoverEvent) {
 	n.dispatch(ctx, EventCoverAssigned, []recipientTarget{
 		{memberID: e.CoverMemberID, nameHint: e.CoverMemberName},
+	}, func(ch registeredChannel, msg outboundMessage) error {
+		return ch.Send(ctx, msg)
+	}, e)
+}
+
+// LeaveApproved implements Notifier.
+func (n *LogNotifier) LeaveApproved(ctx context.Context, e LeaveEvent) {
+	n.dispatch(ctx, EventLeaveApproved, []recipientTarget{
+		{memberID: e.ProposerID, nameHint: e.ProposerName},
+	}, func(ch registeredChannel, msg outboundMessage) error {
+		return ch.Send(ctx, msg)
+	}, e)
+}
+
+// LeaveDenied implements Notifier.
+func (n *LogNotifier) LeaveDenied(ctx context.Context, e LeaveEvent) {
+	n.dispatch(ctx, EventLeaveDenied, []recipientTarget{
+		{memberID: e.ProposerID, nameHint: e.ProposerName},
 	}, func(ch registeredChannel, msg outboundMessage) error {
 		return ch.Send(ctx, msg)
 	}, e)

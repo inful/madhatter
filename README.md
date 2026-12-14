@@ -7,6 +7,7 @@ A comprehensive support duty management system with automatic scheduling, leave 
 ### Core Functionality
 - **Round-robin scheduling**: Fair-distribution assignment; weekends and holidays skipped.
 - **Leave management**: Unified `LeaveTypeLeave` / `LeaveTypeConference` tagging. Same-day leave via `/leave/report-sick` (any authenticated user; date pinned to today; duplicates refused). Conference leave is web-only.
+- **Leave requests with admin approval** ([`docs/LEAVE_PROPOSALS.md`](docs/LEAVE_PROPOSALS.md)): Employees file leave requests for dates up to `LEAVE_PLANNING_MONTHS` ahead (default 12 months); an admin approves or declines each one in `/admin/leave/queue`, with the on-site headcount of every requested day shown as advisory guidance. Everyone sees every request on the shared planning board `/leave/planning`. Approving a request creates the leave and assigns its covers; if the request would leave the team below the on-site floor, the conflicting WFH days are withdrawn automatically.
 - **Assigned WFH (seat cap)**: System-allocated WFH rows when on-site headcount would exceed `WFH_SEAT_CAP`. See [`docs/ASSIGNED_WFH.md`](docs/ASSIGNED_WFH.md) for the picker logic, exempt flag, swap mechanic, and dashboard ass/chair ratio.
 - **Automatic cover assignment**: Covers assigned automatically when a team member goes on leave, using an independent R2 rotation for fairness.
 - **Calendar subscriptions**: Personal ICS feeds per member with HAT, leave, approved WFH, holiday, and birthday VEVENTs (the last with `RRULE:FREQ=YEARLY`). Templated descriptions are overridable per event kind — see [Calendar template overrides](#calendar-template-overrides) below. HAT days covered by a swap suppress the per-member feed; the cover renders with `(COVER)`. Birthdays surface on every subscriber's feed; gate with `CALENDAR_BIRTHDAYS_ENABLED=false`.
@@ -251,6 +252,12 @@ At least one provider must be configured for production authentication.
 | `LEAVE_TEMPLATE_HTML_PATH` | built-in template | Optional html/template override for leave event descriptions. |
 | `HOLIDAY_TEMPLATE_TEXT_PATH` | built-in template | Optional text/template override for holiday descriptions. |
 | `HOLIDAY_TEMPLATE_HTML_PATH` | built-in template | Optional html/template override for holiday descriptions. |
+
+#### Leave requests
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `LEAVE_PLANNING_MONTHS` | `12` | How far ahead leave may be requested, in months. A request for a later date is refused with a 400 in the API and an error in the web form. Admins may still file a request for a date that has already passed (backfilling an absence). |
 
 #### Holidays and database
 
@@ -522,6 +529,8 @@ The full route table is in [`internal/web/routes.go`](internal/web/routes.go) �
 - `/unsubscribe`, `/unsubscribe/resume` - one-click email unsubscribe (HMAC token in the URL is the auth)
 
 ### Authenticated (any user)
+- `GET /leave/planning` — the shared leave planning board: who is away, which requests are waiting for an admin, and how many people are on site each day.
+- `GET /leave/impact` — the on-site impact strip for a proposed range (used by the request form).
 
 - `/leave/report`, `/leave/report-sick`, `/leave/manage`, `/leave/{id}/edit`, `/leave/{id}/delete`
 - `/calendar` - personal subscription management
@@ -530,6 +539,7 @@ The full route table is in [`internal/web/routes.go`](internal/web/routes.go) �
 - `/wfh/{id}/{cancel,withdraw,swap}`, `/wfh/swap/inbox`, `/wfh/swap/{swapId}/{accept,reject,cancel}` - WFH swap flow
 
 ### Admin
+- `GET /admin/leave/queue` — pending leave requests with the on-site guidance for each day, and the approve / decline actions.
 
 - `/team` (list/add), `/team/{id}/{edit,recurring-wfh,permanent-wfh,exempt,delete}` - team management
 - `/team/users/{id}/{admin,approve,deny,deactivate,reactivate}` - user approval and role management (the first user becomes admin automatically; subsequent users need approval from an existing admin before they can sign in)

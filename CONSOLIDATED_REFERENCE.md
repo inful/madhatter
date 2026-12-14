@@ -126,7 +126,7 @@ and quotas are unchanged.
 - `GET /api/v1/team` - List team members
 
 ### Leave Management
-- `POST /api/v1/leave` - Report leave (triggers auto-cover)
+- `POST /api/v1/leave` - File a leave **request** for a date range. The request waits for an admin; approving it is what creates the leave and assigns the covers. For a non-admin, `member_id` is ignored and the request is filed for the caller. Returns `proposal_id` and `status` (was `leave_id` and `covers` before the leave-request workflow).
 
 ### Schedule
 - `POST /api/v1/schedule/generate` - Generate schedule for date range
@@ -238,7 +238,10 @@ Mirrors the web UI's `/admin/database/backup` and `/admin/database/restore` so s
 ### Pages
 - **Dashboard** (`/`) - Current schedule and quick actions
 - **Team Management** (`/team`) - Add/list team members
-- **Leave Report** (`/leave/report`) - Report your own leave (or any member's, admin only) — arbitrary date range
+- **Leave Request** (`/leave/report`) - Request leave for yourself (or any member's, admin only) — arbitrary date range, up to `LEAVE_PLANNING_MONTHS` ahead. The form previews the on-site impact of the requested dates.
+- **Leave Planning Board** (`/leave/planning`) - The shared board: one lane per team member, one column per business day, showing who is on site, away, working from home, or has a request waiting for an admin.
+- **Leave Queue** (`/admin/leave/queue`) - The pending leave requests with the on-site guidance for each requested day, and the approve / decline actions (admin only).
+- **Leave Impact** (`/leave/impact`) - The on-site impact strip for a proposed date range (used by the request form).
 - **Someone Called In Sick** (`/leave/report-sick`) - Same-day leave on behalf of another team member (any authenticated user). Pinned to today; date inputs are server-validated; duplicates refused. The non-admin relax of the regular leave-report path so a colleague's call-in can be registered without admin intervention.
 - **Schedule View** (`/schedule/current`) - Current week schedule
 - **Calendar** (`/calendar`) - Calendar subscription management
@@ -261,8 +264,11 @@ Mirrors the web UI's `/admin/database/backup` and `/admin/database/restore` so s
 
 ### 2. Leave Management
 - **Unified system**: Single "leave" concept for sick, vacation, and other
-- **Automatic cover assignment**: System immediately assigns covers
+- **Requests, then approval**: A reported range is a request (`leave_proposals`) that an admin approves or declines; approval writes the leave and the proposal's new status in one transaction, and assigns the covers right after
+- **Advisory guidance**: Every requested day shows the on-site headcount, what the request would do to it, and the floor the team keeps — the admin decides with the numbers in front of them
+- **Automatic cover assignment**: Covers are assigned when the request is approved
 - **Fair selection**: Chooses next available person in rotation
+- **Floor protection**: If approving a request would leave the team below the on-site floor, the conflicting WFH days are withdrawn automatically and the affected members are notified
 
 ### 3. Automatic Schedule Maintenance
 - **14-day rolling schedule**: Automatically maintained at all times

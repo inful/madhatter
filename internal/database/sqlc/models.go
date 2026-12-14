@@ -49,15 +49,30 @@ type HatSwap struct {
 	UpdatedAt             sql.NullTime `json:"updated_at"`
 }
 
+type LeaveProposal struct {
+	ID           string         `json:"id"`
+	MemberID     string         `json:"member_id"`
+	StartDate    time.Time      `json:"start_date"`
+	EndDate      time.Time      `json:"end_date"`
+	LeaveType    string         `json:"leave_type"`
+	Status       string         `json:"status"`
+	Note         sql.NullString `json:"note"`
+	DecidedBy    sql.NullString `json:"decided_by"`
+	DecidedAt    sql.NullTime   `json:"decided_at"`
+	DenialReason sql.NullString `json:"denial_reason"`
+	CreatedAt    sql.NullTime   `json:"created_at"`
+}
+
 type LeaveRecord struct {
-	ID            string         `json:"id"`
-	MemberID      string         `json:"member_id"`
-	StartDate     time.Time      `json:"start_date"`
-	EndDate       time.Time      `json:"end_date"`
-	CoverMemberID sql.NullString `json:"cover_member_id"`
-	Status        string         `json:"status"`
-	LeaveType     string         `json:"leave_type"`
-	CreatedAt     sql.NullTime   `json:"created_at"`
+	ID               string         `json:"id"`
+	MemberID         string         `json:"member_id"`
+	StartDate        time.Time      `json:"start_date"`
+	EndDate          time.Time      `json:"end_date"`
+	CoverMemberID    sql.NullString `json:"cover_member_id"`
+	Status           string         `json:"status"`
+	LeaveType        string         `json:"leave_type"`
+	SourceProposalID sql.NullString `json:"source_proposal_id"`
+	CreatedAt        sql.NullTime   `json:"created_at"`
 }
 
 type NotificationOutbox struct {

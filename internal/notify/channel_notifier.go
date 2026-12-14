@@ -119,6 +119,16 @@ func (n *ChannelNotifier) CoverAssigned(ctx context.Context, e CoverEvent) {
 	n.enqueue(ctx, EventCoverAssigned, e, []recipientRef{{id: e.CoverMemberID, name: e.CoverMemberName}})
 }
 
+// LeaveApproved implements Notifier.
+func (n *ChannelNotifier) LeaveApproved(ctx context.Context, e LeaveEvent) {
+	n.enqueue(ctx, EventLeaveApproved, e, []recipientRef{{id: e.ProposerID, name: e.ProposerName}})
+}
+
+// LeaveDenied implements Notifier.
+func (n *ChannelNotifier) LeaveDenied(ctx context.Context, e LeaveEvent) {
+	n.enqueue(ctx, EventLeaveDenied, e, []recipientRef{{id: e.ProposerID, name: e.ProposerName}})
+}
+
 // UserPendingApproval implements Notifier. The event is fanned out to
 // every active admin (rather than a single recipient), so this method
 // resolves the admin list directly instead of going through enqueue's

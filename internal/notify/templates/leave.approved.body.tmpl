@@ -1,0 +1,13 @@
+Hi {{.ProposerName}},
+
+Your leave request from {{.StartDate}} to {{.EndDate}} was approved by {{.ActorName}}.
+
+The rota has been updated and any support days you were covering are now arranged.
+
+  {{.BaseURL}}/leave/manage
+
+— MadHatter Rota
+{{- if .UnsubscribeURL}}
+
+To stop receiving these emails: {{.UnsubscribeURL}}
+{{- end }}

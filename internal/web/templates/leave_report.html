@@ -2,11 +2,11 @@
 {{template "base" .}}
 {{end}}
 
-{{define "leave_report_title"}}Report Leave{{end}}
+{{define "leave_report_title"}}Request Leave{{end}}
 
 {{define "leave_report_content"}}
 {{template "user_card" .}}
-{{template "page_header" (dict "Title" "Report Leave" "Icon" "fas fa-user-clock" "BackHref" "/" "BackLabel" "Dashboard")}}
+{{template "page_header" (dict "Title" "Request Leave" "Icon" "fas fa-user-clock" "BackHref" "/" "BackLabel" "Dashboard")}}
 
 <div class="card">
     <header class="card-header">
@@ -27,7 +27,7 @@
                 <div class="control has-icons-left">
                     {{if .IsAdmin}}
                     <div class="select is-fullwidth">
-                        <select name="member_id" required>
+                        <select name="member_id" required hx-get="/leave/impact" hx-trigger="change" hx-target="#leave-impact" hx-include="closest form">
                             <option value="">Select Team Member</option>
                             {{range .Members}}
                                 <option value="{{.ID}}" {{if eq .ID $.SelectedMemberID}}selected{{end}}>{{.Name}} - {{.Email}}</option>
@@ -51,7 +51,7 @@
             <div class="field">
                 <label class="label">Start Date</label>
                 <div class="control has-icons-left">
-                    <input class="input {{if .Error}}is-danger{{end}}" type="date" name="start_date" value="{{.StartDate}}" required>
+                    <input class="input {{if .Error}}is-danger{{end}}" type="date" name="start_date" value="{{.StartDate}}" required hx-get="/leave/impact" hx-trigger="change" hx-target="#leave-impact" hx-include="closest form">
                     <span class="icon is-small is-left">
                         <i class="fas fa-calendar-day"></i>
                     </span>
@@ -61,7 +61,7 @@
             <div class="field">
                 <label class="label">End Date</label>
                 <div class="control has-icons-left">
-                    <input class="input {{if .Error}}is-danger{{end}}" type="date" name="end_date" value="{{.EndDate}}" required>
+                    <input class="input {{if .Error}}is-danger{{end}}" type="date" name="end_date" value="{{.EndDate}}" required hx-get="/leave/impact" hx-trigger="change" hx-target="#leave-impact" hx-include="closest form">
                     <span class="icon is-small is-left">
                         <i class="fas fa-calendar-day"></i>
                     </span>
@@ -85,16 +85,37 @@
             </div>
 
             <div class="field">
+                <label class="label">Note (optional)</label>
+                <div class="control has-icons-left">
+                    <input class="input" type="text" name="note" value="{{.Note}}" maxlength="200" placeholder="e.g. family wedding">
+                    <span class="icon is-small is-left">
+                        <i class="fas fa-pen"></i>
+                    </span>
+                </div>
+                <p class="help">The note is shown to the admin who approves or declines the request.</p>
+            </div>
+
+            <div class="field">
+                <label class="label">On-site impact</label>
+                {{/* The date inputs load this fragment; the listener lives on
+                     the inputs, because a change event on a sibling input
+                     never reaches a div that does not contain it. */}}
+                <div id="leave-impact">
+                    <p class="has-text-grey">Pick a start and end date to see the on-site impact.</p>
+                </div>
+            </div>
+
+            <div class="field">
                 <div class="control">
                     <button type="submit" class="button is-primary is-fullwidth submit-btn">
-                        <i class="fas fa-paper-plane mr-2"></i> Report Leave
+                        <i class="fas fa-paper-plane mr-2"></i> Request Leave
                     </button>
                 </div>
             </div>
 
             <div class="notification is-info is-light mt-4">
                 <i class="fas fa-info-circle mr-2"></i>
-                <strong>How it works:</strong> When you report leave, the system automatically creates cover assignments to ensure your support days are covered.
+                <strong>How it works:</strong> Your request waits for an admin to approve it. Once it is approved, the system automatically creates cover assignments to ensure your support days are covered.
             </div>
         </form>
     </div>

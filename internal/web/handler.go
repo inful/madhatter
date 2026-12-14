@@ -82,6 +82,11 @@ type Handler struct {
 	snowEnabled             bool
 	leavesEnabled           bool
 	birthdayConfettiEnabled bool
+
+	// leavePlanningMonths is how far ahead leave may be proposed.
+	// Resolved at construction from LEAVE_PLANNING_MONTHS; zero
+	// means the default horizon.
+	leavePlanningMonths int
 }
 
 type pendingRestoreItem struct {
@@ -207,6 +212,10 @@ type HandlerConfig struct {
 	// List-Unsubscribe headers. Empty disables even when a secret
 	// is set.
 	PublicBaseURL string
+
+	// LeavePlanningMonths is how far ahead leave may be proposed.
+	// Zero means "read LEAVE_PLANNING_MONTHS (default 12)".
+	LeavePlanningMonths int
 }
 
 // NewHandlerConfig builds a Handler from a wired dependency bundle.
@@ -239,6 +248,11 @@ func NewHandlerConfig(cfg HandlerConfig) (*Handler, error) {
 	}
 	if cfg.WFHService != nil {
 		h.wfhService = cfg.WFHService
+	}
+	if cfg.LeavePlanningMonths > 0 {
+		h.leavePlanningMonths = cfg.LeavePlanningMonths
+	} else {
+		h.leavePlanningMonths = LeavePlanningHorizonMonths()
 	}
 	switch {
 	case cfg.UnsubscribeSecret != "" && cfg.PublicBaseURL != "":
@@ -360,3 +374,5 @@ func (notifyNoop) SwapCancelled(_ context.Context, _ notify.SwapEvent)          
 func (notifyNoop) WFHStateChanged(_ context.Context, _ notify.WFHEvent)                     {}
 func (notifyNoop) CoverAssigned(_ context.Context, _ notify.CoverEvent)                     {}
 func (notifyNoop) UserPendingApproval(_ context.Context, _ notify.UserPendingApprovalEvent) {}
+func (notifyNoop) LeaveApproved(_ context.Context, _ notify.LeaveEvent)                     {}
+func (notifyNoop) LeaveDenied(_ context.Context, _ notify.LeaveEvent)                       {}

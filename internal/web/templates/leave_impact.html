@@ -1,0 +1,41 @@
+{{define "leave_impact.html"}}
+{{/* The impact strip: one row per business day of the proposed
+     range, showing the on-site headcount, what the request would do
+     to it, the floor the team keeps, and the verdict. Advisory only —
+     it never blocks anything. */}}
+{{if .Days}}
+<table class="table is-fullwidth is-narrow is-size-7 leave-impact-table">
+    <caption class="is-sr-only">On-site headcount for the proposed leave dates</caption>
+    <thead>
+        <tr>
+            <th scope="col">Day</th>
+            <th scope="col" class="has-text-right">On site</th>
+            <th scope="col" class="has-text-right">After</th>
+            <th scope="col" class="has-text-right">Floor</th>
+            <th scope="col">Verdict</th>
+        </tr>
+    </thead>
+    <tbody>
+    {{range .Days}}
+        <tr class="leave-impact-row leave-impact-{{.Verdict}}">
+            <th scope="row">{{.Date}}</th>
+            <td class="has-text-right">{{.OnSite}}</td>
+            <td class="has-text-right">{{.OnSiteAfter}}</td>
+            <td class="has-text-right">{{.Floor}}</td>
+            <td>
+                {{if eq .Verdict "below-floor"}}
+                    <span class="tag is-danger">below floor</span>
+                {{else if eq .Verdict "warn"}}
+                    <span class="tag is-warning">{{.PendingOthers}} more pending</span>
+                {{else}}
+                    <span class="tag is-success">ok</span>
+                {{end}}
+            </td>
+        </tr>
+    {{end}}
+    </tbody>
+</table>
+{{else}}
+<p class="has-text-grey">Pick a start and end date to see the on-site impact.</p>
+{{end}}
+{{end}}

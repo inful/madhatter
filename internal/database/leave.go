@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -36,11 +37,12 @@ func (db *DB) CreateLeaveRecord(ctx context.Context, memberID, startDate, endDat
 	}
 
 	params := sqlc.CreateLeaveRecordParams{
-		ID:        id,
-		MemberID:  memberID,
-		StartDate: startTime,
-		EndDate:   endTime,
-		LeaveType: leaveType,
+		ID:               id,
+		MemberID:         memberID,
+		StartDate:        startTime,
+		EndDate:          endTime,
+		LeaveType:        leaveType,
+		SourceProposalID: sql.NullString{},
 	}
 
 	_, err = db.queries.CreateLeaveRecord(ctx, params)
@@ -127,6 +129,43 @@ func (db *DB) GetLeaveRecords(ctx context.Context, statusFilter ...string) ([]Le
 	}
 
 	leaveRecords, err := db.queries.GetLeaveRecords(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]LeaveRecord, len(leaveRecords))
+	for i := range leaveRecords {
+		l := &leaveRecords[i]
+		coverMemberID := ""
+		if l.CoverMemberID.Valid {
+			coverMemberID = l.CoverMemberID.String
+		}
+		result[i] = LeaveRecord{
+			ID:            l.ID,
+			MemberID:      l.MemberID,
+			StartDate:     l.StartDate,
+			EndDate:       l.EndDate,
+			CoverMemberID: coverMemberID,
+			Status:        l.Status,
+			LeaveType:     l.LeaveType,
+			CreatedAt:     l.CreatedAt.Time,
+		}
+	}
+	return result, nil
+}
+
+// GetLeaveRecordsInRange retrieves the leave records whose date range
+// overlaps [startDate, endDate], ordered by start date.
+func (db *DB) GetLeaveRecordsInRange(ctx context.Context, startDate, endDate string) ([]LeaveRecord, error) {
+	startTime, endTime, err := parseLeaveDates(startDate, endDate)
+	if err != nil {
+		return nil, err
+	}
+
+	leaveRecords, err := db.queries.GetLeaveRecordsInRange(ctx, sqlc.GetLeaveRecordsInRangeParams{
+		StartDate: startTime,
+		EndDate:   endTime,
+	})
 	if err != nil {
 		return nil, err
 	}

@@ -12,16 +12,17 @@ import (
 )
 
 const createLeaveRecord = `-- name: CreateLeaveRecord :execresult
-INSERT INTO leave_records (id, member_id, start_date, end_date, status, leave_type)
-VALUES (?, ?, ?, ?, 'pending', ?)
+INSERT INTO leave_records (id, member_id, start_date, end_date, status, leave_type, source_proposal_id)
+VALUES (?, ?, ?, ?, 'pending', ?, ?)
 `
 
 type CreateLeaveRecordParams struct {
-	ID        string    `json:"id"`
-	MemberID  string    `json:"member_id"`
-	StartDate time.Time `json:"start_date"`
-	EndDate   time.Time `json:"end_date"`
-	LeaveType string    `json:"leave_type"`
+	ID               string         `json:"id"`
+	MemberID         string         `json:"member_id"`
+	StartDate        time.Time      `json:"start_date"`
+	EndDate          time.Time      `json:"end_date"`
+	LeaveType        string         `json:"leave_type"`
+	SourceProposalID sql.NullString `json:"source_proposal_id"`
 }
 
 func (q *Queries) CreateLeaveRecord(ctx context.Context, arg CreateLeaveRecordParams) (sql.Result, error) {
@@ -31,6 +32,7 @@ func (q *Queries) CreateLeaveRecord(ctx context.Context, arg CreateLeaveRecordPa
 		arg.StartDate,
 		arg.EndDate,
 		arg.LeaveType,
+		arg.SourceProposalID,
 	)
 }
 
@@ -55,7 +57,7 @@ func (q *Queries) DeleteLeaveRecord(ctx context.Context, id string) error {
 }
 
 const getLeaveByDate = `-- name: GetLeaveByDate :many
-SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, created_at
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
 FROM leave_records
 WHERE ? >= start_date AND ? <= end_date AND status != 'completed'
 `
@@ -82,6 +84,7 @@ func (q *Queries) GetLeaveByDate(ctx context.Context, arg GetLeaveByDateParams) 
 			&i.CoverMemberID,
 			&i.Status,
 			&i.LeaveType,
+			&i.SourceProposalID,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -98,7 +101,7 @@ func (q *Queries) GetLeaveByDate(ctx context.Context, arg GetLeaveByDateParams) 
 }
 
 const getLeaveByID = `-- name: GetLeaveByID :one
-SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, created_at
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
 FROM leave_records
 WHERE id = ?
 `
@@ -114,13 +117,14 @@ func (q *Queries) GetLeaveByID(ctx context.Context, id string) (LeaveRecord, err
 		&i.CoverMemberID,
 		&i.Status,
 		&i.LeaveType,
+		&i.SourceProposalID,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const getLeaveRecords = `-- name: GetLeaveRecords :many
-SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, created_at
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
 FROM leave_records
 WHERE (status = ? OR ? = '')
 ORDER BY start_date DESC
@@ -148,6 +152,7 @@ func (q *Queries) GetLeaveRecords(ctx context.Context, arg GetLeaveRecordsParams
 			&i.CoverMemberID,
 			&i.Status,
 			&i.LeaveType,
+			&i.SourceProposalID,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -161,6 +166,77 @@ func (q *Queries) GetLeaveRecords(ctx context.Context, arg GetLeaveRecordsParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const getLeaveRecordsInRange = `-- name: GetLeaveRecordsInRange :many
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
+FROM leave_records
+WHERE start_date <= ?1 AND end_date >= ?2
+  AND status != 'completed'
+ORDER BY start_date
+`
+
+type GetLeaveRecordsInRangeParams struct {
+	EndDate   time.Time `json:"end_date"`
+	StartDate time.Time `json:"start_date"`
+}
+
+// The range queries use named parameters on purpose: with positional
+// placeholders the two dates bind to the comparison in the order they
+// appear, which silently swaps "range start" and "range end".
+func (q *Queries) GetLeaveRecordsInRange(ctx context.Context, arg GetLeaveRecordsInRangeParams) ([]LeaveRecord, error) {
+	rows, err := q.db.QueryContext(ctx, getLeaveRecordsInRange, arg.EndDate, arg.StartDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LeaveRecord{}
+	for rows.Next() {
+		var i LeaveRecord
+		if err := rows.Scan(
+			&i.ID,
+			&i.MemberID,
+			&i.StartDate,
+			&i.EndDate,
+			&i.CoverMemberID,
+			&i.Status,
+			&i.LeaveType,
+			&i.SourceProposalID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const hasOverlappingLeave = `-- name: HasOverlappingLeave :one
+SELECT EXISTS(
+    SELECT 1 FROM leave_records
+    WHERE member_id = ?1
+      AND status != 'completed'
+      AND start_date <= ?2 AND end_date >= ?3
+)
+`
+
+type HasOverlappingLeaveParams struct {
+	MemberID  string    `json:"member_id"`
+	EndDate   time.Time `json:"end_date"`
+	StartDate time.Time `json:"start_date"`
+}
+
+func (q *Queries) HasOverlappingLeave(ctx context.Context, arg HasOverlappingLeaveParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, hasOverlappingLeave, arg.MemberID, arg.EndDate, arg.StartDate)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const updateLeaveCoverMember = `-- name: UpdateLeaveCoverMember :exec

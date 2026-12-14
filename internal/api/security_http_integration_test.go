@@ -192,7 +192,11 @@ func buildRequestBuilders(
 			return requestSpec{Method: http.MethodDelete, Path: "/api/v1/team/" + memberToDelete, RequiresAdmin: true}
 		},
 		"report-leave": func() requestSpec {
-			return requestSpec{Method: http.MethodPost, Path: "/api/v1/leave", Body: map[string]any{"member_id": memberA, "start_date": "2024-01-17", "end_date": "2024-01-17"}}
+			// A request, not leave: the dates have to be in the future
+			// and inside the planning horizon, or the endpoint refuses
+			// them before the auth behavior under test can be seen.
+			day := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
+			return requestSpec{Method: http.MethodPost, Path: "/api/v1/leave", Body: map[string]any{"member_id": memberA, "start_date": day, "end_date": day}}
 		},
 		"list-leave": func() requestSpec {
 			return requestSpec{Method: http.MethodGet, Path: "/api/v1/leave"}

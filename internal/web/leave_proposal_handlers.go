@@ -1,0 +1,548 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/inful/madhatter/internal/auth"
+	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/database/sqlc"
+	"github.com/inful/madhatter/internal/envutil"
+	"github.com/inful/madhatter/internal/errreport"
+	"github.com/inful/madhatter/internal/notify"
+)
+
+// defaultLeavePlanningMonths is how far ahead leave may be proposed
+// when LEAVE_PLANNING_MONTHS is not set.
+const defaultLeavePlanningMonths = 12
+
+// LeavePlanningHorizonMonths returns how far ahead leave may be
+// proposed. The API reads the same number, so the web form and the
+// API agree on the horizon.
+func LeavePlanningHorizonMonths() int {
+	return envutil.Int("LEAVE_PLANNING_MONTHS", defaultLeavePlanningMonths)
+}
+
+// The reasons a proposal is refused. They are user-facing, so they
+// read as sentences rather than as codes.
+var (
+	errLeaveProposalInPast        = errors.New("leave cannot start in the past")
+	errLeaveProposalBeyondHorizon = errors.New("leave is further ahead than the planning horizon")
+	errLeaveProposalOverlapLeave  = errors.New("these dates overlap existing leave")
+	errLeaveProposalOverlapProps  = errors.New("these dates overlap a leave request you already made")
+)
+
+// handleLeaveProposalCreate turns a leave request into a proposal.
+//
+// The request is NOT leave yet: it lands in the leave_proposals table
+// as 'proposed' and waits for an admin. Nothing is written to
+// leave_records and no cover is assigned until the admin approves.
+//
+// The order of the checks is the AGENTS.md security contract: the
+// session is verified before the form body is parsed, and a non-admin's
+// member_id is coerced to their own member id rather than honored.
+func (h *Handler) handleLeaveProposalCreate(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	r.Body = http.MaxBytesReader(w, r.Body, maxLeaveFormBytes)
+
+	// A missing session is a hard 401 — the form body is never read.
+	user, ok := auth.GetUserFromContext(ctx)
+	if !ok || user == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	if err := r.ParseForm(); err != nil {
+		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
+		return
+	}
+
+	isAdmin := auth.IsAdminSession(user)
+
+	// Non-admins file for themselves; the form value is ignored.
+	memberID := r.FormValue("member_id")
+	if !isAdmin {
+		memberID = h.resolveMemberID(ctx, user.Email)
+		if memberID == "" {
+			http.Error(w, "no team member record for current user", http.StatusForbidden)
+			return
+		}
+	}
+
+	startDate := r.PostForm.Get("start_date")
+	endDate := r.PostForm.Get("end_date")
+	leaveType := r.FormValue("leave_type")
+	note := strings.TrimSpace(r.FormValue("note"))
+
+	if err := h.validateLeaveProposal(ctx, memberID, startDate, endDate, isAdmin); err != nil {
+		h.renderLeaveProposalError(w, r, err.Error(), memberID, startDate, endDate, leaveType, note)
+		return
+	}
+
+	if _, err := h.db.CreateLeaveProposal(ctx, database.LeaveProposal{
+		MemberID:  memberID,
+		StartDate: startDate,
+		EndDate:   endDate,
+		LeaveType: leaveType,
+		Note:      note,
+		Status:    database.LeaveProposalStatusProposed,
+	}); err != nil {
+		h.renderLeaveProposalError(w, r, err.Error(), memberID, startDate, endDate, leaveType, note)
+		return
+	}
+
+	SetFlash(w, r, "/", Flash{
+		Kind:      FlashKindReportLeaveSubmitted,
+		StartDate: startDate,
+		EndDate:   endDate,
+	})
+}
+
+// validateLeaveProposal checks a proposed range against the rules:
+// valid dates, the planning horizon, and no overlap with the member's
+// existing leave or pending proposals.
+//
+// Admins may backdate a request (recording an absence that already
+// happened); members may not.
+func (h *Handler) validateLeaveProposal(ctx context.Context, memberID, startDate, endDate string, isAdmin bool) error {
+	if err := validateLeaveDates(startDate, endDate); err != nil {
+		return err
+	}
+
+	today := time.Now().UTC().Format("2006-01-02")
+	if !isAdmin && startDate < today {
+		return errLeaveProposalInPast
+	}
+
+	horizon := time.Now().UTC().AddDate(0, h.leavePlanningHorizonMonths(), 0).Format("2006-01-02")
+	if startDate > horizon {
+		return errLeaveProposalBeyondHorizon
+	}
+
+	// The member must not already be away for those dates, and must
+	// not have another request open for them.
+	overlapsLeave, err := h.db.HasOverlappingLeave(ctx, memberID, startDate, endDate)
+	if err != nil {
+		return err
+	}
+	if overlapsLeave {
+		return errLeaveProposalOverlapLeave
+	}
+
+	overlapsProposal, err := h.db.HasOverlappingLeaveProposal(ctx, memberID, startDate, endDate)
+	if err != nil {
+		return err
+	}
+	if overlapsProposal {
+		return errLeaveProposalOverlapProps
+	}
+
+	return nil
+}
+
+// leavePlanningHorizonMonths returns how far ahead leave may be
+// proposed. A handler built without the config falls back to the
+// documented default.
+func (h *Handler) leavePlanningHorizonMonths() int {
+	if h.leavePlanningMonths > 0 {
+		return h.leavePlanningMonths
+	}
+	return defaultLeavePlanningMonths
+}
+
+// renderLeaveProposalError re-renders the proposal form with the
+// reason it was refused. The status code travels with the page so the
+// caller (and the raw-HTTP safety net) can see the failure.
+func (h *Handler) renderLeaveProposalError(w http.ResponseWriter, r *http.Request, errMsg, memberID, startDate, endDate, leaveType, note string) {
+	ctx := r.Context()
+	data := map[string]any{
+		"Template": "leave_report",
+	}
+	if user, ok := auth.GetUserFromContext(ctx); ok {
+		data["User"] = user
+		data["IsAdmin"] = auth.IsAdminSession(user)
+		if !auth.IsAdminSession(user) {
+			data["SelfMemberID"] = h.resolveMemberID(ctx, user.Email)
+		}
+	}
+
+	members, err := h.db.GetActiveTeamMembers(ctx)
+	if err != nil {
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+		return
+	}
+	data["Members"] = members
+	data["Error"] = errMsg
+	data["SelectedMemberID"] = memberID
+	data["StartDate"] = startDate
+	data["EndDate"] = endDate
+	data["Note"] = note
+	if leaveType == "" {
+		leaveType = database.LeaveTypeLeave
+	}
+	data["SelectedLeaveType"] = leaveType
+
+	w.WriteHeader(http.StatusBadRequest)
+	if err := h.tmpl.ExecuteTemplate(w, "leave_report.html", data); err != nil {
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+	}
+}
+
+// handleLeaveProposalQueue renders the admin's approval queue: every
+// pending leave request with the guidance needed to decide it.
+func (h *Handler) handleLeaveProposalQueue(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	user, ok := auth.GetUserFromContext(ctx)
+	if !ok || user == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if !auth.IsAdminSession(user) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+
+	proposals, err := h.db.ListLeaveProposalsByStatus(ctx, database.LeaveProposalStatusProposed)
+	if err != nil {
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+		return
+	}
+
+	rows := make([]proposalRow, 0, len(proposals))
+	for i := range proposals {
+		p := &proposals[i]
+		days, err := h.buildGuidance(ctx, GuidanceInput{
+			MemberID:          p.MemberID,
+			StartDate:         p.StartDate,
+			EndDate:           p.EndDate,
+			ExcludeProposalID: p.ID,
+		})
+		if err != nil {
+			httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+			return
+		}
+		rows = append(rows, proposalRow{
+			Proposal:   *p,
+			MemberName: h.memberName(ctx, p.MemberID),
+			Days:       days,
+			StartsIn:   daysUntil(p.StartDate),
+		})
+	}
+
+	data := map[string]any{
+		"Template": "leave_queue",
+		"User":     user,
+		"IsAdmin":  true,
+		"Rows":     rows,
+	}
+	applyProposalFlash(data, PopFlash(r))
+	if err := h.tmpl.ExecuteTemplate(w, "leave_queue.html", data); err != nil {
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+	}
+}
+
+// proposalRow is one request in the approval queue.
+type proposalRow struct {
+	Proposal   database.LeaveProposal
+	MemberName string
+	// Days is the guidance for the requested range.
+	Days []DayGuidance
+	// StartsIn is how many days until the requested range starts.
+	StartsIn int
+}
+
+// handleLeaveProposalApprove approves a request and materializes it as
+// leave. The cover assignment runs afterwards, through the same path
+// a reported leave takes.
+func (h *Handler) handleLeaveProposalApprove(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	user, ok := auth.GetUserFromContext(ctx)
+	if !ok || user == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	proposalID := chi.URLParam(r, "id")
+	proposal, err := h.db.GetLeaveProposal(ctx, proposalID)
+	if err != nil {
+		h.writeProposalError(w, r, err)
+		return
+	}
+
+	if !auth.IsAdminSession(user) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+
+	if proposal.Status != database.LeaveProposalStatusProposed {
+		http.Error(w, "this leave request was already decided", http.StatusConflict)
+		return
+	}
+
+	leaveID, err := h.db.ApproveLeaveProposal(ctx, proposalID, user.UserID)
+	if err != nil {
+		h.writeProposalError(w, r, err)
+		return
+	}
+
+	// The cover assignment runs after the leave row exists. A failure
+	// here does not undo the approval — the request is already
+	// decided — so it is logged and the approval stands. The cover
+	// gap heals on the next schedule generation.
+	if err := h.maintenance.HandleLeaveChange(ctx, leaveID); err != nil {
+		slog.ErrorContext(ctx, "leave approved but the cover assignment failed",
+			"leave_id", leaveID, "proposal_id", proposalID, "error", err)
+		errreport.Capture(ctx, err)
+	}
+
+	// The approval may leave the day below the on-site floor. The
+	// conflicting WFH days are withdrawn so the floor holds — and the
+	// affected members are told. A withdrawal failure does not undo
+	// the approval: the admin already saw the guidance and decided.
+	h.withdrawConflictingWFH(ctx, leaveID, user)
+
+	// The proposer hears the outcome.
+	h.notifierOrNil().LeaveApproved(ctx, notify.LeaveEvent{
+		ProposalID:   proposalID,
+		ProposerID:   proposal.MemberID,
+		ProposerName: h.memberName(ctx, proposal.MemberID),
+		ActorName:    user.Name,
+		StartDate:    proposal.StartDate,
+		EndDate:      proposal.EndDate,
+	})
+
+	SetFlash(w, r, "/admin/leave/queue", Flash{
+		Kind:      FlashKindLeaveProposalApproved,
+		StartDate: proposal.StartDate,
+		EndDate:   proposal.EndDate,
+	})
+}
+
+// withdrawConflictingWFH frees the WFH days that clash with the
+// newly approved leave.
+//
+// A failure here is logged and reported, but it does not undo the
+// approval: the request was decided, and the guidance the admin saw
+// is what the day looks like now.
+func (h *Handler) withdrawConflictingWFH(ctx context.Context, leaveID string, user *sqlc.GetSessionByTokenRow) {
+	if h.wfhService == nil {
+		return
+	}
+
+	leave, err := h.db.GetLeaveByID(ctx, leaveID)
+	if err != nil {
+		slog.ErrorContext(ctx, "could not load the approved leave for the WFH conflict check",
+			"leave_id", leaveID, "error", err)
+		errreport.Capture(ctx, err)
+		return
+	}
+
+	withdrawn, err := h.wfhService.WithdrawWFHConflictingWithLeave(ctx, *leave, user.UserID, user.Name)
+	if err != nil {
+		slog.ErrorContext(ctx, "could not withdraw the WFH that conflicts with the approved leave",
+			"leave_id", leaveID, "withdrawn", len(withdrawn), "error", err)
+		errreport.Capture(ctx, err)
+		return
+	}
+	if len(withdrawn) > 0 {
+		slog.InfoContext(ctx, "withdrew WFH days that conflicted with the approved leave",
+			"leave_id", leaveID, "count", len(withdrawn))
+	}
+}
+
+// handleLeaveProposalDeny declines a request. The reason is stored on
+// the request and shown to the proposer.
+func (h *Handler) handleLeaveProposalDeny(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	user, ok := auth.GetUserFromContext(ctx)
+	if !ok || user == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	proposalID := chi.URLParam(r, "id")
+	proposal, err := h.db.GetLeaveProposal(ctx, proposalID)
+	if err != nil {
+		h.writeProposalError(w, r, err)
+		return
+	}
+
+	if !auth.IsAdminSession(user) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+
+	if proposal.Status != database.LeaveProposalStatusProposed {
+		http.Error(w, "this leave request was already decided", http.StatusConflict)
+		return
+	}
+
+	reason := strings.TrimSpace(r.FormValue("denial_reason"))
+	if err := h.db.TransitionLeaveProposal(ctx, proposalID,
+		database.LeaveProposalStatusProposed,
+		database.LeaveProposalStatusDenied,
+		user.UserID, reason); err != nil {
+		h.writeProposalError(w, r, err)
+		return
+	}
+
+	// The proposer hears the outcome, with the reason.
+	h.notifierOrNil().LeaveDenied(ctx, notify.LeaveEvent{
+		ProposalID:   proposalID,
+		ProposerID:   proposal.MemberID,
+		ProposerName: h.memberName(ctx, proposal.MemberID),
+		ActorName:    user.Name,
+		StartDate:    proposal.StartDate,
+		EndDate:      proposal.EndDate,
+		DenialReason: reason,
+	})
+
+	SetFlash(w, r, "/admin/leave/queue", Flash{
+		Kind:      FlashKindLeaveProposalDenied,
+		StartDate: proposal.StartDate,
+		EndDate:   proposal.EndDate,
+	})
+}
+
+// handleLeaveProposalCancel withdraws a request. The proposer may
+// cancel their own; an admin may cancel anyone's.
+func (h *Handler) handleLeaveProposalCancel(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	user, ok := auth.GetUserFromContext(ctx)
+	if !ok || user == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	proposalID := chi.URLParam(r, "id")
+	proposal, err := h.db.GetLeaveProposal(ctx, proposalID)
+	if err != nil {
+		h.writeProposalError(w, r, err)
+		return
+	}
+
+	isAdmin := auth.IsAdminSession(user)
+	if !isAdmin && proposal.MemberID != h.resolveMemberID(ctx, user.Email) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+
+	if proposal.Status != database.LeaveProposalStatusProposed {
+		http.Error(w, "this leave request was already decided", http.StatusConflict)
+		return
+	}
+
+	if err := h.db.TransitionLeaveProposal(ctx, proposalID,
+		database.LeaveProposalStatusProposed,
+		database.LeaveProposalStatusCancelled,
+		user.UserID, ""); err != nil {
+		h.writeProposalError(w, r, err)
+		return
+	}
+
+	// An admin works from the queue, a member from their own leave
+	// page; the outcome lands where they are looking.
+	basePath := "/leave/manage"
+	if isAdmin {
+		basePath = "/admin/leave/queue"
+	}
+	SetFlash(w, r, basePath, Flash{
+		Kind:      FlashKindLeaveProposalCancelled,
+		StartDate: proposal.StartDate,
+		EndDate:   proposal.EndDate,
+	})
+}
+
+// writeProposalError maps a domain error onto its HTTP status.
+func (h *Handler) writeProposalError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, database.ErrLeaveProposalNotFound):
+		http.Error(w, "leave request not found", http.StatusNotFound)
+	case errors.Is(err, database.ErrLeaveProposalStateConflict):
+		http.Error(w, "this leave request was already decided", http.StatusConflict)
+	case errors.Is(err, database.ErrLeaveOverlap):
+		http.Error(w, "these dates overlap existing leave", http.StatusConflict)
+	default:
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+	}
+}
+
+// hoursPerDay is the divisor that turns a duration in hours into a
+// number of days.
+const hoursPerDay = 24
+
+// daysUntil is how many days from today until the given date.
+func daysUntil(date string) int {
+	target, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return 0
+	}
+	now := time.Now().UTC()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	return int(target.Sub(today).Hours() / hoursPerDay)
+}
+
+// applyProposalFlash writes the decision outcome into the template
+// data so the queue can show it.
+func applyProposalFlash(data map[string]any, f *Flash) {
+	if f == nil {
+		return
+	}
+	if f.Kind == FlashKindLeaveProposalApproved {
+		data["ProposalApproved"] = true
+	}
+	if f.Kind == FlashKindLeaveProposalDenied {
+		data["ProposalDenied"] = true
+	}
+	if f.Kind == FlashKindLeaveProposalApproved || f.Kind == FlashKindLeaveProposalDenied {
+		data["ProposalStartDate"] = f.StartDate
+		data["ProposalEndDate"] = f.EndDate
+	}
+}
+
+// handleLeaveImpact renders the impact strip for a proposed range: how
+// many people are on site each day, what the request would do to that
+// number, and the floor the team keeps.
+//
+// It is advisory — the numbers never block anything.
+func (h *Handler) handleLeaveImpact(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	user, ok := auth.GetUserFromContext(ctx)
+	if !ok || user == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	memberID := r.URL.Query().Get("member_id")
+	if !auth.IsAdminSession(user) {
+		memberID = h.resolveMemberID(ctx, user.Email)
+	}
+
+	days, err := h.buildGuidance(ctx, GuidanceInput{
+		MemberID:  memberID,
+		StartDate: r.URL.Query().Get("start_date"),
+		EndDate:   r.URL.Query().Get("end_date"),
+	})
+	if err != nil {
+		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
+		return
+	}
+
+	data := map[string]any{
+		"Template": "leave_impact",
+		"Days":     days,
+	}
+	if err := h.tmpl.ExecuteTemplate(w, "leave_impact.html", data); err != nil {
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+	}
+}

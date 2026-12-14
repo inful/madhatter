@@ -19,9 +19,9 @@ type leaveRequestRow struct {
 	// DecidedAt is when it was decided, empty while it is pending.
 	DecidedAt string
 	// CanSeeDetails is true for an admin and for the member the
-	// request belongs to. The free text — the requester's note and the
-	// admin's reason — was written for those two, so the rest of the
-	// team sees the shape of the request and not its wording.
+	// request belongs to. The admin's reason was written for those
+	// two, so the rest of the team sees the shape of the request and
+	// not its wording.
 	CanSeeDetails bool
 }
 

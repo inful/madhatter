@@ -42,7 +42,6 @@ CREATE TABLE IF NOT EXISTS leave_proposals (
     end_date DATE NOT NULL,
     leave_type TEXT NOT NULL DEFAULT 'leave' CHECK (leave_type IN ('leave', 'conference')),
     status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'approved', 'denied', 'cancelled')),
-    note TEXT,
     decided_by TEXT REFERENCES users(id) ON DELETE SET NULL,
     decided_at DATETIME,
     denial_reason TEXT,

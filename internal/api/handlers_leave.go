@@ -17,7 +17,6 @@ type ReportLeaveInput struct {
 		StartDate string `format:"date" json:"start_date"`
 		EndDate   string `format:"date" json:"end_date"`
 		LeaveType string `default:"leave" enum:"leave,conference" json:"leave_type,omitempty"`
-		Note      string `json:"note,omitempty" maxLength:"200"`
 	}
 }
 
@@ -94,7 +93,6 @@ func (s *Server) handleReportLeave(ctx context.Context, input *ReportLeaveInput)
 		StartDate: input.Body.StartDate,
 		EndDate:   input.Body.EndDate,
 		LeaveType: normalizeLeaveType(input.Body.LeaveType),
-		Note:      input.Body.Note,
 		Status:    database.LeaveProposalStatusProposed,
 	})
 	if err != nil {

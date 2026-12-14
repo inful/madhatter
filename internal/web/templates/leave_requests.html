@@ -53,7 +53,7 @@
                         <th scope="col">Type</th>
                         <th scope="col">Status</th>
                         <th scope="col">Decided by</th>
-                        <th scope="col">Note</th>
+                        <th scope="col">Reason</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -93,17 +93,13 @@
                         </td>
                         <td>
                             {{if .CanSeeDetails}}
-                                {{if .Request.Note}}
-                                    <span class="is-block">{{.Request.Note}}</span>
-                                {{end}}
                                 {{if .Request.DenialReason}}
                                     <span class="is-block has-text-grey">{{.Request.DenialReason}}</span>
-                                {{end}}
-                                {{if and (not .Request.Note) (not .Request.DenialReason)}}
+                                {{else}}
                                     <span class="has-text-grey">&mdash;</span>
                                 {{end}}
                             {{else}}
-                                {{if or .Request.Note .Request.DenialReason}}
+                                {{if .Request.DenialReason}}
                                     <span class="has-text-grey">not shown</span>
                                 {{else}}
                                     <span class="has-text-grey">&mdash;</span>

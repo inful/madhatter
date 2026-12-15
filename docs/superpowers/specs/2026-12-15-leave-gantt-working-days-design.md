@@ -31,8 +31,9 @@ month is twenty or twenty-one.
 working days before its start, and its width is the number of working days it spans.
 A leave from Friday to Monday therefore covers two adjacent columns — Friday's and
 Monday's — rather than stretching across a gap; its tooltip still carries the true
-dates. A leave that starts or ends on a non-working day is drawn from the last
-working day before it, or to the first one after it.
+dates. A leave that starts on a non-working day is drawn from the following
+working day; one that ends on a non-working day is drawn to the preceding working
+day.
 
 **The coarse levels barely move.** A week column is five working days wide instead of
 seven calendar days, so the weeks shift by about 0.4% of the axis — invisible. The

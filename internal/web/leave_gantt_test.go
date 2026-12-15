@@ -221,13 +221,20 @@ func TestLeaveProposalDeny_KeepsTheZoom(t *testing.T) {
 	require.Equal(t, FlashKindLeaveProposalDenied, flash.Kind)
 }
 
+// TestGanttZoomLevels checks the four levels the chart offers.
+func TestGanttZoomLevels(t *testing.T) {
+	require.Equal(t, []ganttZoom{ganttZoomDay, ganttZoomWeek, ganttZoomMonth, ganttZoomQuarter}, ganttZoomLevels)
+	require.Equal(t, ganttZoomWeek, parseGanttZoom("year"), "the year view is gone")
+	require.Equal(t, ganttZoomWeek, parseGanttZoom("fortnight"))
+}
+
 // TestParseGanttZoom checks that every level parses and that anything
 // else falls back to the default instead of failing the page.
 func TestParseGanttZoom(t *testing.T) {
 	cases := map[string]ganttZoom{
 		"day": ganttZoomDay, "week": ganttZoomWeek, "month": ganttZoomMonth,
-		"quarter": ganttZoomQuarter, "year": ganttZoomYear,
-		"": ganttZoomWeek, "fortnight": ganttZoomWeek, "DAY": ganttZoomWeek,
+		"quarter": ganttZoomQuarter,
+		"":        ganttZoomWeek, "fortnight": ganttZoomWeek, "DAY": ganttZoomWeek,
 	}
 	for value, want := range cases {
 		require.Equal(t, want, parseGanttZoom(value), "zoom=%q", value)
@@ -412,19 +419,14 @@ func TestGanttBuildAxis_ColumnsAreProportional(t *testing.T) {
 	require.InDelta(t, february.Left+february.Width, march.Left, 0.0001, "the columns touch")
 }
 
-// TestGanttBuildAxis_QuarterAndYearLevels checks the coarsest levels.
-func TestGanttBuildAxis_QuarterAndYearLevels(t *testing.T) {
+// TestGanttBuildAxis_QuarterLevel checks the coarsest level.
+func TestGanttBuildAxis_QuarterLevel(t *testing.T) {
 	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
 	quarter := ganttAxisFor(t, ganttZoomQuarter, from, 12)
 	require.Equal(t, "Q4", quarter.Columns[0].Short)
 	require.Equal(t, "Quarter 4 of 2026", quarter.Columns[0].Title)
 	require.Equal(t, "Q1", quarter.Columns[1].Short)
 	require.Len(t, quarter.Columns, 5)
-
-	year := ganttAxisFor(t, ganttZoomYear, from, 12)
-	require.Equal(t, "2026", year.Columns[0].Short)
-	require.Equal(t, 13, year.Columns[0].Days, "2026 is clipped to today")
-	require.Len(t, year.Columns, 2)
 }
 
 // TestGanttBuildAxis_MonthEndDoesNotOverflow checks that starting on

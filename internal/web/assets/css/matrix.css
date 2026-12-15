@@ -370,7 +370,7 @@ td.status-cell[data-leave-type="conference"] .status-chip,
     padding-right: 1.5rem;
 }
 
-/* The column that covers today. */
+/* The first column: today, or the next working day when today is not one. */
 .leave-gantt-column.is-today {
     background: #f0f9ff;
 }

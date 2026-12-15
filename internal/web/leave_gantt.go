@@ -32,18 +32,17 @@ const (
 	ganttMonthsPerQuarter = 3
 	// ganttPercent is the scale the bars are placed on.
 	ganttPercent = 100
-	// ganttDayWidthRem, ganttWeekWidthRem, ganttMonthWidthRem,
-	// ganttQuarterWidthRem and ganttYearWidthRem are the columns'
-	// base widths at each zoom level.
+	// ganttDayWidthRem, ganttWeekWidthRem, ganttMonthWidthRem and
+	// ganttQuarterWidthRem are the columns' base widths at each zoom
+	// level.
 	ganttDayWidthRem     = 1.4
 	ganttWeekWidthRem    = 3.1
 	ganttMonthWidthRem   = 5.0
 	ganttQuarterWidthRem = 12.0
-	ganttYearWidthRem    = 24.0
 )
 
 // ganttZoom is the unit of the chart's time axis: one column is one
-// day, one week, one month, one quarter or one year.
+// day, one week, one month or one quarter.
 type ganttZoom string
 
 const (
@@ -51,7 +50,6 @@ const (
 	ganttZoomWeek    ganttZoom = "week"
 	ganttZoomMonth   ganttZoom = "month"
 	ganttZoomQuarter ganttZoom = "quarter"
-	ganttZoomYear    ganttZoom = "year"
 
 	// ganttZoomDefault is the level a page shows when it does not
 	// ask for one. It is the week view the chart has always had.
@@ -60,12 +58,12 @@ const (
 
 // ganttZoomLevels are the levels the chart offers, in the order they
 // are shown.
-var ganttZoomLevels = []ganttZoom{ganttZoomDay, ganttZoomWeek, ganttZoomMonth, ganttZoomQuarter, ganttZoomYear}
+var ganttZoomLevels = []ganttZoom{ganttZoomDay, ganttZoomWeek, ganttZoomMonth, ganttZoomQuarter}
 
 // unit is the level's name on the time axis.
 func (z ganttZoom) unit() string {
 	switch z {
-	case ganttZoomDay, ganttZoomWeek, ganttZoomMonth, ganttZoomQuarter, ganttZoomYear:
+	case ganttZoomDay, ganttZoomWeek, ganttZoomMonth, ganttZoomQuarter:
 		return string(z)
 	default:
 		return string(ganttZoomDefault)
@@ -88,8 +86,6 @@ func (z ganttZoom) baseWidthRem() float64 {
 		return ganttMonthWidthRem
 	case ganttZoomQuarter:
 		return ganttQuarterWidthRem
-	case ganttZoomYear:
-		return ganttYearWidthRem
 	default:
 		return ganttWeekWidthRem
 	}
@@ -159,13 +155,14 @@ type ganttColumn struct {
 	// Short is the column's main label, "14 Dec".
 	Short string
 	// Period is the label of the period the column opens, shown when
-	// NewPeriod is true. The year level has none.
+	// NewPeriod is true.
 	Period string
 	// NewPeriod is true when the column opens a new period.
 	NewPeriod bool
 	// Title is the tooltip on the column header.
 	Title string
-	// Today is true when the column covers today.
+	// Today is true on the first column: the axis starts today, or on
+	// the next working day when today is not one.
 	Today bool
 	// OnSite is the smallest on-site headcount of the column's days.
 	OnSite int
@@ -587,7 +584,7 @@ func ganttPeriodKey(zoom ganttZoom, column ganttColumn) string {
 	switch zoom {
 	case ganttZoomDay, ganttZoomWeek:
 		return column.Label[:7]
-	case ganttZoomMonth, ganttZoomQuarter, ganttZoomYear:
+	case ganttZoomMonth, ganttZoomQuarter:
 		return column.Period
 	}
 	return column.Period
@@ -603,8 +600,6 @@ func ganttPeriodOrigin(zoom ganttZoom, day time.Time) time.Time {
 	case ganttZoomQuarter:
 		quarterStart := (int(day.Month())-1)/ganttMonthsPerQuarter*ganttMonthsPerQuarter + 1
 		return time.Date(day.Year(), time.Month(quarterStart), 1, 0, 0, 0, 0, time.UTC)
-	case ganttZoomYear:
-		return time.Date(day.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
 	case ganttZoomDay:
 	}
 	return day
@@ -627,9 +622,6 @@ func ganttPeriodLabels(zoom ganttZoom, origin time.Time) ganttColumn {
 		column.Short = fmt.Sprintf("Q%d", quarter)
 		column.Period = origin.Format("2006")
 		column.Title = fmt.Sprintf("Quarter %d of %d", quarter, origin.Year())
-	case ganttZoomYear:
-		column.Short = origin.Format("2006")
-		column.Title = column.Short
 	case ganttZoomDay:
 		column.Short = origin.Format("2")
 		column.Period = origin.Format("Jan")

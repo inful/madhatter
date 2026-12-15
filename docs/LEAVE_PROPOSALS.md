@@ -136,8 +136,9 @@ time.
 
 * One lane per team member, one column per day, week, month, quarter or year, chosen by the
   reader from the buttons in the chart's header (`?zoom=`, default `week`). The window is
-  always the whole planning horizon; zooming changes the resolution, not the span. A column
-  is as wide as the days it covers.
+  always the whole planning horizon; zooming changes the resolution, not the span. The chart
+  counts the days the team works — weekends and public holidays are not days on it — and a
+  column is as wide as the working days it covers.
 * The number in each column's header is the smallest on-site headcount of those days.
 * A bar per request — dashed amber while nobody has decided, green once approved, grey for
   a declined or withdrawn request — and a bar per approved leave, conference and WFH day.

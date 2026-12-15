@@ -234,6 +234,16 @@ func TestPopFlash_UnknownKindIgnored(t *testing.T) {
 		"PopFlash must return nil for unknown kinds (don't surface half-flashes)")
 }
 
+func TestSetFlash_KeepsTheBaseQuery(t *testing.T) {
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/leave/proposals/abc/approve", nil)
+	SetFlash(rr, req, "/admin/leave/queue?zoom=month", Flash{Kind: FlashKindLeaveProposalApproved})
+
+	location := rr.Header().Get("Location")
+	require.Contains(t, location, "zoom=month")
+	require.Contains(t, location, "leave_proposal_approved=")
+}
+
 // TestAllFlashKindsCompile guards against the common refactor
 // mistake of declaring a FlashKind constant but forgetting to add
 // it to allFlashKinds() — the lookup order would silently drop

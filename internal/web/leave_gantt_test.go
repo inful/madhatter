@@ -129,6 +129,28 @@ func TestLeaveGantt_UnknownZoomFallsBackToWeek(t *testing.T) {
 	require.Contains(t, rr.Body.String(), "smallest on-site headcount of that week")
 }
 
+func TestLeaveProposalApprove_KeepsTheZoom(t *testing.T) {
+	// Arrange — an admin approves a request from the month view.
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+
+	aliceID := addGuidanceMember(t, db, "Alice")
+	proposal := createTestProposal(t, db, aliceID, "2027-03-01", "2027-03-02")
+
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/leave/proposals/"+proposal+"/approve", strings.NewReader("zoom=month"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req = withChiParam(req, proposal)
+	req = withUser(req, "admin@example.com", "Admin", true)
+	rr := httptest.NewRecorder()
+	h.handleLeaveProposalApprove(rr, req)
+
+	// Assert — the redirect comes back to the same resolution.
+	require.Equal(t, http.StatusSeeOther, rr.Code)
+	require.Contains(t, rr.Header().Get("Location"), "zoom=month")
+}
+
 // TestParseGanttZoom checks that every level parses and that anything
 // else falls back to the default instead of failing the page.
 func TestParseGanttZoom(t *testing.T) {

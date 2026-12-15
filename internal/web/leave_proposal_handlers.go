@@ -334,7 +334,8 @@ func (h *Handler) handleLeaveProposalApprove(w http.ResponseWriter, r *http.Requ
 		EndDate:      proposal.EndDate,
 	})
 
-	SetFlash(w, r, "/admin/leave/queue", Flash{
+	zoom := parseGanttZoom(r.FormValue("zoom"))
+	SetFlash(w, r, "/admin/leave/queue?zoom="+string(zoom), Flash{
 		Kind:      FlashKindLeaveProposalApproved,
 		StartDate: proposal.StartDate,
 		EndDate:   proposal.EndDate,
@@ -421,7 +422,8 @@ func (h *Handler) handleLeaveProposalDeny(w http.ResponseWriter, r *http.Request
 		DenialReason: reason,
 	})
 
-	SetFlash(w, r, "/admin/leave/queue", Flash{
+	zoom := parseGanttZoom(r.FormValue("zoom"))
+	SetFlash(w, r, "/admin/leave/queue?zoom="+string(zoom), Flash{
 		Kind:      FlashKindLeaveProposalDenied,
 		StartDate: proposal.StartDate,
 		EndDate:   proposal.EndDate,

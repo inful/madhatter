@@ -287,20 +287,21 @@ td.status-cell[data-leave-type="conference"] .status-chip,
     background: #fffbeb;
 }
 
-/* The leave Gantt: one lane per team member, one column per week of
+/* The leave Gantt: one lane per team member, one column per period of
    the planning horizon, and the on-site headcount over the top.
 
-   The bars are placed as a percentage of the lane, so a bar that
-   covers three weeks lines up with the three week columns above it.
-   The week width is fixed, which lets the lanes repeat the week
-   gridlines as a background instead of drawing them cell by cell. */
+   The bars are placed as a percentage of the lane, and a column's
+   width is proportional to the days it covers, so a bar lines up with
+   the column edges above it at every zoom level. The header's columns
+   and the lanes' gridlines are laid out on the same grid template
+   (--gantt-columns), so they cannot disagree. */
 .leave-gantt-scroll {
     overflow-x: auto;
 }
 
 .leave-gantt-inner {
+    position: relative;
     width: max-content;
-    --gantt-week-width: 3.1rem;
 }
 
 .leave-gantt-head,
@@ -310,7 +311,7 @@ td.status-cell[data-leave-type="conference"] .status-chip,
     align-items: center;
 }
 
-/* The member column stays put while the weeks scroll. */
+/* The member column stays put while the columns scroll. */
 .leave-gantt-member {
     position: sticky;
     left: 0;
@@ -323,13 +324,13 @@ td.status-cell[data-leave-type="conference"] .status-chip,
     text-overflow: ellipsis;
 }
 
-.leave-gantt-weeks {
-    display: flex;
+.leave-gantt-columns {
+    display: grid;
+    grid-template-columns: var(--gantt-columns);
+    width: var(--gantt-track-width);
 }
 
-.leave-gantt-week {
-    flex: 0 0 var(--gantt-week-width);
-    border-left: 1px solid #eef2f7;
+.leave-gantt-column {
     padding: 0.25rem 0;
     text-align: center;
     font-size: 0.66rem;
@@ -337,33 +338,70 @@ td.status-cell[data-leave-type="conference"] .status-chip,
     color: #64748b;
 }
 
-/* A week the requests waiting for an admin would take under the
+/* The vertical lines between the columns. One element per column,
+   laid out on the same grid as the header, so the header's column
+   edges and the lanes' lines are the same lines. */
+.leave-gantt-gridlines {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 11rem;
+    right: 0;
+    display: grid;
+    grid-template-columns: var(--gantt-columns);
+    pointer-events: none;
+}
+
+.leave-gantt-gridlines i {
+    border-left: 1px solid #eef2f7;
+}
+
+/* The right edge of the axis: the last column's cell closes the
+   grid, so the chart has an edge on both sides. */
+.leave-gantt-gridlines i:last-child {
+    border-right: 1px solid #eef2f7;
+}
+
+.leave-gantt-zoom {
+    display: flex;
+    gap: 0.25rem;
+    /* Inset from the card's edge to line the buttons up with the
+       chart below them. */
+    padding-right: 1.5rem;
+}
+
+/* The column that covers today. */
+.leave-gantt-column.is-today {
+    background: #f0f9ff;
+}
+
+/* A column the requests waiting for an admin would take under the
    on-site floor. */
-.leave-gantt-week.below-floor {
+.leave-gantt-column.below-floor {
     background: #fef2f2;
     color: #b91c1c;
 }
 
-.leave-gantt-week-month {
+.leave-gantt-column-period {
     display: block;
     font-weight: 700;
     color: #334155;
 }
 
-.leave-gantt-week-count {
+.leave-gantt-column-count {
     display: block;
     font-size: 0.8rem;
     font-weight: 700;
     color: #1f7a46;
 }
 
-.leave-gantt-week.below-floor .leave-gantt-week-count {
+.leave-gantt-column.below-floor .leave-gantt-column-count {
     color: #b91c1c;
 }
 
-/* The requests waiting for an admin that week — the ones that could
-   take the week under the floor. */
-.leave-gantt-week-pending {
+/* The requests waiting for an admin in that column — the ones that
+   could take it under the floor. */
+.leave-gantt-column-pending {
     display: block;
     font-size: 0.66rem;
     font-weight: 700;
@@ -376,14 +414,8 @@ td.status-cell[data-leave-type="conference"] .status-chip,
 
 .leave-gantt-track {
     position: relative;
-    width: calc(var(--gantt-week-width) * var(--gantt-weeks));
+    width: var(--gantt-track-width);
     height: 1.9rem;
-    border-left: 1px solid #eef2f7;
-    background-image: repeating-linear-gradient(
-        to right,
-        #eef2f7 0 1px,
-        transparent 1px var(--gantt-week-width)
-    );
 }
 
 .leave-gantt-bar {

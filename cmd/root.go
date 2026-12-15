@@ -81,12 +81,6 @@ var CLI struct {
 	} `cmd:"" help:"Team management"`
 
 	Leave struct {
-		Report struct {
-			MemberID string `help:"Member ID or email" arg:""`
-			Start    string `help:"Start date (YYYY-MM-DD)" arg:""`
-			End      string `help:"End date (YYYY-MM-DD)" arg:""`
-		} `cmd:"" help:"Report leave"`
-
 		List struct{} `cmd:"" help:"List leave records"`
 	} `cmd:"" help:"Leave management"`
 
@@ -180,11 +174,10 @@ func Execute() {
 
 	// Map command to handler
 	handlers := map[string]func(context.Context, *database.DB){
-		"serve":                   serveCommand,
-		"serve <port>":            serveCommand,
-		"team add <name> <email>": teamAddCommand,
-		"team list":               teamListCommand,
-		"leave report <member-id> <type> <start> <end>": leaveReportCommand,
+		"serve":                            serveCommand,
+		"serve <port>":                     serveCommand,
+		"team add <name> <email>":          teamAddCommand,
+		"team list":                        teamListCommand,
 		"leave list":                       leaveListCommand,
 		"schedule generate <start> <end>":  scheduleGenerateCommand,
 		"schedule view <date>":             scheduleViewCommand,
@@ -268,31 +261,6 @@ func teamListCommand(ctx context.Context, db *database.DB) {
 	for i, m := range members {
 		log.Printf("%d. %s - %s (ID: %s)\n", i+1, m.Name, m.Email, m.ID)
 	}
-}
-
-func leaveReportCommand(ctx context.Context, db *database.DB) {
-	// Get member by email or ID
-	member, err := db.GetMemberByEmail(ctx, CLI.Leave.Report.MemberID)
-	if err != nil {
-		// Try as UUID
-		member = &database.TeamMember{ID: CLI.Leave.Report.MemberID}
-	}
-
-	leaveID, err := db.CreateLeaveRecord(ctx, member.ID, CLI.Leave.Report.Start, CLI.Leave.Report.End, database.LeaveTypeLeave)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
-	}
-
-	// Assign covers
-	engine := rota.NewEngine(db)
-	err = engine.AssignCoversForLeave(ctx, leaveID)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: Covers not assigned: %v\n", err)
-	}
-
-	log.Printf("Leave reported: %s from %s to %s (ID: %s)\n",
-		CLI.Leave.Report.MemberID, CLI.Leave.Report.Start, CLI.Leave.Report.End, leaveID)
 }
 
 func leaveListCommand(ctx context.Context, db *database.DB) {

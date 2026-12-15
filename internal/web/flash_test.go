@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -232,6 +233,19 @@ func TestPopFlash_UnknownKindIgnored(t *testing.T) {
 		"/dashboard?some_typo_key=hi&reason=foo", nil)
 	assert.Nil(t, PopFlash(r),
 		"PopFlash must return nil for unknown kinds (don't surface half-flashes)")
+}
+
+func TestSetFlash_KeepsTheBaseQuery(t *testing.T) {
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/leave/proposals/abc/approve", nil)
+	SetFlash(rr, req, "/admin/leave/queue?zoom=month", Flash{Kind: FlashKindLeaveProposalApproved})
+
+	location := rr.Header().Get("Location")
+	u, err := url.Parse(location)
+	require.NoError(t, err)
+	require.Equal(t, "/admin/leave/queue", u.Path)
+	require.Equal(t, "month", u.Query().Get("zoom"))
+	require.Equal(t, "ok", u.Query().Get("leave_proposal_approved"))
 }
 
 // TestAllFlashKindsCompile guards against the common refactor

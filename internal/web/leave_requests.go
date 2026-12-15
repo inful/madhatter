@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"net/url"
 
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
@@ -56,11 +57,19 @@ func (h *Handler) handleLeaveRequests(w http.ResponseWriter, r *http.Request) {
 	for i := range rows {
 		shown = append(shown, rows[i].Request)
 	}
-	gantt, err := h.buildLeaveGantt(ctx, shown, "request-")
+	zoom := parseGanttZoom(r.URL.Query().Get("zoom"))
+	gantt, err := h.buildLeaveGantt(ctx, shown, "request-", zoom)
 	if err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}
+	// Only the page's own filter is kept; the rest of the query may
+	// carry a flash payload that a zoom click must not replay.
+	keep := url.Values{}
+	if status != "" {
+		keep.Set("status", status)
+	}
+	gantt.ZoomLevels = ganttZoomLinks("/leave/requests", zoom, keep)
 
 	data := map[string]any{
 		"Template":      "leave_requests",

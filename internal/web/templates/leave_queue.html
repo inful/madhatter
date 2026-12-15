@@ -96,12 +96,14 @@
         <div class="buttons mt-4">
             <form method="POST" action="/leave/proposals/{{.Proposal.ID}}/approve">
                 <input type="hidden" name="csrf_token" value="{{ csrfToken }}">
+                <input type="hidden" name="zoom" value="{{$.Gantt.Zoom}}">
                 <button type="submit" class="button is-primary">
                     <i class="fas fa-check mr-2"></i> Approve
                 </button>
             </form>
             <form method="POST" action="/leave/proposals/{{.Proposal.ID}}/deny" class="is-inline-block">
                 <input type="hidden" name="csrf_token" value="{{ csrfToken }}">
+                <input type="hidden" name="zoom" value="{{$.Gantt.Zoom}}">
                 <div class="field has-addons mb-0">
                     <div class="control">
                         <input class="input" type="text" name="denial_reason" placeholder="Reason (optional)" maxlength="200">

@@ -1,9 +1,11 @@
 {{define "leave_gantt"}}
 {{/*
-  The leave Gantt: one lane per team member, one column per week of
-  the planning horizon, and the on-site headcount over the top. The
-  bars are placed as a percentage of the lane, so a bar that covers
-  three weeks lines up with the three week columns above it.
+  The leave Gantt: one lane per team member, one column per period
+  of the planning horizon (a day, week, month, quarter or year,
+  whichever the zoom control picks), and the on-site headcount over the
+  top. The bars are placed as a percentage of the lane, and a column's
+  width is proportional to the days it covers, so a bar lines up with
+  the column edges above it at every level.
 
   It is the planning board's data drawn wider: the same team, the same
   leave, the same on-site floor — seen across the whole horizon
@@ -15,24 +17,30 @@
             <i class="fas fa-chart-bar mr-2"></i>
             Leave at a glance
         </p>
+        <div class="leave-gantt-zoom" role="group" aria-label="Chart resolution">
+            {{range .ZoomLevels}}
+            <a class="button is-small{{if .Active}} is-primary{{end}}" href="{{.Href}}"{{if .Active}} aria-current="page"{{end}}>{{.Label}}</a>
+            {{end}}
+        </div>
     </header>
     <div class="card-content">
         <div class="leave-gantt-scroll">
-            <div class="leave-gantt-inner" style="--gantt-weeks: {{len .Weeks}}">
+            <div class="leave-gantt-inner" style="{{ganttAxisStyle .TrackWidth .ColumnTemplate}}">
                 <div class="leave-gantt-head">
                     <div class="leave-gantt-member">Team member</div>
-                    <div class="leave-gantt-weeks">
-                        {{range .Weeks}}
-                        <div class="leave-gantt-week{{if .BelowFloor}} below-floor{{end}}"
-                             title="Week of {{.Label}} — {{.OnSite}} on site{{if .Pending}}, {{.Pending}} waiting for an admin that week{{if .BelowFloor}}; approving them takes the week under the floor of {{$.Floor}}{{end}}{{end}}">
-                            {{if .NewMonth}}<span class="leave-gantt-week-month">{{.Month}}</span>{{end}}
-                            <span class="leave-gantt-week-label">{{.Short}}</span>
-                            <span class="leave-gantt-week-count">{{.OnSite}}</span>
-                            {{if .Pending}}<span class="leave-gantt-week-pending" title="{{.Pending}} request{{if ne .Pending 1}}s{{end}} waiting for an admin">{{.Pending}}</span>{{end}}
+                    <div class="leave-gantt-columns">
+                        {{range .Columns}}
+                        <div class="leave-gantt-column{{if .BelowFloor}} below-floor{{end}}{{if .Today}} is-today{{end}}"
+                             title="{{.Title}} — {{.OnSite}} on site{{if .Pending}}, {{.Pending}} waiting for an admin{{if .BelowFloor}}; approving them takes it under the floor of {{$.Floor}}{{end}}{{end}}">
+                            {{if and .NewPeriod .Period}}<span class="leave-gantt-column-period">{{.Period}}</span>{{end}}
+                            <span class="leave-gantt-column-label">{{.Short}}</span>
+                            <span class="leave-gantt-column-count">{{.OnSite}}</span>
+                            {{if .Pending}}<span class="leave-gantt-column-pending" title="{{.Pending}} request{{if ne .Pending 1}}s{{end}} waiting for an admin">{{.Pending}}</span>{{end}}
                         </div>
                         {{end}}
                     </div>
                 </div>
+                <div class="leave-gantt-gridlines" aria-hidden="true">{{range .Columns}}<i></i>{{end}}</div>
                 {{range .Rows}}
                 <div class="leave-gantt-lane">
                     <div class="leave-gantt-member">{{.MemberName}}</div>
@@ -63,8 +71,8 @@
         </div>
 
         <p class="help mt-2">
-            The number under each week is the smallest on-site headcount of that week; the floor is
-            {{.Floor}}. A red week is one the requests waiting for an admin would take under the floor.
+            The number in each {{.Unit}}'s header is the smallest on-site headcount over the days it covers; the floor is
+            {{.Floor}}. A red {{.Unit}} is one the requests waiting for an admin would take under the floor.
             The chart covers {{.From}} to {{.To}}. For the day-by-day view of one month, see the
             <a href="/leave/planning">planning board</a>.
         </p>

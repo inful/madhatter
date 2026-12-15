@@ -222,11 +222,13 @@ func (h *Handler) handleLeaveProposalQueue(w http.ResponseWriter, r *http.Reques
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}
-	gantt, err := h.buildLeaveGantt(ctx, allProposals, "proposal-")
+	zoom := parseGanttZoom(r.URL.Query().Get("zoom"))
+	gantt, err := h.buildLeaveGantt(ctx, allProposals, "proposal-", zoom)
 	if err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}
+	gantt.ZoomLevels = ganttZoomLinks("/admin/leave/queue", zoom, nil)
 
 	rows := make([]proposalRow, 0, len(proposals))
 	for i := range proposals {
@@ -332,7 +334,8 @@ func (h *Handler) handleLeaveProposalApprove(w http.ResponseWriter, r *http.Requ
 		EndDate:      proposal.EndDate,
 	})
 
-	SetFlash(w, r, "/admin/leave/queue", Flash{
+	zoom := parseGanttZoom(r.FormValue("zoom"))
+	SetFlash(w, r, "/admin/leave/queue?zoom="+string(zoom), Flash{
 		Kind:      FlashKindLeaveProposalApproved,
 		StartDate: proposal.StartDate,
 		EndDate:   proposal.EndDate,
@@ -419,7 +422,8 @@ func (h *Handler) handleLeaveProposalDeny(w http.ResponseWriter, r *http.Request
 		DenialReason: reason,
 	})
 
-	SetFlash(w, r, "/admin/leave/queue", Flash{
+	zoom := parseGanttZoom(r.FormValue("zoom"))
+	SetFlash(w, r, "/admin/leave/queue?zoom="+string(zoom), Flash{
 		Kind:      FlashKindLeaveProposalDenied,
 		StartDate: proposal.StartDate,
 		EndDate:   proposal.EndDate,

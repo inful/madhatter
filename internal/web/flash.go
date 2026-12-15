@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 // FlashKind names the set of post-redirect banners the app
@@ -140,12 +141,14 @@ func SetFlash(w http.ResponseWriter, r *http.Request, basePath string, f Flash) 
 		return
 	}
 
-	q := url.Values{}
+	base, rawQuery, _ := strings.Cut(basePath, "?")
+	q, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		q = url.Values{}
+	}
 	q.Set(string(f.Kind), kindValueFor(f))
 	encodeExtras(&q, f)
-	if encoded := q.Encode(); encoded != "" {
-		basePath += "?" + encoded
-	}
+	basePath = base + "?" + q.Encode()
 	http.Redirect(w, r, basePath, http.StatusSeeOther)
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -240,8 +241,11 @@ func TestSetFlash_KeepsTheBaseQuery(t *testing.T) {
 	SetFlash(rr, req, "/admin/leave/queue?zoom=month", Flash{Kind: FlashKindLeaveProposalApproved})
 
 	location := rr.Header().Get("Location")
-	require.Contains(t, location, "zoom=month")
-	require.Contains(t, location, "leave_proposal_approved=")
+	u, err := url.Parse(location)
+	require.NoError(t, err)
+	require.Equal(t, "/admin/leave/queue", u.Path)
+	require.Equal(t, "month", u.Query().Get("zoom"))
+	require.Equal(t, "ok", u.Query().Get("leave_proposal_approved"))
 }
 
 // TestAllFlashKindsCompile guards against the common refactor

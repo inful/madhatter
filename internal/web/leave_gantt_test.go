@@ -148,7 +148,16 @@ func TestLeaveProposalApprove_KeepsTheZoom(t *testing.T) {
 
 	// Assert — the redirect comes back to the same resolution.
 	require.Equal(t, http.StatusSeeOther, rr.Code)
-	require.Contains(t, rr.Header().Get("Location"), "zoom=month")
+	location := rr.Header().Get("Location")
+	u, err := url.Parse(location)
+	require.NoError(t, err)
+	require.Equal(t, "/admin/leave/queue", u.Path)
+	require.Equal(t, "month", u.Query().Get("zoom"))
+	require.Equal(t, "ok", u.Query().Get("leave_proposal_approved"))
+
+	flash := PopFlash(httptest.NewRequestWithContext(ctx, http.MethodGet, location, nil))
+	require.NotNil(t, flash, "the flash must survive the round-trip")
+	require.Equal(t, FlashKindLeaveProposalApproved, flash.Kind)
 }
 
 // TestParseGanttZoom checks that every level parses and that anything

@@ -14,7 +14,7 @@
 
 - The levels are exactly `day`, `week`, `month`, `quarter` — in that order in the links. `week` is the default; an unrecognised value, `year` included, falls back to it and never fails the page.
 - Row 1 holds the period above the column and links **up** one level; row 2 holds the column's own label and links **down** one level. At the day level the row-2 labels are plain text; at the quarter level the row-1 labels are plain text. No dead links.
-- Every period cell and every column cell carries `id="gantt-period-<the period's first day>"`, so the same period has the same id at every level, and every link carries the fragment of the period it names.
+- Every period cell and every column cell carries `id="gantt-<level>-<the period's first day>"` — the level is the period's own level, so a page's two rows never share an id and the same period has the same id at every level. A cell's own anchor is the fragment its link carries.
 - Week numbers are ISO: 14 December 2026 is `W51`, 28 December 2026 is `W53`, 4 January 2027 is `W01`.
 - The links keep the page's own query parameters (`?status=` on `/leave/requests`) and never the flash payload — the same rule the zoom buttons follow.
 - The axis, the columns' proportionality, the bars and the coverage numbers do not change. The zoom buttons stay, with one fewer.
@@ -108,7 +108,8 @@ Five things the spec implies that no single task's tests would otherwise catch:
       Label string
       // Title is the tooltip.
       Title string
-      // Anchor is the id the cell carries: "gantt-period-2026-12-14".
+      // Anchor is the id the cell carries, and the fragment a link to
+      // it carries: "gantt-week-2026-12-14".
       Anchor string
       // Level is the zoom the cell links to, empty when the period has
       // nowhere to go.
@@ -132,11 +133,11 @@ Five things the spec implies that no single task's tests would otherwise catch:
       axis := ganttAxisFor(t, ganttZoomDay, from, 12)
 
       require.Equal(t, "W51", axis.Periods[0].Label, "the week above the first days")
-      require.Equal(t, "gantt-period-2026-12-14", axis.Periods[0].Anchor)
+      require.Equal(t, "gantt-week-2026-12-14", axis.Periods[0].Anchor)
       require.Equal(t, ganttZoomWeek, axis.Periods[0].Level, "row 1 goes up")
       require.Equal(t, "15", axis.Columns[0].Short)
       require.Empty(t, axis.Columns[0].Level, "nothing below the day view")
-      require.Equal(t, "gantt-period-2026-12-15", axis.Columns[0].Anchor)
+      require.Equal(t, "gantt-day-2026-12-15", axis.Columns[0].Anchor)
   }
 
   func TestGanttPeriods_WeekLevel(t *testing.T) {
@@ -147,7 +148,7 @@ Five things the spec implies that no single task's tests would otherwise catch:
       require.Equal(t, ganttZoomMonth, axis.Periods[0].Level)
       require.Equal(t, "W51", axis.Columns[0].Short, "row 2 is the ISO week")
       require.Equal(t, ganttZoomDay, axis.Columns[0].Level, "row 2 goes down")
-      require.Equal(t, "gantt-period-2026-12-14", axis.Columns[0].Anchor)
+      require.Equal(t, "gantt-week-2026-12-14", axis.Columns[0].Anchor)
   }
 
   func TestGanttPeriods_ISOWeekNumber(t *testing.T) {
@@ -183,10 +184,10 @@ Five things the spec implies that no single task's tests would otherwise catch:
   In `ganttBuildAxis`, after the columns are built:
 
   1. For each column, compute the period above it — the next coarser level's period of the column's first working day — and its key (`ganttPeriodOrigin` at the coarser level, formatted `2006-01-02`).
-  2. Group consecutive columns that share a key. Each group becomes one `ganttPeriod`: `Left` is the first column's `Left`, `Width` the sum of the group's widths, `Anchor` is `"gantt-period-" + key`.
+  2. Group consecutive columns that share a key. Each group becomes one `ganttPeriod`: `Left` is the first column's `Left`, `Width` the sum of the group's widths, `Anchor` is `"gantt-" + the coarser level + "-" + key`.
   3. The label and title come from the coarser level's own labelling: `W<ISO week>` (zero-padded, from `time.Time.ISOWeek()`), the full month name, `Q<n>`, or the year.
   4. `Level` is the coarser zoom, or empty for the quarter level's year row.
-  5. Each column gets its own `Anchor` (`"gantt-period-" + the column's period start`), its `Level` (the zoom below, empty at the day level), and its new `Short`: the ISO week at the week level, unchanged at the day, month and quarter levels.
+  5. Each column gets its own `Anchor` (`"gantt-" + its own level + "-" + the column's period start`), its `Level` (the zoom below, empty at the day level), and its new `Short`: the ISO week at the week level, unchanged at the day, month and quarter levels.
 
   The columns' `Period` / `NewPeriod` fields lose their job — the period row carries that label now. Leave them populated; the template stops rendering them.
 
@@ -238,8 +239,8 @@ Five things the spec implies that no single task's tests would otherwise catch:
       require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
       body := rr.Body.String()
       require.Contains(t, body, "leave-gantt-periods")
-      require.Contains(t, body, `id="gantt-period-2026-12-14"`)
-      require.Contains(t, body, "zoom=week#gantt-period-2026-12-14", "the period links up, to that period")
+      require.Contains(t, body, `id="gantt-week-2026-12-14"`)
+      require.Contains(t, body, "zoom=week#gantt-week-2026-12-14", "the period links up, to that period")
       require.Contains(t, body, "--gantt-periods:")
       require.NotContains(t, body, `class="leave-gantt-column-label" href`, "the day row is not a link")
   }

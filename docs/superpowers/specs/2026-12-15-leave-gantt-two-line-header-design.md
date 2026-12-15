@@ -1,7 +1,7 @@
 # The leave Gantt: a two-line header, and no year view
 
 **Date:** 2026-12-15
-**Status:** design, awaiting approval
+**Status:** design, approved and shipped
 **Touches:** the leave Gantt's header on `/admin/leave/queue` and `/leave/requests`
 
 ## Intent
@@ -77,14 +77,15 @@ rather than under it.
 
 ## The geometry
 
-Nothing about the axis changes. Both rows sit on the column grid that exists
-today — one CSS template, `--gantt-columns`. A period cell is placed on that
-same grid with `grid-column: <first column> / span <how many columns>`, so
-row 1 and row 2 are resolved on one set of tracks and a period cell sits
-exactly over its columns. (An earlier draft gave row 1 its own grid,
-`--gantt-periods`, with percentages summed over the columns a period covers;
-the two grids drifted apart by sub-pixel rounding, so the period cells now
-span the column grid itself.)
+Nothing about the axis changes. Row 2 is the column grid that exists today —
+one CSS template, `--gantt-columns`. Row 1 is still a grid of its own, but it
+uses the same `--gantt-columns` template, so the two grids have identical
+tracks; a period cell is placed on it with
+`grid-column: <first column> / span <how many columns>`, so a cell covers
+exactly its columns. (An earlier draft gave row 1 its own `--gantt-periods`
+template, with percentages summed over the columns a period covers; the two
+grids drifted apart by sub-pixel rounding, so row 1 now reuses the column
+template.)
 
 The gridline overlay draws one line per column. It spans the whole chart, so
 it would cross row 1; row 1 therefore gets an opaque background and a

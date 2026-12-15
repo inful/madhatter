@@ -148,8 +148,8 @@ time.
   of the period it names (`?zoom=week#gantt-week-2026-12-14`), so the chart scrolls to that
   period and the reader keeps their place. At the day level the day label is plain text; at
   the quarter level the year is plain text.
-* The number in the lower line of each column's header is the smallest on-site headcount of
-  those days.
+* The on-site number in the lower line of each column's header is the smallest on-site
+  headcount of those days.
 * A bar per request — dashed amber while nobody has decided, green once approved, grey for
   a declined or withdrawn request — and a bar per approved leave, conference and WFH day.
 * A column marked in red is one the requests waiting for an admin would take under the floor.

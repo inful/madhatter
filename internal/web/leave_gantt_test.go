@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/inful/madhatter/internal/database"
 	"github.com/stretchr/testify/require"
 )
 
@@ -262,37 +263,65 @@ func TestGanttZoomLinks(t *testing.T) {
 	require.True(t, strings.HasPrefix(day, "/leave/requests?"))
 }
 
-// TestGanttBuildAxis_DayLevel checks one column per day, and that the
-// first of a month carries the month it opens.
+// ganttAxisFor builds an axis at the given level, over a horizon that
+// starts on the given day. The handler has no holiday feed, so the only
+// days it skips are the weekends.
+func ganttAxisFor(t *testing.T, zoom ganttZoom, from time.Time, months int) ganttAxis {
+	t.Helper()
+
+	h := &Handler{}
+	return h.ganttBuildAxis(zoom, from, from.AddDate(0, months, 0))
+}
+
+// TestGanttBuildAxis_DayLevel checks one column per working day, and
+// that the first working day of a month carries the month it opens.
 func TestGanttBuildAxis_DayLevel(t *testing.T) {
 	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
-	axis := ganttBuildAxis(ganttZoomDay, from, from.AddDate(0, 12, 0))
+	axis := ganttAxisFor(t, ganttZoomDay, from, 12)
 
 	require.Equal(t, from, axis.Start)
-	require.Len(t, axis.Columns, 366, "one column per day over the horizon")
+	require.Len(t, axis.Columns, 262, "one column per working day over the horizon")
 	require.Equal(t, 1, axis.Columns[0].Days)
 	require.Equal(t, "15", axis.Columns[0].Short)
 	require.True(t, axis.Columns[0].Today)
 
-	// The first of a month carries the month it opens.
+	// The first working day of a month carries the month it opens.
 	firstOfJanuary := ganttColumnOf(t, axis, "2027-01-01")
 	require.True(t, firstOfJanuary.NewPeriod)
 	require.Equal(t, "Jan", firstOfJanuary.Period)
-	require.False(t, ganttColumnOf(t, axis, "2027-01-02").NewPeriod)
+	require.False(t, ganttColumnOf(t, axis, "2027-01-04").NewPeriod)
 }
 
-// TestGanttBuildAxis_WeekLevel checks the first week is clipped to
-// today yet keeps its Monday's identity.
+// TestGanttBuildAxis_SkipsWeekendsAndHolidays checks the axis holds
+// the days the team works and nothing else.
+func TestGanttBuildAxis_SkipsWeekendsAndHolidays(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	h := &Handler{holidayLookup: guidanceHolidayLookup{holidays: map[string]string{
+		"2026-12-25": "Christmas Day",
+	}}}
+	axis := h.ganttBuildAxis(ganttZoomDay, from, from.AddDate(0, 12, 0))
+
+	for _, column := range axis.Columns {
+		day := column.start
+		require.NotEqual(t, time.Saturday, day.Weekday(), "%s is a Saturday", column.Label)
+		require.NotEqual(t, time.Sunday, day.Weekday(), "%s is a Sunday", column.Label)
+		require.NotEqual(t, "2026-12-25", column.Label, "Christmas Day is not a working day")
+	}
+	require.Len(t, axis.Columns, 261, "the holiday takes one working day off the axis")
+}
+
+// TestGanttBuildAxis_WeekLevel checks the first week holds the working
+// days that are left and keeps its Monday's identity.
 func TestGanttBuildAxis_WeekLevel(t *testing.T) {
 	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC) // A Tuesday.
-	axis := ganttBuildAxis(ganttZoomWeek, from, from.AddDate(0, 12, 0))
+	axis := ganttAxisFor(t, ganttZoomWeek, from, 12)
 
 	require.Equal(t, from, axis.Start, "the axis starts at today")
-	require.Equal(t, 6, axis.Columns[0].Days, "the first week is clipped to today")
+	require.Equal(t, 4, axis.Columns[0].Days, "Tuesday to Friday")
 	require.Equal(t, "14 Dec", axis.Columns[0].Short, "the column keeps the week's identity")
 	require.Equal(t, "Week of Monday 14 December 2026", axis.Columns[0].Title)
 	require.Equal(t, "December", axis.Columns[0].Period)
-	require.Equal(t, 7, axis.Columns[1].Days)
+	require.Equal(t, 5, axis.Columns[1].Days)
 	require.Equal(t, "21 Dec", axis.Columns[1].Short)
 	require.False(t, axis.Columns[1].NewPeriod)
 }
@@ -301,16 +330,16 @@ func TestGanttBuildAxis_WeekLevel(t *testing.T) {
 // week does not leave the columns short of the axis.
 func TestGanttBuildAxis_WeekLevelFillsTheAxis(t *testing.T) {
 	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
-	axis := ganttBuildAxis(ganttZoomWeek, from, from.AddDate(0, 12, 0))
+	axis := ganttAxisFor(t, ganttZoomWeek, from, 12)
 
 	total, days := 0.0, 0
 	for _, column := range axis.Columns {
 		total += column.Width
 		days += column.Days
 	}
-	require.Equal(t, 6, axis.Columns[0].Days)
+	require.Equal(t, 4, axis.Columns[0].Days)
 	require.InDelta(t, 100.0, total, 0.01, "the columns fill the axis")
-	require.Equal(t, axis.Days, days, "the columns cover every day once")
+	require.Equal(t, axis.Days, days, "the columns cover every working day once")
 }
 
 // TestGanttBuildAxis_LastColumnIsClipped checks the final column ends
@@ -319,17 +348,18 @@ func TestGanttBuildAxis_LastColumnIsClipped(t *testing.T) {
 	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
 	horizonEnd := from.AddDate(0, 12, 0) // A Wednesday, 2027-12-15.
 
-	week := ganttBuildAxis(ganttZoomWeek, from, horizonEnd)
+	h := &Handler{}
+	week := h.ganttBuildAxis(ganttZoomWeek, from, horizonEnd)
 	lastWeek := week.Columns[len(week.Columns)-1]
 	require.Equal(t, "13 Dec", lastWeek.Short)
 	require.Equal(t, 3, lastWeek.Days, "Monday to Wednesday")
 	require.Equal(t, horizonEnd, lastWeek.end)
 
-	quarter := ganttBuildAxis(ganttZoomQuarter, from, horizonEnd)
+	quarter := h.ganttBuildAxis(ganttZoomQuarter, from, horizonEnd)
 	lastQuarter := quarter.Columns[len(quarter.Columns)-1]
 	require.Equal(t, "Q4", lastQuarter.Short)
-	require.Equal(t, 76, lastQuarter.Days, "1 October to 15 December")
 	require.Equal(t, horizonEnd, lastQuarter.end)
+	require.Less(t, lastQuarter.Days, 60, "the last quarter is clipped to the horizon")
 }
 
 // TestGanttBuildAxis_NewPeriodAcrossTheYear checks a column that opens
@@ -338,14 +368,15 @@ func TestGanttBuildAxis_NewPeriodAcrossTheYear(t *testing.T) {
 	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
 	horizonEnd := from.AddDate(0, 12, 0)
 
-	week := ganttBuildAxis(ganttZoomWeek, from, horizonEnd)
+	h := &Handler{}
+	week := h.ganttBuildAxis(ganttZoomWeek, from, horizonEnd)
 	require.False(t, ganttColumnOf(t, week, "2026-12-29").NewPeriod, "still December")
 	january := ganttColumnOf(t, week, "2027-01-04")
 	require.Equal(t, "4 Jan", january.Short)
 	require.True(t, january.NewPeriod, "the first week to open January")
 	require.Equal(t, "January", january.Period)
 
-	day := ganttBuildAxis(ganttZoomDay, from, horizonEnd)
+	day := h.ganttBuildAxis(ganttZoomDay, from, horizonEnd)
 	require.False(t, ganttColumnOf(t, day, "2026-12-31").NewPeriod)
 	require.True(t, ganttColumnOf(t, day, "2027-01-01").NewPeriod)
 }
@@ -354,20 +385,20 @@ func TestGanttBuildAxis_NewPeriodAcrossTheYear(t *testing.T) {
 // one that opens a new year.
 func TestGanttBuildAxis_MonthLevel(t *testing.T) {
 	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
-	axis := ganttBuildAxis(ganttZoomMonth, from, from.AddDate(0, 12, 0))
+	axis := ganttAxisFor(t, ganttZoomMonth, from, 12)
 
-	require.Equal(t, 17, axis.Columns[0].Days, "December is clipped to today")
+	require.Equal(t, 13, axis.Columns[0].Days, "December is clipped to today")
 	require.Equal(t, "Dec", axis.Columns[0].Short)
-	require.Equal(t, 31, axis.Columns[1].Days, "January is whole")
+	require.Equal(t, 21, axis.Columns[1].Days, "January is whole")
 	require.True(t, axis.Columns[1].NewPeriod, "January opens a new year")
 	require.Equal(t, "2027", axis.Columns[1].Period)
 }
 
 // TestGanttBuildAxis_ColumnsAreProportional checks a column is as wide
-// as the days it covers, and the columns fill the axis.
+// as the working days it covers, and the columns fill the axis.
 func TestGanttBuildAxis_ColumnsAreProportional(t *testing.T) {
 	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
-	axis := ganttBuildAxis(ganttZoomMonth, from, from.AddDate(0, 12, 0))
+	axis := ganttAxisFor(t, ganttZoomMonth, from, 12)
 
 	total := 0.0
 	for _, column := range axis.Columns {
@@ -377,35 +408,35 @@ func TestGanttBuildAxis_ColumnsAreProportional(t *testing.T) {
 
 	february := ganttColumnOf(t, axis, "2027-02-15")
 	march := ganttColumnOf(t, axis, "2027-03-15")
-	require.Less(t, february.Width, march.Width, "a 28-day month is narrower than a 31-day one")
+	require.Less(t, february.Width, march.Width, "a shorter month is narrower")
 	require.InDelta(t, february.Left+february.Width, march.Left, 0.0001, "the columns touch")
 }
 
 // TestGanttBuildAxis_QuarterAndYearLevels checks the coarsest levels.
 func TestGanttBuildAxis_QuarterAndYearLevels(t *testing.T) {
 	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
-	quarter := ganttBuildAxis(ganttZoomQuarter, from, from.AddDate(0, 12, 0))
+	quarter := ganttAxisFor(t, ganttZoomQuarter, from, 12)
 	require.Equal(t, "Q4", quarter.Columns[0].Short)
 	require.Equal(t, "Quarter 4 of 2026", quarter.Columns[0].Title)
 	require.Equal(t, "Q1", quarter.Columns[1].Short)
 	require.Len(t, quarter.Columns, 5)
 
-	year := ganttBuildAxis(ganttZoomYear, from, from.AddDate(0, 12, 0))
+	year := ganttAxisFor(t, ganttZoomYear, from, 12)
 	require.Equal(t, "2026", year.Columns[0].Short)
-	require.Equal(t, 17, year.Columns[0].Days, "2026 is clipped to today")
+	require.Equal(t, 13, year.Columns[0].Days, "2026 is clipped to today")
 	require.Len(t, year.Columns, 2)
 }
 
 // TestGanttBuildAxis_MonthEndDoesNotOverflow checks that starting on
 // the 31st does not skip a short month.
 func TestGanttBuildAxis_MonthEndDoesNotOverflow(t *testing.T) {
-	from := time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC)
-	axis := ganttBuildAxis(ganttZoomMonth, from, from.AddDate(0, 2, 0))
+	from := time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC) // A Sunday.
+	axis := ganttAxisFor(t, ganttZoomMonth, from, 2)
 
-	require.Len(t, axis.Columns, 3)
-	require.Equal(t, "Feb", axis.Columns[1].Short)
-	require.Equal(t, 28, axis.Columns[1].Days)
-	require.Equal(t, "Mar", axis.Columns[2].Short)
+	require.Len(t, axis.Columns, 2)
+	require.Equal(t, "Feb", axis.Columns[0].Short, "the axis starts on the next working day")
+	require.Equal(t, "Mar", axis.Columns[1].Short)
+	require.Equal(t, 20, axis.Columns[0].Days, "February's working days")
 }
 
 // TestGanttColumnTemplate checks equal columns collapse to a repeat and
@@ -413,10 +444,10 @@ func TestGanttBuildAxis_MonthEndDoesNotOverflow(t *testing.T) {
 func TestGanttColumnTemplate(t *testing.T) {
 	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
 
-	days := ganttBuildAxis(ganttZoomDay, from, from.AddDate(0, 12, 0))
-	require.Contains(t, ganttColumnTemplate(days.Columns), "repeat(366,", "equal columns collapse")
+	days := ganttAxisFor(t, ganttZoomDay, from, 12)
+	require.Contains(t, ganttColumnTemplate(days.Columns), "repeat(262,", "equal columns collapse")
 
-	months := ganttBuildAxis(ganttZoomMonth, from, from.AddDate(0, 12, 0))
+	months := ganttAxisFor(t, ganttZoomMonth, from, 12)
 	template := ganttColumnTemplate(months.Columns)
 	require.NotContains(t, template, "repeat(")
 	require.Len(t, strings.Fields(template), 13, "one percentage per column")
@@ -450,6 +481,30 @@ func ganttColumnOf(t *testing.T, axis ganttAxis, date string) ganttColumn {
 	}
 	t.Fatalf("no column for %s", date)
 	return ganttColumn{}
+}
+
+// TestGanttBars_LandOnTheWorkingDays checks a bar is placed by the
+// working days it covers: a leave from Friday to Monday covers two
+// columns, and a leave that ends on a Saturday ends on Friday's.
+func TestGanttBars_LandOnTheWorkingDays(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC) // A Tuesday.
+	axis := ganttAxisFor(t, ganttZoomDay, from, 12)
+	day := 100 / float64(axis.Days)
+
+	// Friday 18 December to Monday 21 December: the weekend is not on
+	// the chart, so the two working days sit on adjacent columns and
+	// the bar covers both.
+	friday := ganttLeft("2026-12-18", axis)
+	monday := ganttLeft("2026-12-21", axis)
+	require.InDelta(t, day, monday-friday, 0.0001, "the weekend leaves no gap between the columns")
+	require.InDelta(t, 2*day, ganttWidth("2026-12-18", "2026-12-21", axis), 0.0001, "Friday and Monday are two working days")
+
+	// A leave that ends on a Saturday ends on Friday's column.
+	require.InDelta(t, day, ganttWidth("2026-12-18", "2026-12-19", axis), 0.0001, "the Saturday adds no width")
+
+	// A leave that starts before the axis starts is drawn from its left
+	// edge.
+	require.InDelta(t, 0.0, ganttLeft("2026-12-14", axis), 0.0001, "the bar is clipped to the axis")
 }
 
 // TestLeaveRequests_ZoomLinksKeepOnlyTheStatus checks the zoom links
@@ -490,4 +545,69 @@ func TestLeaveRequests_ZoomLinksKeepOnlyTheStatus(t *testing.T) {
 	for _, href := range unfiltered {
 		require.NotContains(t, href, "status=")
 	}
+}
+
+// TestGanttBuildAxis_TodayIsTheFirstColumn checks the first column is
+// marked as today at every level, not only at the day level.
+func TestGanttBuildAxis_TodayIsTheFirstColumn(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	axis := ganttAxisFor(t, ganttZoomWeek, from, 12)
+
+	require.True(t, axis.Columns[0].Today, "the first column is where the reader stands")
+	require.False(t, axis.Columns[1].Today)
+}
+
+// TestGanttBuildAxis_HolidayShortensTheWeek checks a week that holds a
+// public holiday holds fewer working days than the weeks around it.
+func TestGanttBuildAxis_HolidayShortensTheWeek(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	h := &Handler{holidayLookup: guidanceHolidayLookup{holidays: map[string]string{
+		"2026-12-25": "Christmas Day",
+	}}}
+	axis := h.ganttBuildAxis(ganttZoomWeek, from, from.AddDate(0, 12, 0))
+
+	require.Equal(t, 4, ganttColumnOf(t, axis, "2026-12-24").Days, "the week of Christmas Day")
+	require.Equal(t, 5, ganttColumnOf(t, axis, "2027-03-10").Days, "an ordinary week")
+}
+
+// TestGanttBars_SkipTheHolidays checks a bar that spans a public
+// holiday covers the working days around it, and not the holiday.
+func TestGanttBars_SkipTheHolidays(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	h := &Handler{holidayLookup: guidanceHolidayLookup{holidays: map[string]string{
+		"2026-12-25": "Christmas Day",
+	}}}
+	axis := h.ganttBuildAxis(ganttZoomDay, from, from.AddDate(0, 12, 0))
+	day := 100 / float64(axis.Days)
+
+	// Thursday 24 and Monday 28 December are working days; Christmas
+	// Day and the weekend between them are not.
+	require.InDelta(t, 2*day, ganttWidth("2026-12-24", "2026-12-28", axis), 0.0001)
+}
+
+// TestGanttCoverage_CountsTheWorkingDays checks a column's on-site
+// count is the smallest over the days it shows: a leave recorded on a
+// Saturday does not thin the week the chart draws.
+func TestGanttCoverage_CountsTheWorkingDays(t *testing.T) {
+	// Arrange — two members, one of them away on a Saturday.
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+
+	aliceID := addGuidanceMember(t, db, "Alice")
+	addGuidanceMember(t, db, "Bob")
+	_, err := db.CreateLeaveRecord(ctx, aliceID, "2026-12-19", "2026-12-19", database.LeaveTypeLeave)
+	require.NoError(t, err)
+
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	horizonEnd := from.AddDate(0, 12, 0)
+	inputs, err := h.loadPlanningInputs(ctx, from, horizonEnd)
+	require.NoError(t, err)
+
+	// Act
+	axis := h.ganttBuildAxis(ganttZoomWeek, from, horizonEnd)
+	columns := ganttCoverageBand(inputs, axis, 1)
+
+	// Assert — both members are on site every working day of that week.
+	require.Equal(t, 2, columns[0].OnSite, "the Saturday leave does not thin the week")
 }

@@ -1,0 +1,107 @@
+# The leave Gantt: a two-line header, and no year view
+
+**Date:** 2026-12-15
+**Status:** design, awaiting approval
+**Touches:** the leave Gantt's header on `/admin/leave/queue` and `/leave/requests`
+
+## Intent
+
+The chart's header is one row of column labels. A reader looking at the day
+view sees bare day numbers with no sense of which week they are in; a reader
+looking at the week view sees bare dates with no sense of the month. The
+labels carry no way to move between resolutions, either — only the button
+group in the card header does that, away from the data.
+
+The header gains a second line: the period above, above the column it covers.
+Both lines are links, so the chart itself is the navigation.
+
+The year view is dropped: at the default 12-month horizon it is two columns
+that say nothing a quarter does not.
+
+## The levels
+
+`day`, `week`, `month`, `quarter`. The buttons become Day / Week / Month /
+Quarter. `?zoom=year` — and any other unrecognised value — falls back to the
+week view, exactly as an unknown value does today, so an old bookmark still
+renders.
+
+## The header
+
+Two rows, stacked, over the member lanes:
+
+```
+│      W51       │      W52       │  ← row 1: the period above
+│ 15 │ 16 │ 17 │ 18 │ 21 │ 22 │ 23 │  ← row 2: the columns
+```
+
+**Row 1 holds the period above the column, row 2 the column's own label.** A
+cell in row 1 spans the columns it covers; a cell in row 2 is one column.
+
+| View | Row 1 | Row 1 goes to | Row 2 | Row 2 goes to |
+|---|---|---|---|---|
+| day | the ISO week, `W51` | the week view | the day of the month, `15` | nothing below — plain text |
+| week | the month name, `December` | the month view | the ISO week, `W51` | the day view |
+| month | the quarter, `Q4` | the quarter view | the month, `Dec` | the week view |
+| quarter | the year, `2026` | nothing above — plain text | the quarter, `Q4` | the month view |
+
+So row 1 goes **up** one level and row 2 goes **down** one level, and at the
+two ends the label that has nowhere to go is plain text rather than a dead
+link.
+
+The on-site and pending counts stay in row 2, under the column's label, with
+the tooltips they have today. Row 1's cells carry the period's name and say
+where the link goes.
+
+## Keeping the reader's place
+
+The window is always the whole planning horizon, so a level switch on its own
+re-opens the chart scrolled to the left. Every link therefore carries a
+fragment to the period it names:
+
+```
+?zoom=week#gantt-period-2026-12-14
+```
+
+Every period cell — in either row — carries `id="gantt-period-<the period's
+first day>"`, so the same period has the same id at every level. The browser
+scrolls the chart to it. The cells get `scroll-margin-left` equal to the
+member column's width, so the target lands beside the sticky member column
+rather than under it.
+
+## The geometry
+
+Nothing about the axis changes. Row 2 is the column grid that exists today —
+one CSS template, `--gantt-columns`. Row 1 is a second grid over the same
+track width, with one track per period: `--gantt-periods`, the same
+percentages summed over the columns a period covers. Both rows are the same
+total width, so a period cell sits exactly over its columns.
+
+The gridline overlay draws one line per column. It spans the whole chart, so
+it would cross row 1; row 1 therefore gets an opaque background and a
+`z-index` above the overlay, and draws its own boundaries at the period edges.
+
+## What does not change
+
+- The axis, the columns' proportionality, the bars, the coverage numbers.
+- The zoom buttons: they stay, with one fewer.
+- The planning board, the guidance table, the request flow.
+
+## What goes
+
+- The year level: its constant, its labels, its column-width, its tests.
+- `?zoom=year` stops being a level and becomes an unknown value.
+
+## Tests
+
+- The header renders two rows at every level, and the row-1 labels are what
+  the table above says for that level.
+- A row-1 link points at the level above and carries the fragment of the
+  period it names; a row-2 link points at the level below.
+- At the day level the row-2 labels are plain text, and at the quarter level
+  the row-1 labels are.
+- The ISO week number: 14 December 2026 is `W51`, 28 December 2026 is `W53`,
+  and 4 January 2027 is `W01` — the ISO year rolls while the calendar year
+  has not.
+- `?zoom=year` renders the week view, not an error.
+- The period grid tiles the axis: the periods' widths sum to 100% and a
+  period's cell starts where its first column does.

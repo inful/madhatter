@@ -228,7 +228,7 @@ func (h *Handler) handleLeaveProposalQueue(w http.ResponseWriter, r *http.Reques
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}
-	gantt.ZoomLevels = ganttZoomLinks("/admin/leave/queue", zoom, r.URL.Query())
+	gantt.ZoomLevels = ganttZoomLinks("/admin/leave/queue", zoom, nil)
 
 	rows := make([]proposalRow, 0, len(proposals))
 	for i := range proposals {

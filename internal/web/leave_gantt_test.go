@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -107,7 +108,8 @@ func TestLeaveGantt_RendersTheZoomControl(t *testing.T) {
 	require.Contains(t, body, "zoom=quarter")
 	require.Contains(t, body, "leave-gantt-column", "the columns are drawn")
 	require.Contains(t, body, "--gantt-columns:", "the columns carry their grid template")
-	require.Contains(t, body, "smallest on-site headcount of that month", "the help names the level's unit")
+	require.Contains(t, body, "smallest on-site headcount over the days it covers", "the help names the span")
+	require.Contains(t, body, `name="zoom" value="month"`, "the decision forms carry the level")
 }
 
 // TestLeaveGantt_UnknownZoomFallsBackToWeek checks a bad parameter
@@ -126,7 +128,7 @@ func TestLeaveGantt_UnknownZoomFallsBackToWeek(t *testing.T) {
 
 	// Assert
 	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
-	require.Contains(t, rr.Body.String(), "smallest on-site headcount of that week")
+	require.Contains(t, rr.Body.String(), "A red week is one")
 }
 
 func TestLeaveProposalApprove_KeepsTheZoom(t *testing.T) {
@@ -158,6 +160,52 @@ func TestLeaveProposalApprove_KeepsTheZoom(t *testing.T) {
 	flash := PopFlash(httptest.NewRequestWithContext(ctx, http.MethodGet, location, nil))
 	require.NotNil(t, flash, "the flash must survive the round-trip")
 	require.Equal(t, FlashKindLeaveProposalApproved, flash.Kind)
+
+	// The queue at that URL must not hand the flash on to its zoom links.
+	page := httptest.NewRequestWithContext(ctx, http.MethodGet, location, nil)
+	page = withUser(page, "admin@example.com", "Admin", true)
+	pageRR := httptest.NewRecorder()
+	h.handleLeaveProposalQueue(pageRR, page)
+	require.Equal(t, http.StatusOK, pageRR.Code, "body=%s", pageRR.Body.String())
+	body := pageRR.Body.String()
+	require.Contains(t, body, "zoom=quarter", "the zoom links are drawn")
+	hrefs := regexp.MustCompile(`href="/admin/leave/queue\?[^"]*zoom=[^"]*"`).FindAllString(body, -1)
+	require.Len(t, hrefs, len(ganttZoomLevels))
+	for _, href := range hrefs {
+		require.NotContains(t, href, "leave_proposal_approved", "no zoom link replays the flash")
+	}
+}
+
+func TestLeaveProposalDeny_KeepsTheZoom(t *testing.T) {
+	// Arrange — an admin declines a request from the month view.
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+
+	aliceID := addGuidanceMember(t, db, "Alice")
+	proposal := createTestProposal(t, db, aliceID, "2027-03-01", "2027-03-02")
+
+	form := url.Values{"zoom": {"month"}, "denial_reason": {"Cover needed"}}
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/leave/proposals/"+proposal+"/deny", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req = withChiParam(req, proposal)
+	req = withUser(req, "admin@example.com", "Admin", true)
+	rr := httptest.NewRecorder()
+	h.handleLeaveProposalDeny(rr, req)
+
+	// Assert — the redirect comes back to the same resolution.
+	require.Equal(t, http.StatusSeeOther, rr.Code)
+	location := rr.Header().Get("Location")
+	u, err := url.Parse(location)
+	require.NoError(t, err)
+	require.Equal(t, "/admin/leave/queue", u.Path)
+	require.Equal(t, "month", u.Query().Get("zoom"))
+	require.Equal(t, "ok", u.Query().Get("leave_proposal_denied"))
+
+	flash := PopFlash(httptest.NewRequestWithContext(ctx, http.MethodGet, location, nil))
+	require.NotNil(t, flash, "the flash must survive the round-trip")
+	require.Equal(t, FlashKindLeaveProposalDenied, flash.Kind)
 }
 
 // TestParseGanttZoom checks that every level parses and that anything
@@ -387,4 +435,34 @@ func ganttColumnOf(t *testing.T, axis ganttAxis, date string) ganttColumn {
 	}
 	t.Fatalf("no column for %s", date)
 	return ganttColumn{}
+}
+
+// TestLeaveRequests_ZoomLinksKeepOnlyTheStatus checks the zoom links
+// carry the status filter and nothing else of the page's query.
+func TestLeaveRequests_ZoomLinksKeepOnlyTheStatus(t *testing.T) {
+	ctx := context.Background()
+	_, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+
+	hrefs := func(target string) []string {
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+		req = withUser(req, "alice@example.com", "Alice", false)
+		rr := httptest.NewRecorder()
+		h.handleLeaveRequests(rr, req)
+		require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+		return regexp.MustCompile(`href="/leave/requests\?[^"]*zoom=[^"]*"`).FindAllString(rr.Body.String(), -1)
+	}
+
+	filtered := hrefs("/leave/requests?status=proposed&leave_proposal_approved=ok&zoom=month")
+	require.Len(t, filtered, len(ganttZoomLevels))
+	for _, href := range filtered {
+		require.Contains(t, href, "status=proposed")
+		require.NotContains(t, href, "leave_proposal_approved")
+	}
+
+	unfiltered := hrefs("/leave/requests?zoom=month")
+	require.Len(t, unfiltered, len(ganttZoomLevels))
+	for _, href := range unfiltered {
+		require.NotContains(t, href, "status=")
+	}
 }

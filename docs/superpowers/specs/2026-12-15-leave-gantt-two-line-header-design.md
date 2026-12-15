@@ -13,7 +13,7 @@ labels carry no way to move between resolutions, either — only the button
 group in the card header does that, away from the data.
 
 The header gains a second line: the period above, above the column it covers.
-Both lines are links, so the chart itself is the navigation.
+Both lines are links wherever there is a level to go to, so the chart itself is the navigation.
 
 The year view is dropped: at the default 12-month horizon it is two columns
 that say nothing a quarter does not.
@@ -68,12 +68,20 @@ day>"`: `gantt-week-2026-12-14`, `gantt-quarter-2026-10-01`,
 column cell can start on the same day — the Q4 cell and the October column
 both start on 1 October — and ids must be unique on a page. A page's two rows
 hold two different levels, so no two cells share an id, while the same period
-has the same id at every zoom. A cell's own anchor is also the fragment its
-link carries: the week in the day view's row 1 and the week's column in the
-week view's row 2 are both `gantt-week-2026-12-14`, so a link up or down
-lands on the cell it names. The browser scrolls the chart to it. The cells get `scroll-margin-left` equal to the
-member column's width, so the target lands beside the sticky member column
-rather than under it.
+has the same id at every zoom. The browser scrolls the chart to the fragment's
+cell. The cells get `scroll-margin-left` equal to the member column's width,
+so the target lands beside the sticky member column rather than under it.
+
+A link **up** (row 1) carries the cell's own anchor: the week in the day
+view's row 1 and the week's column in the week view's row 2 are both
+`gantt-week-2026-12-14`, and the coarser view always has a column for the
+period. A link **down** (row 2) does not: the finer view may have no cell with
+this column's anchor — when the horizon ends in the first days of a month, the
+last month's column exists, but the cut-off week at the end starts in the
+previous month, so the week view has no `gantt-month-…` cell for it. The link
+carries the anchor of the finer view's **column** that holds this column's
+first working day, which always exists. The row-1 ids stay on the page as
+deep-link targets for a reader's own bookmark.
 
 ## The geometry
 

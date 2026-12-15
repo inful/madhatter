@@ -135,7 +135,7 @@ states and the same on-site floor, seen across the whole horizon instead of one 
 time.
 
 * One lane per team member, one column per day, week, month or quarter, chosen by the
-  reader from the buttons in the chart's header (`?zoom=`, default `week`; an unrecognised
+  reader from the buttons above the chart (`?zoom=`, default `week`; an unrecognised
   value shows the week view). The window is always the whole planning horizon; zooming
   changes the resolution, not the span. The chart counts the days the team works — weekends
   and public holidays are not days on it — and a column is as wide as the working days it
@@ -144,9 +144,9 @@ time.
   number (`W51`), the full month name, the quarter (`Q4`) or the year — and the lower line
   is the column's own label (a day, an ISO week number such as `W51`, a short month name,
   or `Q4`), with the on-site and pending counts under it. Where there is another level in
-  that direction the label is a link that changes the resolution and carries the fragment
-  of the period it names (`?zoom=week#gantt-week-2026-12-14`), so the chart scrolls to that
-  period and the reader keeps their place. At the day level the day label is plain text; at
+  that direction the label is a link that changes the resolution and carries a fragment
+  (`?zoom=week#gantt-week-2026-12-14`), so the chart scrolls to the same place in the new
+  resolution and the reader keeps their place. At the day level the day label is plain text; at
   the quarter level the year is plain text.
 * The on-site number in the lower line of each column's header is the smallest on-site
   headcount of those days.

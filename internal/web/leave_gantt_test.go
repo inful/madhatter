@@ -92,7 +92,8 @@ func TestLeaveGantt_RendersTheZoomControl(t *testing.T) {
 	defer cleanup()
 
 	aliceID := addGuidanceMember(t, db, "Alice")
-	createTestProposal(t, db, aliceID, "2027-03-01", "2027-03-02")
+	first := createTestProposal(t, db, aliceID, "2027-03-01", "2027-03-02")
+	second := createTestProposal(t, db, aliceID, "2027-04-05", "2027-04-06")
 
 	// Act
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/admin/leave/queue?zoom=month", nil)
@@ -109,7 +110,18 @@ func TestLeaveGantt_RendersTheZoomControl(t *testing.T) {
 	require.Contains(t, body, "leave-gantt-column", "the columns are drawn")
 	require.Contains(t, body, "--gantt-columns:", "the columns carry their grid template")
 	require.Contains(t, body, "smallest on-site headcount over the days it covers", "the help names the span")
-	require.Contains(t, body, `name="zoom" value="month"`, "the decision forms carry the level")
+
+	// Each card's approve and deny forms carry the level on their own, so
+	// dropping either input fails here.
+	zoomInput := `name="zoom" value="month"`
+	for _, id := range []string{first, second} {
+		for _, action := range []string{"approve", "deny"} {
+			form := regexp.MustCompile(`(?s)<form[^>]*action="/leave/proposals/` + id + `/` + action + `".*?</form>`).FindString(body)
+			require.NotEmpty(t, form, "the %s form of %s is drawn", action, id)
+			require.Contains(t, form, zoomInput, "the %s form of %s carries the level", action, id)
+		}
+	}
+	require.Equal(t, 4, strings.Count(body, `name="zoom"`), "two cards, two forms each, and no other zoom input")
 }
 
 // TestLeaveGantt_UnknownZoomFallsBackToWeek checks a bad parameter
@@ -452,6 +464,16 @@ func TestLeaveRequests_ZoomLinksKeepOnlyTheStatus(t *testing.T) {
 		require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
 		return regexp.MustCompile(`href="/leave/requests\?[^"]*zoom=[^"]*"`).FindAllString(rr.Body.String(), -1)
 	}
+
+	// The filter form carries the level, or the next filter snaps back to week.
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/leave/requests?zoom=month", nil)
+	req = withUser(req, "alice@example.com", "Alice", false)
+	rr := httptest.NewRecorder()
+	h.handleLeaveRequests(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+	filterForm := regexp.MustCompile(`(?s)<form[^>]*action="/leave/requests".*?</form>`).FindString(rr.Body.String())
+	require.NotEmpty(t, filterForm, "the status filter form is drawn")
+	require.Contains(t, filterForm, `<input type="hidden" name="zoom" value="month">`)
 
 	filtered := hrefs("/leave/requests?status=proposed&leave_proposal_approved=ok&zoom=month")
 	require.Len(t, filtered, len(ganttZoomLevels))

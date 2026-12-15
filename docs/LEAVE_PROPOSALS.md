@@ -185,6 +185,5 @@ alone.
 - A request is never auto-approved, and never auto-declined.
 - The sick-leave path (`/leave/report-sick`) does not use the request flow: the person is
   already away, and the day is already short.
-- The CLI (`support-rota leave report`) and the admin API paths write leave directly —
-  an admin's decision is its own approval.
+- The admin API paths write leave directly — an admin's decision is its own approval.
 - Proposed leave does not appear in the calendar feeds. Only approved leave does.

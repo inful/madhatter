@@ -98,15 +98,13 @@ on tag builds.
 
 #### 4. Report Leave
 ```bash
-# Via CLI
-./support-rota leave report alice@example.com <YYYY-MM-DD> <YYYY-MM-DD>
-
 # Via Web Interface
 # Navigate to /leave/report (requires login)
 ```
 
-The CLI always records `LeaveTypeLeave`; for conference leave, use
-the web form at `/leave/report`. The end date is inclusive.
+A request filed here waits for an admin to approve it â€” see
+[leave requests](#leave-requests). For conference leave, use the same
+form. The end date is inclusive.
 
 #### 5. Create Calendar Subscription
 ```bash
@@ -574,8 +572,6 @@ The full route table is in [`internal/web/routes.go`](internal/web/routes.go) â€
 
 ### Leave Management
 ```bash
-# Always records LeaveTypeLeave; for conference leave use the web form.
-./support-rota leave report email@example.com <YYYY-MM-DD> <YYYY-MM-DD>
 ./support-rota leave list
 ```
 

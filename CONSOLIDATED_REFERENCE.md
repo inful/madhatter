@@ -171,10 +171,6 @@ and quotas are unchanged.
 
 ### Leave Management
 ```bash
-# Report leave (always records LeaveTypeLeave; for conference leave
-# use the web form at /leave/report).
-./support-rota leave report alice@example.com <YYYY-MM-DD> <YYYY-MM-DD>
-
 # List all leave records
 ./support-rota leave list
 ```

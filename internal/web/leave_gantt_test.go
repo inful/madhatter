@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -76,6 +78,40 @@ func TestLeaveGantt_RendersOnTheRequestsPage(t *testing.T) {
 	body := rr.Body.String()
 	require.Contains(t, body, "leave-gantt", "the chart is on the page")
 	require.Contains(t, body, "leave-gantt-proposed", "the request is drawn as a bar")
+}
+
+func TestParseGanttZoom(t *testing.T) {
+	cases := map[string]ganttZoom{
+		"day": ganttZoomDay, "week": ganttZoomWeek, "month": ganttZoomMonth,
+		"quarter": ganttZoomQuarter, "year": ganttZoomYear,
+		"": ganttZoomWeek, "fortnight": ganttZoomWeek, "DAY": ganttZoomWeek,
+	}
+	for value, want := range cases {
+		require.Equal(t, want, parseGanttZoom(value), "zoom=%q", value)
+	}
+}
+
+func TestGanttZoomLabels(t *testing.T) {
+	require.Equal(t, "day", ganttZoomDay.unit())
+	require.Equal(t, "Quarter", ganttZoomQuarter.label())
+	require.InDelta(t, 3.1, ganttZoomWeek.baseWidthRem(), 0.0001)
+}
+
+func TestGanttZoomLinks(t *testing.T) {
+	keep := url.Values{"status": {"proposed"}, "zoom": {"week"}}
+	links := ganttZoomLinks("/leave/requests", ganttZoomMonth, keep)
+
+	require.Len(t, links, len(ganttZoomLevels))
+	require.Equal(t, ganttZoomDay, links[0].Level)
+	require.Equal(t, "Day", links[0].Label)
+	require.True(t, links[2].Active, "the current level is marked")
+	require.False(t, links[0].Active)
+
+	day := links[0].Href
+	require.Contains(t, day, "zoom=day")
+	require.Contains(t, day, "status=proposed", "the other parameters survive")
+	require.NotContains(t, day, "zoom=week", "the stale zoom is replaced")
+	require.True(t, strings.HasPrefix(day, "/leave/requests?"))
 }
 
 // ganttLane is the lane of one member.

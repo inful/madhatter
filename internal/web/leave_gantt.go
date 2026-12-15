@@ -3,7 +3,10 @@ package web
 import (
 	"context"
 	"fmt"
+	"maps"
+	"net/url"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
@@ -28,7 +31,106 @@ const (
 	ganttHoursPerDay = 24
 	// ganttPercent is the scale the bars are placed on.
 	ganttPercent = 100
+	// ganttDayWidthRem, ganttWeekWidthRem, ganttMonthWidthRem,
+	// ganttQuarterWidthRem and ganttYearWidthRem are the columns'
+	// base widths at each zoom level.
+	ganttDayWidthRem     = 1.4
+	ganttWeekWidthRem    = 3.1
+	ganttMonthWidthRem   = 5.0
+	ganttQuarterWidthRem = 12.0
+	ganttYearWidthRem    = 24.0
 )
+
+// ganttZoom is the unit of the chart's time axis: one column is one
+// day, one week, one month, one quarter or one year.
+type ganttZoom string
+
+const (
+	ganttZoomDay     ganttZoom = "day"
+	ganttZoomWeek    ganttZoom = "week"
+	ganttZoomMonth   ganttZoom = "month"
+	ganttZoomQuarter ganttZoom = "quarter"
+	ganttZoomYear    ganttZoom = "year"
+
+	// ganttZoomDefault is the level a page shows when it does not
+	// ask for one. It is the week view the chart has always had.
+	ganttZoomDefault = ganttZoomWeek
+)
+
+// ganttZoomLevels are the levels the chart offers, in the order they
+// are shown.
+var ganttZoomLevels = []ganttZoom{ganttZoomDay, ganttZoomWeek, ganttZoomMonth, ganttZoomQuarter, ganttZoomYear}
+
+// unit is the level's name on the time axis.
+func (z ganttZoom) unit() string {
+	switch z {
+	case ganttZoomDay, ganttZoomWeek, ganttZoomMonth, ganttZoomQuarter, ganttZoomYear:
+		return string(z)
+	default:
+		return string(ganttZoomDefault)
+	}
+}
+
+// label is the level's name for the zoom control.
+func (z ganttZoom) label() string {
+	return strings.ToUpper(z.unit()[:1]) + z.unit()[1:]
+}
+
+// baseWidthRem is the width of an average column at this level.
+func (z ganttZoom) baseWidthRem() float64 {
+	switch z {
+	case ganttZoomDay:
+		return ganttDayWidthRem
+	case ganttZoomWeek:
+		return ganttWeekWidthRem
+	case ganttZoomMonth:
+		return ganttMonthWidthRem
+	case ganttZoomQuarter:
+		return ganttQuarterWidthRem
+	case ganttZoomYear:
+		return ganttYearWidthRem
+	default:
+		return ganttWeekWidthRem
+	}
+}
+
+// parseGanttZoom returns the level, or the default for anything else —
+// a bad parameter must never fail the page.
+func parseGanttZoom(value string) ganttZoom {
+	for _, level := range ganttZoomLevels {
+		if string(level) == value {
+			return level
+		}
+	}
+	return ganttZoomDefault
+}
+
+// ganttZoomLink is one button of the zoom control.
+type ganttZoomLink struct {
+	Level  ganttZoom
+	Label  string
+	Href   string
+	Active bool
+}
+
+// ganttZoomLinks builds the zoom buttons for a page. The page's own
+// query parameters are kept, so a status filter survives a zoom
+// change.
+func ganttZoomLinks(path string, current ganttZoom, keep url.Values) []ganttZoomLink {
+	links := make([]ganttZoomLink, 0, len(ganttZoomLevels))
+	for _, level := range ganttZoomLevels {
+		query := url.Values{}
+		maps.Copy(query, keep)
+		query.Set("zoom", string(level))
+		links = append(links, ganttZoomLink{
+			Level:  level,
+			Label:  level.label(),
+			Href:   path + "?" + query.Encode(),
+			Active: level == current,
+		})
+	}
+	return links
+}
 
 // ganttBar is one bar on a member's lane.
 type ganttBar struct {

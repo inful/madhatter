@@ -41,6 +41,15 @@ func parseTemplates() (*template.Template, error) {
 			//nolint:gosec // The numbers are computed floats, not input.
 			return template.CSS(fmt.Sprintf("left: %.4f%%; width: %.4f%%;", left, width))
 		},
+		// ganttAxisStyle sets the chart's size and its column template
+		// on the chart element. Both values are computed, not input, so
+		// they need no escaping — but html/template rejects a style
+		// attribute holding more than one declaration, so the value goes
+		// in as trusted CSS.
+		"ganttAxisStyle": func(trackWidth, columnTemplate string) template.CSS {
+			//nolint:gosec // The values are computed, not input.
+			return template.CSS(fmt.Sprintf("--gantt-track-width: %srem; --gantt-columns: %s;", trackWidth, columnTemplate))
+		},
 		// currentDay returns today's date as a YYYY-MM-DD string.
 		// Used by the base template's
 		// `<meta name="current-day" content="...">` tag, which the

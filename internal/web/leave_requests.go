@@ -56,11 +56,13 @@ func (h *Handler) handleLeaveRequests(w http.ResponseWriter, r *http.Request) {
 	for i := range rows {
 		shown = append(shown, rows[i].Request)
 	}
-	gantt, err := h.buildLeaveGantt(ctx, shown, "request-", ganttZoomWeek)
+	zoom := parseGanttZoom(r.URL.Query().Get("zoom"))
+	gantt, err := h.buildLeaveGantt(ctx, shown, "request-", zoom)
 	if err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}
+	gantt.ZoomLevels = ganttZoomLinks("/leave/requests", zoom, r.URL.Query())
 
 	data := map[string]any{
 		"Template":      "leave_requests",

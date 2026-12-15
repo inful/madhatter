@@ -79,9 +79,9 @@ request does to a day.
 |---|---|---|---|---|
 | `day` | 1 day | the day itself | the day of the month (`15`); the month abbreviation on the 1st | 1.4rem |
 | `week` | 7 days | Monday | `14 Dec`, with the month name when the week opens a month | 3.1rem |
-| `month` | 1 calendar month | the 1st | `December`, with the year when the month opens a year | 5rem |
-| `quarter` | 1 calendar quarter | Jan / Apr / Jul / Oct 1st | `Q4`, with the year when the quarter opens a year | 7rem |
-| `year` | 1 calendar year | 1 January | `2026` | 16rem |
+| `month` | 1 calendar month | the 1st | `Dec`, with the year when the month opens a year | 5rem |
+| `quarter` | 1 calendar quarter | Jan / Apr / Jul / Oct 1st | `Q4`, with the year when the quarter opens a year | 12rem |
+| `year` | 1 calendar year | 1 January | `2026` | 24rem |
 
 At the default 12-month horizon, starting 15 December 2026, that gives 366 day columns,
 53 week columns, 13 month columns, 5 quarter columns and 2 year columns.

@@ -172,6 +172,7 @@ func TestLeaveGantt_RendersThePeriodRow(t *testing.T) {
 	require.Contains(t, body, fmt.Sprintf(`style="grid-column: 1 / span %d"`, gantt.Periods[0].Span), "the period spans its columns")
 	require.NotContains(t, body, "--gantt-periods")
 	require.Contains(t, body, `id="`+gantt.Columns[0].Anchor+`"`)
+	require.Contains(t, body, `aria-label="`+gantt.Periods[0].Label+` — week view"`)
 	require.NotContains(t, body, `class="leave-gantt-column-label" href`, "the day row is not a link")
 }
 
@@ -189,8 +190,12 @@ func TestLeaveGantt_RendersThePeriodRowAtTheWeekLevel(t *testing.T) {
 	require.Contains(t, body, `id="`+period+`"`)
 	require.Contains(t, body, `id="`+column+`"`)
 	require.Contains(t, body, "zoom=month#"+period, "the month links up")
-	require.Contains(t, body, `class="leave-gantt-column-label" href="/admin/leave/queue?zoom=day#`+column+`"`,
+	// A column links down to the finer view's column that holds its first day.
+	first := gantt.Columns[0].start.Format("2006-01-02")
+	require.Contains(t, body, `class="leave-gantt-column-label" href="/admin/leave/queue?zoom=day#gantt-day-`+first+`"`,
 		"the week links down to its days")
+	require.Contains(t, body, `aria-label="`+gantt.Periods[0].Label+` — month view"`)
+	require.Contains(t, body, `aria-label="`+gantt.Columns[0].Short+` — day view"`)
 }
 
 // TestLeaveGantt_RendersThePeriodRowAtTheQuarterLevel checks the
@@ -208,7 +213,10 @@ func TestLeaveGantt_RendersThePeriodRowAtTheQuarterLevel(t *testing.T) {
 	require.True(t, strings.HasPrefix(column, "gantt-quarter-"), "anchor=%s", column)
 	require.Contains(t, body, `id="`+period+`"`)
 	require.NotContains(t, body, "#"+period, "the year row is not a link")
-	require.Contains(t, body, "status=proposed&amp;zoom=month#"+column, "the quarter links down and keeps the filter")
+	month := "gantt-month-" + gantt.Columns[0].start.Format("2006-01") + "-01"
+	require.Contains(t, body, "status=proposed&amp;zoom=month#"+month, "the quarter links down and keeps the filter")
+	require.Contains(t, body, `aria-label="`+gantt.Columns[0].Short+` — month view"`)
+	require.NotContains(t, body, `aria-label="`+gantt.Periods[0].Label+` —`, "the year is plain text")
 	links := regexp.MustCompile(`href="[^"]*#gantt-[^"]*"`).FindAllString(body, -1)
 	require.NotEmpty(t, links)
 	for _, link := range links {
@@ -226,6 +234,25 @@ func TestLeaveGantt_UnknownZoomFallsBackToWeek(t *testing.T) {
 
 	// Act
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/leave/requests?zoom=fortnight", nil)
+	req = withUser(req, "alice@example.com", "Alice", false)
+	rr := httptest.NewRecorder()
+	h.handleLeaveRequests(rr, req)
+
+	// Assert
+	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+	require.Contains(t, rr.Body.String(), "A red week is one")
+}
+
+// TestLeaveGantt_YearZoomFallsBackToWeek checks an old bookmark to the
+// removed year view still renders the page, at the week level.
+func TestLeaveGantt_YearZoomFallsBackToWeek(t *testing.T) {
+	// Arrange
+	ctx := context.Background()
+	_, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+
+	// Act
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/leave/requests?zoom=year", nil)
 	req = withUser(req, "alice@example.com", "Alice", false)
 	rr := httptest.NewRecorder()
 	h.handleLeaveRequests(rr, req)
@@ -829,4 +856,58 @@ func TestGanttPeriods_TopAndBottomOfTheLevels(t *testing.T) {
 	require.Equal(t, ganttZoomMonth, quarter.Columns[0].Level)
 	require.Equal(t, "gantt-quarter-2026-10-01", quarter.Columns[0].Anchor)
 	require.Equal(t, "gantt-year-2026-01-01", quarter.Periods[0].Anchor)
+}
+
+// TestGanttLinks_EveryLinkLandsOnACell checks that, for every start day
+// of two years, every header link's fragment is the id of a cell on the
+// page it links to. A link that names a missing id opens the page
+// scrolled to the far left, which loses the reader's place.
+func TestGanttLinks_EveryLinkLandsOnACell(t *testing.T) {
+	h := &Handler{}
+	first := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	days, links := 0, 0
+
+	for from := first; from.Year() < 2028; from = from.AddDate(0, 0, 1) {
+		days++
+		views := map[ganttZoom]*leaveGantt{}
+		ids := map[ganttZoom]map[string]bool{}
+		for _, zoom := range ganttZoomLevels {
+			axis := h.ganttBuildAxis(zoom, from, from.AddDate(0, 12, 0))
+			gantt := &leaveGantt{Columns: axis.Columns, Periods: axis.Periods}
+			gantt.FillPeriodLinks("/page", nil)
+			views[zoom] = gantt
+			ids[zoom] = map[string]bool{}
+			for _, period := range gantt.Periods {
+				ids[zoom][period.Anchor] = true
+			}
+			for _, column := range gantt.Columns {
+				ids[zoom][column.Anchor] = true
+			}
+		}
+
+		for zoom, gantt := range views {
+			hrefs := []string{}
+			for _, period := range gantt.Periods {
+				hrefs = append(hrefs, period.Href)
+			}
+			for _, column := range gantt.Columns {
+				hrefs = append(hrefs, column.Href)
+			}
+			for _, href := range hrefs {
+				if href == "" {
+					continue
+				}
+				links++
+				target, fragment, ok := strings.Cut(href, "#")
+				require.True(t, ok, "%s: %s has no fragment", from.Format("2006-01-02"), href)
+				u, err := url.Parse(target)
+				require.NoError(t, err)
+				require.True(t, ids[ganttZoom(u.Query().Get("zoom"))][fragment],
+					"start %s, %s view: %s names an id that is not on the page it links to",
+					from.Format("2006-01-02"), zoom, href)
+			}
+		}
+	}
+	require.Equal(t, 730, days, "two years of start days")
+	require.Positive(t, links)
 }

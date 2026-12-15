@@ -32,7 +32,7 @@
                         <div class="leave-gantt-periods">
                             {{range .Periods}}
                             <div class="leave-gantt-period" id="{{.Anchor}}" style="grid-column: {{.First}} / span {{.Span}}" title="{{.Title}}">
-                                {{if .Href}}<a href="{{.Href}}">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}
+                                {{if .Href}}<a href="{{.Href}}" aria-label="{{.Label}} — {{.Level}} view">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}
                             </div>
                             {{end}}
                         </div>
@@ -40,7 +40,7 @@
                             {{range .Columns}}
                             <div class="leave-gantt-column{{if .BelowFloor}} below-floor{{end}}{{if .Today}} is-today{{end}}" id="{{.Anchor}}"
                                  title="{{.Title}} — {{.OnSite}} on site{{if .Pending}}, {{.Pending}} waiting for an admin{{if .BelowFloor}}; approving them takes it under the floor of {{$.Floor}}{{end}}{{end}}">
-                                {{if .Href}}<a class="leave-gantt-column-label" href="{{.Href}}">{{.Short}}</a>{{else}}<span class="leave-gantt-column-label">{{.Short}}</span>{{end}}
+                                {{if .Href}}<a class="leave-gantt-column-label" href="{{.Href}}" aria-label="{{.Short}} — {{.Level}} view">{{.Short}}</a>{{else}}<span class="leave-gantt-column-label">{{.Short}}</span>{{end}}
                                 <span class="leave-gantt-column-count">{{.OnSite}}</span>
                                 {{if .Pending}}<span class="leave-gantt-column-pending" title="{{.Pending}} request{{if ne .Pending 1}}s{{end}} waiting for an admin">{{.Pending}}</span>{{end}}
                             </div>

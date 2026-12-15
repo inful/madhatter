@@ -56,7 +56,7 @@ func (h *Handler) handleLeaveRequests(w http.ResponseWriter, r *http.Request) {
 	for i := range rows {
 		shown = append(shown, rows[i].Request)
 	}
-	gantt, err := h.buildLeaveGantt(ctx, shown, "request-")
+	gantt, err := h.buildLeaveGantt(ctx, shown, "request-", ganttZoomWeek)
 	if err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return

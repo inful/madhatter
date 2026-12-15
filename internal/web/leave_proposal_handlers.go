@@ -222,7 +222,7 @@ func (h *Handler) handleLeaveProposalQueue(w http.ResponseWriter, r *http.Reques
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}
-	gantt, err := h.buildLeaveGantt(ctx, allProposals, "proposal-")
+	gantt, err := h.buildLeaveGantt(ctx, allProposals, "proposal-", ganttZoomWeek)
 	if err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return

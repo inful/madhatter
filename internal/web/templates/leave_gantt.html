@@ -18,14 +18,14 @@
     </header>
     <div class="card-content">
         <div class="leave-gantt-scroll">
-            <div class="leave-gantt-inner" style="--gantt-weeks: {{len .Weeks}}">
+            <div class="leave-gantt-inner" style="--gantt-weeks: {{len .Columns}}">
                 <div class="leave-gantt-head">
                     <div class="leave-gantt-member">Team member</div>
                     <div class="leave-gantt-weeks">
-                        {{range .Weeks}}
+                        {{range .Columns}}
                         <div class="leave-gantt-week{{if .BelowFloor}} below-floor{{end}}"
-                             title="Week of {{.Label}} — {{.OnSite}} on site{{if .Pending}}, {{.Pending}} waiting for an admin that week{{if .BelowFloor}}; approving them takes the week under the floor of {{$.Floor}}{{end}}{{end}}">
-                            {{if .NewMonth}}<span class="leave-gantt-week-month">{{.Month}}</span>{{end}}
+                             title="{{.Title}} — {{.OnSite}} on site{{if .Pending}}, {{.Pending}} waiting for an admin that week{{if .BelowFloor}}; approving them takes the week under the floor of {{$.Floor}}{{end}}{{end}}">
+                            {{if .NewPeriod}}<span class="leave-gantt-week-month">{{.Period}}</span>{{end}}
                             <span class="leave-gantt-week-label">{{.Short}}</span>
                             <span class="leave-gantt-week-count">{{.OnSite}}</span>
                             {{if .Pending}}<span class="leave-gantt-week-pending" title="{{.Pending}} request{{if ne .Pending 1}}s{{end}} waiting for an admin">{{.Pending}}</span>{{end}}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -27,6 +28,8 @@ const (
 const (
 	// ganttDaysPerWeek is how many days a week column covers.
 	ganttDaysPerWeek = 7
+	// ganttMonthsPerQuarter is how many months a quarter column covers.
+	ganttMonthsPerQuarter = 3
 	// ganttHoursPerDay divides a duration into whole days.
 	ganttHoursPerDay = 24
 	// ganttPercent is the scale the bars are placed on.
@@ -149,28 +152,52 @@ type ganttBar struct {
 	RequestID string
 }
 
-// ganttWeek is one column of the Gantt: a week of the horizon.
-type ganttWeek struct {
-	// Label is the week's start date, "2026-12-14".
+// ganttColumn is one column of the chart: a period of the axis.
+type ganttColumn struct {
+	// Label is the period's first day, "2026-12-14".
 	Label string
-	// Short is the same date in short form, "14 Dec".
+	// Short is the column's main label, "14 Dec".
 	Short string
-	// Month is the month the week starts in, "December".
-	Month string
-	// NewMonth is true when the week opens a new month.
-	NewMonth bool
-	// OnSite is the smallest on-site headcount of the week.
+	// Period is the label of the period the column opens, shown when
+	// NewPeriod is true. The year level has none.
+	Period string
+	// NewPeriod is true when the column opens a new period.
+	NewPeriod bool
+	// Title is the tooltip on the column header.
+	Title string
+	// Today is true when the column covers today.
+	Today bool
+	// OnSite is the smallest on-site headcount of the column's days.
 	OnSite int
 	// Pending is the most requests that were waiting for an admin on
-	// any one day of the week.
+	// any one day of the column.
 	Pending int
-	// BelowFloor is true when approving the requests waiting that
-	// week would take it under the floor.
+	// BelowFloor is true when approving the requests waiting in the
+	// column would take it under the floor.
 	BelowFloor bool
+	// Left and Width place the column on the axis, as a percentage
+	// of it.
+	Left  float64
+	Width float64
+	// Days is how many days the column covers.
+	Days int
 
-	// start and end bound the week.
+	// start and end bound the days the column shows.
 	start time.Time
 	end   time.Time
+}
+
+// ganttAxis is the chart's time axis: the days from today to the end
+// of the horizon, cut into columns.
+type ganttAxis struct {
+	Start   time.Time
+	Days    int
+	Columns []ganttColumn
+}
+
+// End is the axis's last day.
+func (a ganttAxis) End() time.Time {
+	return a.Start.AddDate(0, 0, a.Days-1)
 }
 
 // ganttRow is one member's lane.
@@ -181,11 +208,20 @@ type ganttRow struct {
 	Bars []ganttBar
 }
 
-// leaveGantt is the whole chart: the weeks of the horizon, the
+// leaveGantt is the whole chart: the columns of the horizon, the
 // coverage over them, and one lane per member.
 type leaveGantt struct {
-	// Weeks are the columns, in date order.
-	Weeks []ganttWeek
+	// Columns are the periods of the axis, in date order.
+	Columns []ganttColumn
+	// Zoom is the level the columns are cut at, and Unit its name.
+	Zoom ganttZoom
+	Unit string
+	// ZoomLevels are the buttons of the zoom control.
+	ZoomLevels []ganttZoomLink
+	// TrackWidth is the width of the track in rem, and ColumnTemplate
+	// the CSS grid template that gives each column its share of it.
+	TrackWidth     string
+	ColumnTemplate string
 	// Rows are the member lanes.
 	Rows []ganttRow
 	// Floor is the minimum on-site headcount the team keeps.
@@ -198,7 +234,7 @@ type leaveGantt struct {
 	LinkPrefix string
 }
 
-// buildLeaveGantt assembles the leave Gantt: the weeks of the
+// buildLeaveGantt assembles the leave Gantt: the columns of the
 // planning horizon, the on-site headcount over them, and one bar per
 // absence and per request on each member's lane.
 //
@@ -210,8 +246,8 @@ type leaveGantt struct {
 //
 // The coverage band counts reality. A request is not an absence until
 // an admin approves it, so the band shows what the team looks like
-// today and flags the weeks the requests would thin out.
-func (h *Handler) buildLeaveGantt(ctx context.Context, requests []database.LeaveProposal, linkPrefix string) (*leaveGantt, error) {
+// today and flags the columns the requests would thin out.
+func (h *Handler) buildLeaveGantt(ctx context.Context, requests []database.LeaveProposal, linkPrefix string, zoom ganttZoom) (*leaveGantt, error) {
 	today := time.Now().UTC()
 	from := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
 	horizonEnd := from.AddDate(0, h.leavePlanningHorizonMonths(), 0)
@@ -223,81 +259,55 @@ func (h *Handler) buildLeaveGantt(ctx context.Context, requests []database.Leave
 		return nil, err
 	}
 
-	start, days, weeks := ganttHorizon(from, horizonEnd)
+	axis := ganttBuildAxis(zoom, from, horizonEnd)
 	floor := h.minOnsiteCount(len(inputs.members))
+	columns := ganttCoverageBand(inputs, axis, floor)
 
 	gantt := &leaveGantt{
-		Floor:      floor,
-		From:       from.Format("2006-01-02"),
-		To:         horizonEnd.Format("2006-01-02"),
-		LinkPrefix: linkPrefix,
-		Weeks:      ganttCoverageBand(inputs, from, horizonEnd, floor, weeks),
-		Rows:       ganttLanes(inputs.members, ganttBars(inputs, requests, start, days)),
+		Columns:        columns,
+		Zoom:           zoom,
+		Unit:           zoom.unit(),
+		TrackWidth:     fmt.Sprintf("%.2f", zoom.baseWidthRem()*float64(len(columns))),
+		ColumnTemplate: ganttColumnTemplate(columns),
+		Floor:          floor,
+		From:           axis.Start.Format("2006-01-02"),
+		To:             axis.End().Format("2006-01-02"),
+		LinkPrefix:     linkPrefix,
+		Rows:           ganttLanes(inputs.members, ganttBars(inputs, requests, axis.Start, axis.Days)),
 	}
 	return gantt, nil
 }
 
-// ganttHorizon is where the chart starts, how many days it covers and
-// the weeks it is cut into.
-//
-// The chart starts on the Monday of this week, so the week grid and
-// the day bars line up.
-func ganttHorizon(from, horizonEnd time.Time) (time.Time, int, []ganttWeek) {
-	start := from
-	for start.Weekday() != time.Monday {
-		start = start.AddDate(0, 0, -1)
+// ganttCoverageBand is the row of columns over the chart: the on-site
+// headcount of each column, and the columns the requests waiting for
+// an admin would take under the floor.
+func ganttCoverageBand(inputs planningInputs, axis ganttAxis, floor int) []ganttColumn {
+	columns := slices.Clone(axis.Columns)
+	for i := range columns {
+		column := &columns[i]
+		column.OnSite, column.Pending, column.BelowFloor = ganttColumnCoverage(inputs, column, floor)
 	}
-	dayCount := int(horizonEnd.Sub(start).Hours()/ganttHoursPerDay) + 1
-	weekCount := (dayCount + ganttDaysPerWeek - 1) / ganttDaysPerWeek
-	totalDays := weekCount * ganttDaysPerWeek
-	return start, totalDays, ganttWeeks(start, weekCount)
+	return columns
 }
 
-// ganttCoverageBand is the row of week columns over the chart: the
-// on-site headcount of each week, and the weeks the requests waiting
-// for an admin would take under the floor.
-func ganttCoverageBand(inputs planningInputs, from, horizonEnd time.Time, floor int, weeks []ganttWeek) []ganttWeek {
-	// For every day of the horizon, who is in the office and who is
-	// waiting for an answer.
-	onSite := make(map[string]int)
-	waiting := make(map[string]int)
-	for d := from; !d.After(horizonEnd); d = d.AddDate(0, 0, 1) {
-		dateStr := d.Format("2006-01-02")
-		day := buildLeaveDayStates(inputs.members, inputs.leaves, inputs.wfh, inputs.proposals, dateStr)
-		onSite[dateStr] = day.onSite
-		waiting[dateStr] = len(day.pending)
-	}
-
-	for i := range weeks {
-		week := &weeks[i]
-		lowest, mostWaiting, dips := -1, 0, false
-		for d := week.start; !d.After(week.end); d = d.AddDate(0, 0, 1) {
-			dateStr := d.Format("2006-01-02")
-			count, known := onSite[dateStr]
-			if !known {
-				// Before today: nothing to count.
-				continue
-			}
-			if lowest < 0 || count < lowest {
-				lowest = count
-			}
-			if waiting[dateStr] > mostWaiting {
-				mostWaiting = waiting[dateStr]
-			}
-			// Would the week fall under the floor if the requests
-			// waiting that day were approved?
-			if count-waiting[dateStr] < floor {
-				dips = true
-			}
+// ganttColumnCoverage counts the column's days: the smallest on-site
+// headcount, the most requests waiting on any one day, and whether
+// approving the requests waiting on some day would take it under the
+// floor.
+func ganttColumnCoverage(inputs planningInputs, column *ganttColumn, floor int) (lowest, mostWaiting int, dips bool) {
+	lowest = -1
+	for d := column.start; !d.After(column.end); d = d.AddDate(0, 0, 1) {
+		day := buildLeaveDayStates(inputs.members, inputs.leaves, inputs.wfh, inputs.proposals, d.Format("2006-01-02"))
+		waiting := len(day.pending)
+		if lowest < 0 || day.onSite < lowest {
+			lowest = day.onSite
 		}
-		if lowest < 0 {
-			lowest = 0
+		mostWaiting = max(mostWaiting, waiting)
+		if day.onSite-waiting < floor {
+			dips = true
 		}
-		week.OnSite = lowest
-		week.Pending = mostWaiting
-		week.BelowFloor = dips
 	}
-	return weeks
+	return max(lowest, 0), mostWaiting, dips
 }
 
 // ganttBars is every bar of the chart, keyed by member.
@@ -458,22 +468,131 @@ func ganttWidth(first, last, start time.Time, days int) float64 {
 	return float64(length) / float64(days) * ganttPercent
 }
 
-// ganttWeeks splits the horizon into the weeks it covers.
-func ganttWeeks(start time.Time, count int) []ganttWeek {
-	weeks := make([]ganttWeek, 0, count)
-	previous := time.Time{}
-	for i := range count {
-		begin := start.AddDate(0, 0, i*ganttDaysPerWeek)
-		newMonth := !previous.IsZero() && previous.Month() != begin.Month()
-		previous = begin
-		weeks = append(weeks, ganttWeek{
-			Label:    begin.Format("2006-01-02"),
-			Short:    begin.Format("2 Jan"),
-			Month:    begin.Format("January"),
-			NewMonth: newMonth,
-			start:    begin,
-			end:      begin.AddDate(0, 0, ganttDaysPerWeek-1),
-		})
+// ganttBuildAxis cuts the days from today to the horizon's end into
+// calendar-period columns. The first and the last column are clipped to
+// that range, and a column is as wide as the days it shows, so a bar
+// drawn to the day lines up with the column edges.
+func ganttBuildAxis(zoom ganttZoom, from, horizonEnd time.Time) ganttAxis {
+	total := int(horizonEnd.Sub(from).Hours()/ganttHoursPerDay) + 1
+	axis := ganttAxis{Start: from, Days: total}
+
+	previousKey := ""
+	offset := 0
+	for origin := ganttPeriodOrigin(zoom, from); !origin.After(horizonEnd); {
+		next := ganttPeriodNext(zoom, origin)
+		start := origin
+		if start.Before(from) {
+			start = from
+		}
+		end := next.AddDate(0, 0, -1)
+		if end.After(horizonEnd) {
+			end = horizonEnd
+		}
+		days := int(end.Sub(start).Hours()/ganttHoursPerDay) + 1
+
+		column := ganttPeriodLabels(zoom, origin)
+		key := column.Period
+		if zoom == ganttZoomDay || zoom == ganttZoomWeek {
+			// The month's name is not unique across years.
+			key = origin.Format("2006-01")
+		}
+		column.NewPeriod = len(axis.Columns) == 0 || key != previousKey
+		column.Today = !from.Before(start) && !from.After(end)
+		column.Left = float64(offset) / float64(total) * ganttPercent
+		column.Width = float64(days) / float64(total) * ganttPercent
+		column.Days = days
+		column.start = start
+		column.end = end
+		axis.Columns = append(axis.Columns, column)
+
+		previousKey = key
+		offset += days
+		origin = next
 	}
-	return weeks
+	return axis
+}
+
+// ganttPeriodOrigin is the first day of the period that holds a day.
+func ganttPeriodOrigin(zoom ganttZoom, day time.Time) time.Time {
+	switch zoom {
+	case ganttZoomWeek:
+		return day.AddDate(0, 0, -((int(day.Weekday()) + ganttDaysPerWeek - 1) % ganttDaysPerWeek))
+	case ganttZoomMonth:
+		return time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, time.UTC)
+	case ganttZoomQuarter:
+		quarterStart := (int(day.Month())-1)/ganttMonthsPerQuarter*ganttMonthsPerQuarter + 1
+		return time.Date(day.Year(), time.Month(quarterStart), 1, 0, 0, 0, 0, time.UTC)
+	case ganttZoomYear:
+		return time.Date(day.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
+	case ganttZoomDay:
+	}
+	return day
+}
+
+// ganttPeriodNext is the first day of the period after the one that
+// starts on origin. The month, quarter and year levels go through
+// time.Date: AddDate on the 31st would overflow into the month after.
+func ganttPeriodNext(zoom ganttZoom, origin time.Time) time.Time {
+	switch zoom {
+	case ganttZoomWeek:
+		return origin.AddDate(0, 0, ganttDaysPerWeek)
+	case ganttZoomMonth:
+		return time.Date(origin.Year(), origin.Month()+1, 1, 0, 0, 0, 0, time.UTC)
+	case ganttZoomQuarter:
+		return time.Date(origin.Year(), origin.Month()+ganttMonthsPerQuarter, 1, 0, 0, 0, 0, time.UTC)
+	case ganttZoomYear:
+		return time.Date(origin.Year()+1, time.January, 1, 0, 0, 0, 0, time.UTC)
+	case ganttZoomDay:
+	}
+	return origin.AddDate(0, 0, 1)
+}
+
+// ganttPeriodLabels is the labels of the period that starts on origin.
+func ganttPeriodLabels(zoom ganttZoom, origin time.Time) ganttColumn {
+	column := ganttColumn{Label: origin.Format("2006-01-02")}
+	switch zoom {
+	case ganttZoomWeek:
+		column.Short = origin.Format("2 Jan")
+		column.Period = origin.Format("January")
+		column.Title = "Week of " + origin.Format("Monday 2 January 2006")
+	case ganttZoomMonth:
+		column.Short = origin.Format("Jan")
+		column.Period = origin.Format("2006")
+		column.Title = origin.Format("January 2006")
+	case ganttZoomQuarter:
+		quarter := (int(origin.Month())-1)/ganttMonthsPerQuarter + 1
+		column.Short = fmt.Sprintf("Q%d", quarter)
+		column.Period = origin.Format("2006")
+		column.Title = fmt.Sprintf("Quarter %d of %d", quarter, origin.Year())
+	case ganttZoomYear:
+		column.Short = origin.Format("2006")
+		column.Title = column.Short
+	case ganttZoomDay:
+		column.Short = origin.Format("2")
+		column.Period = origin.Format("Jan")
+		column.Title = origin.Format("Monday 2 January 2006")
+	}
+	return column
+}
+
+// ganttColumnTemplate is the CSS grid-template-columns value that
+// gives each column its share of the axis: one repeat when the columns
+// are all the same width, one percentage each otherwise.
+func ganttColumnTemplate(columns []ganttColumn) string {
+	total, uniform := 0, true
+	for i := range columns {
+		total += columns[i].Days
+		uniform = uniform && columns[i].Days == columns[0].Days
+	}
+	share := func(days int) string {
+		return fmt.Sprintf("%.6f%%", float64(days)/float64(total)*ganttPercent)
+	}
+	if uniform {
+		return fmt.Sprintf("repeat(%d, %s)", len(columns), share(columns[0].Days))
+	}
+	parts := make([]string, len(columns))
+	for i := range columns {
+		parts[i] = share(columns[i].Days)
+	}
+	return strings.Join(parts, " ")
 }

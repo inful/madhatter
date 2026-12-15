@@ -325,11 +325,12 @@ func TestGanttBuildAxis_WeekLevel(t *testing.T) {
 
 	require.Equal(t, from, axis.Start, "the axis starts at today")
 	require.Equal(t, 4, axis.Columns[0].Days, "Tuesday to Friday")
-	require.Equal(t, "14 Dec", axis.Columns[0].Short, "the column keeps the week's identity")
+	require.Equal(t, "W51", axis.Columns[0].Short, "the column is the ISO week")
+	require.Equal(t, "2026-12-14", axis.Columns[0].Label, "the column keeps the week's Monday")
 	require.Equal(t, "Week of Monday 14 December 2026", axis.Columns[0].Title)
 	require.Equal(t, "December", axis.Columns[0].Period)
 	require.Equal(t, 5, axis.Columns[1].Days)
-	require.Equal(t, "21 Dec", axis.Columns[1].Short)
+	require.Equal(t, "W52", axis.Columns[1].Short)
 	require.False(t, axis.Columns[1].NewPeriod)
 }
 
@@ -358,7 +359,7 @@ func TestGanttBuildAxis_LastColumnIsClipped(t *testing.T) {
 	h := &Handler{}
 	week := h.ganttBuildAxis(ganttZoomWeek, from, horizonEnd)
 	lastWeek := week.Columns[len(week.Columns)-1]
-	require.Equal(t, "13 Dec", lastWeek.Short)
+	require.Equal(t, "2027-12-13", lastWeek.Label)
 	require.Equal(t, 3, lastWeek.Days, "Monday to Wednesday")
 	require.Equal(t, horizonEnd, lastWeek.end)
 
@@ -379,7 +380,7 @@ func TestGanttBuildAxis_NewPeriodAcrossTheYear(t *testing.T) {
 	week := h.ganttBuildAxis(ganttZoomWeek, from, horizonEnd)
 	require.False(t, ganttColumnOf(t, week, "2026-12-29").NewPeriod, "still December")
 	january := ganttColumnOf(t, week, "2027-01-04")
-	require.Equal(t, "4 Jan", january.Short)
+	require.Equal(t, "W01", january.Short)
 	require.True(t, january.NewPeriod, "the first week to open January")
 	require.Equal(t, "January", january.Period)
 
@@ -612,4 +613,76 @@ func TestGanttCoverage_CountsTheWorkingDays(t *testing.T) {
 
 	// Assert — both members are on site every working day of that week.
 	require.Equal(t, 2, columns[0].OnSite, "the Saturday leave does not thin the week")
+}
+
+func TestGanttPeriods_DayLevel(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	axis := ganttAxisFor(t, ganttZoomDay, from, 12)
+
+	require.Equal(t, "W51", axis.Periods[0].Label, "the week above the first days")
+	require.Equal(t, "gantt-period-2026-12-14", axis.Periods[0].Anchor)
+	require.Equal(t, ganttZoomWeek, axis.Periods[0].Level, "row 1 goes up")
+	require.Equal(t, "15", axis.Columns[0].Short)
+	require.Empty(t, axis.Columns[0].Level, "nothing below the day view")
+	require.Equal(t, "gantt-period-2026-12-15", axis.Columns[0].Anchor)
+}
+
+func TestGanttPeriods_WeekLevel(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	axis := ganttAxisFor(t, ganttZoomWeek, from, 12)
+
+	require.Equal(t, "December", axis.Periods[0].Label)
+	require.Equal(t, ganttZoomMonth, axis.Periods[0].Level)
+	require.Equal(t, "W51", axis.Columns[0].Short, "row 2 is the ISO week")
+	require.Equal(t, ganttZoomDay, axis.Columns[0].Level, "row 2 goes down")
+	require.Equal(t, "gantt-period-2026-12-14", axis.Columns[0].Anchor)
+}
+
+func TestGanttPeriods_ISOWeekNumber(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	axis := ganttAxisFor(t, ganttZoomWeek, from, 12)
+
+	require.Equal(t, "W53", ganttColumnOf(t, axis, "2026-12-28").Short)
+	require.Equal(t, "W01", ganttColumnOf(t, axis, "2027-01-04").Short, "the ISO year rolls before the calendar year")
+}
+
+func TestGanttPeriods_TileTheAxis(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	axis := ganttAxisFor(t, ganttZoomDay, from, 12)
+
+	total := 0.0
+	for _, period := range axis.Periods {
+		total += period.Width
+	}
+	require.InDelta(t, 100.0, total, 0.01, "the periods fill the axis")
+	require.InDelta(t, axis.Columns[0].Left, axis.Periods[0].Left, 0.0001, "a period starts where its first column does")
+}
+
+func TestGanttPeriods_TopAndBottomOfTheLevels(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+
+	month := ganttAxisFor(t, ganttZoomMonth, from, 12)
+	require.Equal(t, "Q4", month.Periods[0].Label)
+	require.Equal(t, ganttZoomQuarter, month.Periods[0].Level)
+	require.Equal(t, "gantt-period-2026-10-01", month.Periods[0].Anchor)
+	require.Equal(t, ganttZoomWeek, month.Columns[0].Level)
+
+	quarter := ganttAxisFor(t, ganttZoomQuarter, from, 12)
+	require.Equal(t, "2026", quarter.Periods[0].Label)
+	require.Empty(t, quarter.Periods[0].Level, "nothing above the quarter view")
+	require.Equal(t, "Q4", quarter.Columns[0].Short)
+	require.Equal(t, ganttZoomMonth, quarter.Columns[0].Level)
+	require.Equal(t, "gantt-period-2026-10-01", quarter.Columns[0].Anchor)
+}
+
+func TestGanttPeriodTemplate(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+
+	weeks := ganttAxisFor(t, ganttZoomWeek, from, 12)
+	require.NotContains(t, ganttPeriodTemplate(weeks.Periods), "repeat(", "months differ in width")
+	require.Len(t, strings.Fields(ganttPeriodTemplate(weeks.Periods)), len(weeks.Periods))
+
+	even := []ganttPeriod{{Width: 50}, {Width: 50}}
+	require.Equal(t, "repeat(2, 50.000000%)", ganttPeriodTemplate(even))
+	require.Empty(t, ganttPeriodTemplate(nil))
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
 	"net/url"
 	"slices"
 	"sort"
@@ -32,6 +33,9 @@ const (
 	ganttMonthsPerQuarter = 3
 	// ganttPercent is the scale the bars are placed on.
 	ganttPercent = 100
+	// ganttWidthEpsilon is how close two percentages must be to count
+	// as the same width.
+	ganttWidthEpsilon = 1e-9
 	// ganttDayWidthRem, ganttWeekWidthRem, ganttMonthWidthRem and
 	// ganttQuarterWidthRem are the columns' base widths at each zoom
 	// level.
@@ -148,6 +152,26 @@ type ganttBar struct {
 	RequestID string
 }
 
+// ganttPeriod is one cell of the header's first row: the period above
+// a run of columns, and where clicking it goes.
+type ganttPeriod struct {
+	// Label is the cell's text: "W51", "December", "Q4", "2026".
+	Label string
+	// Title is the tooltip.
+	Title string
+	// Anchor is the id the cell carries: "gantt-period-2026-12-14".
+	Anchor string
+	// Level is the zoom the cell links to, empty when the period has
+	// nowhere to go.
+	Level ganttZoom
+	// Href is filled in by the handler, which knows the page.
+	Href string
+	// Left and Width place the cell over its columns, as a percentage
+	// of the axis.
+	Left  float64
+	Width float64
+}
+
 // ganttColumn is one column of the chart: a period of the axis.
 type ganttColumn struct {
 	// Label is the period's first day, "2026-12-14".
@@ -161,6 +185,14 @@ type ganttColumn struct {
 	NewPeriod bool
 	// Title is the tooltip on the column header.
 	Title string
+	// Anchor is the id the column header carries: "gantt-period-"
+	// and the column's first day.
+	Anchor string
+	// Level is the zoom the column header links to: the level below,
+	// empty at the day level.
+	Level ganttZoom
+	// Href is filled in by the handler, which knows the page.
+	Href string
 	// Today is true on the first column: the axis starts today, or on
 	// the next working day when today is not one.
 	Today bool
@@ -200,6 +232,8 @@ type ganttAxis struct {
 	Days int
 	// Columns are the columns, in date order.
 	Columns []ganttColumn
+	// Periods are the cells above the columns, in date order.
+	Periods []ganttPeriod
 	// workingDays are the days the axis counts, in date order.
 	workingDays []time.Time
 	// before maps a calendar date to the number of working days that
@@ -244,6 +278,10 @@ type ganttRow struct {
 type leaveGantt struct {
 	// Columns are the periods of the axis, in date order.
 	Columns []ganttColumn
+	// Periods are the header's first row, over the columns, and
+	// PeriodTemplate the CSS grid template that places them.
+	Periods        []ganttPeriod
+	PeriodTemplate string
 	// Zoom is the level the columns are cut at, and Unit its name.
 	Zoom ganttZoom
 	Unit string
@@ -296,6 +334,8 @@ func (h *Handler) buildLeaveGantt(ctx context.Context, requests []database.Leave
 
 	gantt := &leaveGantt{
 		Columns:        columns,
+		Periods:        axis.Periods,
+		PeriodTemplate: ganttPeriodTemplate(axis.Periods),
 		Zoom:           zoom,
 		Unit:           zoom.unit(),
 		TrackWidth:     fmt.Sprintf("%.2f", zoom.baseWidthRem()*float64(len(columns))),
@@ -573,7 +613,97 @@ func (h *Handler) ganttBuildAxis(zoom ganttZoom, from, horizonEnd time.Time) gan
 		column.Left = float64(column.First) / float64(axis.Days) * ganttPercent
 		column.Width = float64(column.Days) / float64(axis.Days) * ganttPercent
 	}
+	axis.Periods = ganttBuildPeriods(zoom, axis.Columns)
 	return axis
+}
+
+// ganttBuildPeriods groups the columns by the period above them: the
+// next coarser level's period of the column's first working day.
+// Consecutive columns that share one period are one cell, as wide as
+// the columns it covers.
+func ganttBuildPeriods(zoom ganttZoom, columns []ganttColumn) []ganttPeriod {
+	var periods []ganttPeriod
+	previous := ""
+	for i := range columns {
+		column := &columns[i]
+		period := ganttPeriodAbove(zoom, column.start)
+		if period.Anchor != previous {
+			period.Left = column.Left
+			periods = append(periods, period)
+			previous = period.Anchor
+		}
+		periods[len(periods)-1].Width += column.Width
+	}
+	return periods
+}
+
+// ganttPeriodAbove is the period over a day at a zoom level: the week
+// over a day, the month over a week, the quarter over a month and the
+// year over a quarter. Its Left and Width are the caller's to fill.
+func ganttPeriodAbove(zoom ganttZoom, day time.Time) ganttPeriod {
+	var (
+		origin time.Time
+		period ganttPeriod
+	)
+	switch zoom {
+	case ganttZoomDay:
+		origin = ganttPeriodOrigin(ganttZoomWeek, day)
+		period.Label = ganttWeekLabel(origin)
+		period.Title = "Week of " + origin.Format("Monday 2 January 2006")
+		period.Level = ganttZoomWeek
+	case ganttZoomWeek:
+		origin = ganttPeriodOrigin(ganttZoomMonth, day)
+		period.Label = origin.Format("January")
+		period.Title = origin.Format("January 2006")
+		period.Level = ganttZoomMonth
+	case ganttZoomMonth:
+		origin = ganttPeriodOrigin(ganttZoomQuarter, day)
+		period.Label = fmt.Sprintf("Q%d", ganttQuarter(origin))
+		period.Title = fmt.Sprintf("Quarter %d of %d", ganttQuarter(origin), origin.Year())
+		period.Level = ganttZoomQuarter
+	case ganttZoomQuarter:
+		origin = time.Date(day.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
+		period.Label = origin.Format("2006")
+		period.Title = period.Label
+	}
+	period.Anchor = ganttAnchor(origin)
+	return period
+}
+
+// ganttAnchor is the id of the period that starts on a day: the same
+// period has the same id at every level.
+func ganttAnchor(origin time.Time) string {
+	return "gantt-period-" + origin.Format("2006-01-02")
+}
+
+// ganttWeekLabel is the ISO week of a day, "W51".
+func ganttWeekLabel(day time.Time) string {
+	_, week := day.ISOWeek()
+	return fmt.Sprintf("W%02d", week)
+}
+
+// ganttQuarter is the quarter of the year a day falls in.
+func ganttQuarter(day time.Time) int {
+	return (int(day.Month())-1)/ganttMonthsPerQuarter + 1
+}
+
+// ganttPeriodTemplate is the CSS grid-template-columns value for the
+// period row: one repeat when the periods are all the same width, one
+// percentage each otherwise.
+func ganttPeriodTemplate(periods []ganttPeriod) string {
+	if len(periods) == 0 {
+		return ""
+	}
+	uniform := true
+	parts := make([]string, len(periods))
+	for i := range periods {
+		uniform = uniform && math.Abs(periods[i].Width-periods[0].Width) < ganttWidthEpsilon
+		parts[i] = fmt.Sprintf("%.6f%%", periods[i].Width)
+	}
+	if uniform {
+		return fmt.Sprintf("repeat(%d, %s)", len(periods), parts[0])
+	}
+	return strings.Join(parts, " ")
 }
 
 // ganttPeriodKey is the period a column's label belongs to: a column
@@ -607,18 +737,21 @@ func ganttPeriodOrigin(zoom ganttZoom, day time.Time) time.Time {
 
 // ganttPeriodLabels is the labels of the period that starts on origin.
 func ganttPeriodLabels(zoom ganttZoom, origin time.Time) ganttColumn {
-	column := ganttColumn{Label: origin.Format("2006-01-02")}
+	column := ganttColumn{Label: origin.Format("2006-01-02"), Anchor: ganttAnchor(origin)}
 	switch zoom {
 	case ganttZoomWeek:
-		column.Short = origin.Format("2 Jan")
+		column.Level = ganttZoomDay
+		column.Short = ganttWeekLabel(origin)
 		column.Period = origin.Format("January")
 		column.Title = "Week of " + origin.Format("Monday 2 January 2006")
 	case ganttZoomMonth:
+		column.Level = ganttZoomWeek
 		column.Short = origin.Format("Jan")
 		column.Period = origin.Format("2006")
 		column.Title = origin.Format("January 2006")
 	case ganttZoomQuarter:
-		quarter := (int(origin.Month())-1)/ganttMonthsPerQuarter + 1
+		column.Level = ganttZoomMonth
+		quarter := ganttQuarter(origin)
 		column.Short = fmt.Sprintf("Q%d", quarter)
 		column.Period = origin.Format("2006")
 		column.Title = fmt.Sprintf("Quarter %d of %d", quarter, origin.Year())

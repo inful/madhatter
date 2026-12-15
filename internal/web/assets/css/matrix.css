@@ -356,9 +356,18 @@ td.status-cell[data-leave-type="conference"] .status-chip,
     border-left: 1px solid #eef2f7;
 }
 
+/* The right edge of the axis: the last column's cell closes the
+   grid, so the chart has an edge on both sides. */
+.leave-gantt-gridlines i:last-child {
+    border-right: 1px solid #eef2f7;
+}
+
 .leave-gantt-zoom {
     display: flex;
     gap: 0.25rem;
+    /* Inset from the card's edge to line the buttons up with the
+       chart below them. */
+    padding-right: 1.5rem;
 }
 
 /* The column that covers today. */

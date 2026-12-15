@@ -330,11 +330,12 @@ td.status-cell[data-leave-type="conference"] .status-chip,
     width: var(--gantt-track-width);
 }
 
-/* The period row sits above the column row, on its own grid over the
-   same track width, so a period cell covers exactly its columns. */
+/* The period row sits above the column row on the same grid template,
+   and each period cell spans its columns, so a cell covers exactly its
+   columns. */
 .leave-gantt-periods {
     display: grid;
-    grid-template-columns: var(--gantt-periods);
+    grid-template-columns: var(--gantt-columns);
     width: var(--gantt-track-width);
     /* The gridline overlay spans the chart, so the period row has to be
        opaque and above it. */

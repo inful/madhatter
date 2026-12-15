@@ -25,13 +25,13 @@
     </header>
     <div class="card-content">
         <div class="leave-gantt-scroll">
-            <div class="leave-gantt-inner" style="{{ganttAxisStyle .TrackWidth .ColumnTemplate .PeriodTemplate}}">
+            <div class="leave-gantt-inner" style="{{ganttAxisStyle .TrackWidth .ColumnTemplate}}">
                 <div class="leave-gantt-head">
                     <div class="leave-gantt-member">Team member</div>
                     <div class="leave-gantt-head-rows">
                         <div class="leave-gantt-periods">
                             {{range .Periods}}
-                            <div class="leave-gantt-period" id="{{.Anchor}}" title="{{.Title}}">
+                            <div class="leave-gantt-period" id="{{.Anchor}}" style="grid-column: {{.First}} / span {{.Span}}" title="{{.Title}}">
                                 {{if .Href}}<a href="{{.Href}}">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}
                             </div>
                             {{end}}

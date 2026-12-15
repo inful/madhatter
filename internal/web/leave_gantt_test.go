@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -168,7 +169,8 @@ func TestLeaveGantt_RendersThePeriodRow(t *testing.T) {
 	require.Contains(t, body, "leave-gantt-periods")
 	require.Contains(t, body, `id="`+anchor+`"`)
 	require.Contains(t, body, "zoom=week#"+anchor, "the period links up, to that period")
-	require.Contains(t, body, "--gantt-periods:")
+	require.Contains(t, body, fmt.Sprintf(`style="grid-column: 1 / span %d"`, gantt.Periods[0].Span), "the period spans its columns")
+	require.NotContains(t, body, "--gantt-periods")
 	require.Contains(t, body, `id="`+gantt.Columns[0].Anchor+`"`)
 	require.NotContains(t, body, `class="leave-gantt-column-label" href`, "the day row is not a link")
 }
@@ -739,12 +741,12 @@ func TestGanttPeriods_TileTheAxis(t *testing.T) {
 	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
 	axis := ganttAxisFor(t, ganttZoomDay, from, 12)
 
-	total := 0.0
+	columns := 0
 	for _, period := range axis.Periods {
-		total += period.Width
+		columns += period.Span
 	}
-	require.InDelta(t, 100.0, total, 0.01, "the periods fill the axis")
-	require.InDelta(t, axis.Columns[0].Left, axis.Periods[0].Left, 0.0001, "a period starts where its first column does")
+	require.Equal(t, len(axis.Columns), columns, "the periods cover every column")
+	require.Equal(t, 1, axis.Periods[0].First, "a period starts where its first column does")
 }
 
 func TestGanttPeriods_AreContiguousAtEveryLevel(t *testing.T) {
@@ -754,13 +756,14 @@ func TestGanttPeriods_AreContiguousAtEveryLevel(t *testing.T) {
 		t.Run(string(zoom), func(t *testing.T) {
 			axis := ganttAxisFor(t, zoom, from, 12)
 
-			require.InDelta(t, 0.0, axis.Periods[0].Left, 0.0001)
+			require.Equal(t, 1, axis.Periods[0].First)
 			for i := 1; i < len(axis.Periods); i++ {
 				previous := axis.Periods[i-1]
-				require.InDelta(t, previous.Left+previous.Width, axis.Periods[i].Left, 0.0001, "period %d starts where the one before ends", i)
+				require.Positive(t, previous.Span, "period %d covers a column", i-1)
+				require.Equal(t, previous.First+previous.Span, axis.Periods[i].First, "period %d starts where the one before ends", i)
 			}
 			last := axis.Periods[len(axis.Periods)-1]
-			require.InDelta(t, 100.0, last.Left+last.Width, 0.01, "the last period ends the axis")
+			require.Equal(t, len(axis.Columns), last.First+last.Span-1, "the last period ends at the last column")
 		})
 	}
 }
@@ -790,17 +793,23 @@ func TestGanttPeriods_WeekAcrossTheMonthBoundary(t *testing.T) {
 	axis := ganttAxisFor(t, ganttZoomWeek, from, 12)
 
 	week := ganttColumnOf(t, axis, "2026-12-28")
+	weekIndex := 0
+	for i := range axis.Columns {
+		if axis.Columns[i].Label == week.Label {
+			weekIndex = i + 1
+		}
+	}
 	require.Equal(t, "2026-12-28", week.Label)
 	require.Equal(t, "2027-01-01", week.end.Format("2006-01-02"), "the week runs into January")
 
 	december := axis.Periods[0]
 	require.Equal(t, "December", december.Label)
 	require.Equal(t, "gantt-month-2026-12-01", december.Anchor)
-	require.InDelta(t, week.Left+week.Width, december.Left+december.Width, 0.0001, "December ends with the week of 28 December")
+	require.Equal(t, weekIndex, december.First+december.Span-1, "December ends with the week of 28 December")
 
 	january := axis.Periods[1]
 	require.Equal(t, "January", january.Label)
-	require.InDelta(t, week.Left+week.Width, january.Left, 0.0001, "January opens with the next week")
+	require.Equal(t, weekIndex+1, january.First, "January opens with the next week")
 	require.Equal(t, "W01", ganttColumnOf(t, axis, "2027-01-04").Short)
 }
 
@@ -820,16 +829,4 @@ func TestGanttPeriods_TopAndBottomOfTheLevels(t *testing.T) {
 	require.Equal(t, ganttZoomMonth, quarter.Columns[0].Level)
 	require.Equal(t, "gantt-quarter-2026-10-01", quarter.Columns[0].Anchor)
 	require.Equal(t, "gantt-year-2026-01-01", quarter.Periods[0].Anchor)
-}
-
-func TestGanttPeriodTemplate(t *testing.T) {
-	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
-
-	weeks := ganttAxisFor(t, ganttZoomWeek, from, 12)
-	require.NotContains(t, ganttPeriodTemplate(weeks.Periods), "repeat(", "months differ in width")
-	require.Len(t, strings.Fields(ganttPeriodTemplate(weeks.Periods)), len(weeks.Periods))
-
-	even := []ganttPeriod{{Width: 50}, {Width: 50}}
-	require.Equal(t, "repeat(2, 50.000000%)", ganttPeriodTemplate(even))
-	require.Empty(t, ganttPeriodTemplate(nil))
 }

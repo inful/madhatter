@@ -159,7 +159,7 @@ type ganttPeriod struct {
 	Label string
 	// Title is the tooltip.
 	Title string
-	// Anchor is the id the cell carries: "gantt-period-2026-12-14".
+	// Anchor is the id the cell carries: "gantt-week-2026-12-14".
 	Anchor string
 	// Level is the zoom the cell links to, empty when the period has
 	// nowhere to go.
@@ -185,8 +185,8 @@ type ganttColumn struct {
 	NewPeriod bool
 	// Title is the tooltip on the column header.
 	Title string
-	// Anchor is the id the column header carries: "gantt-period-"
-	// and the column's first day.
+	// Anchor is the id the column header carries: "gantt-day-2026-12-15",
+	// the column's level and first day.
 	Anchor string
 	// Level is the zoom the column header links to: the level below,
 	// empty at the day level.
@@ -644,6 +644,7 @@ func ganttPeriodAbove(zoom ganttZoom, day time.Time) ganttPeriod {
 	var (
 		origin time.Time
 		period ganttPeriod
+		unit   = "year"
 	)
 	switch zoom {
 	case ganttZoomDay:
@@ -666,14 +667,19 @@ func ganttPeriodAbove(zoom ganttZoom, day time.Time) ganttPeriod {
 		period.Label = origin.Format("2006")
 		period.Title = period.Label
 	}
-	period.Anchor = ganttAnchor(origin)
+	if period.Level != "" {
+		unit = period.Level.unit()
+	}
+	period.Anchor = ganttAnchor(unit, origin)
 	return period
 }
 
-// ganttAnchor is the id of the period that starts on a day: the same
-// period has the same id at every level.
-func ganttAnchor(origin time.Time) string {
-	return "gantt-period-" + origin.Format("2006-01-02")
+// ganttAnchor is the id of the period of a level that starts on a day.
+// The level is in the id because a period cell and a column cell can
+// start on the same day. The same period has the same id at every zoom,
+// so a cell's id is also the fragment its link carries.
+func ganttAnchor(unit string, origin time.Time) string {
+	return "gantt-" + unit + "-" + origin.Format("2006-01-02")
 }
 
 // ganttWeekLabel is the ISO week of a day, "W51".
@@ -737,7 +743,7 @@ func ganttPeriodOrigin(zoom ganttZoom, day time.Time) time.Time {
 
 // ganttPeriodLabels is the labels of the period that starts on origin.
 func ganttPeriodLabels(zoom ganttZoom, origin time.Time) ganttColumn {
-	column := ganttColumn{Label: origin.Format("2006-01-02"), Anchor: ganttAnchor(origin)}
+	column := ganttColumn{Label: origin.Format("2006-01-02"), Anchor: ganttAnchor(zoom.unit(), origin)}
 	switch zoom {
 	case ganttZoomWeek:
 		column.Level = ganttZoomDay

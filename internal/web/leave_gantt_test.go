@@ -620,11 +620,11 @@ func TestGanttPeriods_DayLevel(t *testing.T) {
 	axis := ganttAxisFor(t, ganttZoomDay, from, 12)
 
 	require.Equal(t, "W51", axis.Periods[0].Label, "the week above the first days")
-	require.Equal(t, "gantt-period-2026-12-14", axis.Periods[0].Anchor)
+	require.Equal(t, "gantt-week-2026-12-14", axis.Periods[0].Anchor)
 	require.Equal(t, ganttZoomWeek, axis.Periods[0].Level, "row 1 goes up")
 	require.Equal(t, "15", axis.Columns[0].Short)
 	require.Empty(t, axis.Columns[0].Level, "nothing below the day view")
-	require.Equal(t, "gantt-period-2026-12-15", axis.Columns[0].Anchor)
+	require.Equal(t, "gantt-day-2026-12-15", axis.Columns[0].Anchor)
 }
 
 func TestGanttPeriods_WeekLevel(t *testing.T) {
@@ -635,7 +635,7 @@ func TestGanttPeriods_WeekLevel(t *testing.T) {
 	require.Equal(t, ganttZoomMonth, axis.Periods[0].Level)
 	require.Equal(t, "W51", axis.Columns[0].Short, "row 2 is the ISO week")
 	require.Equal(t, ganttZoomDay, axis.Columns[0].Level, "row 2 goes down")
-	require.Equal(t, "gantt-period-2026-12-14", axis.Columns[0].Anchor)
+	require.Equal(t, "gantt-week-2026-12-14", axis.Columns[0].Anchor)
 }
 
 func TestGanttPeriods_ISOWeekNumber(t *testing.T) {
@@ -658,13 +658,70 @@ func TestGanttPeriods_TileTheAxis(t *testing.T) {
 	require.InDelta(t, axis.Columns[0].Left, axis.Periods[0].Left, 0.0001, "a period starts where its first column does")
 }
 
+func TestGanttPeriods_AreContiguousAtEveryLevel(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+
+	for _, zoom := range ganttZoomLevels {
+		t.Run(string(zoom), func(t *testing.T) {
+			axis := ganttAxisFor(t, zoom, from, 12)
+
+			require.InDelta(t, 0.0, axis.Periods[0].Left, 0.0001)
+			for i := 1; i < len(axis.Periods); i++ {
+				previous := axis.Periods[i-1]
+				require.InDelta(t, previous.Left+previous.Width, axis.Periods[i].Left, 0.0001, "period %d starts where the one before ends", i)
+			}
+			last := axis.Periods[len(axis.Periods)-1]
+			require.InDelta(t, 100.0, last.Left+last.Width, 0.01, "the last period ends the axis")
+		})
+	}
+}
+
+func TestGanttPeriods_AnchorsAreUniqueOnAPage(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+
+	for _, zoom := range ganttZoomLevels {
+		t.Run(string(zoom), func(t *testing.T) {
+			axis := ganttAxisFor(t, zoom, from, 12)
+
+			seen := map[string]bool{}
+			for _, period := range axis.Periods {
+				require.False(t, seen[period.Anchor], "duplicate id %s", period.Anchor)
+				seen[period.Anchor] = true
+			}
+			for _, column := range axis.Columns {
+				require.False(t, seen[column.Anchor], "duplicate id %s", column.Anchor)
+				seen[column.Anchor] = true
+			}
+		})
+	}
+}
+
+func TestGanttPeriods_WeekAcrossTheMonthBoundary(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	axis := ganttAxisFor(t, ganttZoomWeek, from, 12)
+
+	week := ganttColumnOf(t, axis, "2026-12-28")
+	require.Equal(t, "2026-12-28", week.Label)
+	require.Equal(t, "2027-01-01", week.end.Format("2006-01-02"), "the week runs into January")
+
+	december := axis.Periods[0]
+	require.Equal(t, "December", december.Label)
+	require.Equal(t, "gantt-month-2026-12-01", december.Anchor)
+	require.InDelta(t, week.Left+week.Width, december.Left+december.Width, 0.0001, "December ends with the week of 28 December")
+
+	january := axis.Periods[1]
+	require.Equal(t, "January", january.Label)
+	require.InDelta(t, week.Left+week.Width, january.Left, 0.0001, "January opens with the next week")
+	require.Equal(t, "W01", ganttColumnOf(t, axis, "2027-01-04").Short)
+}
+
 func TestGanttPeriods_TopAndBottomOfTheLevels(t *testing.T) {
 	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
 
 	month := ganttAxisFor(t, ganttZoomMonth, from, 12)
 	require.Equal(t, "Q4", month.Periods[0].Label)
 	require.Equal(t, ganttZoomQuarter, month.Periods[0].Level)
-	require.Equal(t, "gantt-period-2026-10-01", month.Periods[0].Anchor)
+	require.Equal(t, "gantt-quarter-2026-10-01", month.Periods[0].Anchor)
 	require.Equal(t, ganttZoomWeek, month.Columns[0].Level)
 
 	quarter := ganttAxisFor(t, ganttZoomQuarter, from, 12)
@@ -672,7 +729,8 @@ func TestGanttPeriods_TopAndBottomOfTheLevels(t *testing.T) {
 	require.Empty(t, quarter.Periods[0].Level, "nothing above the quarter view")
 	require.Equal(t, "Q4", quarter.Columns[0].Short)
 	require.Equal(t, ganttZoomMonth, quarter.Columns[0].Level)
-	require.Equal(t, "gantt-period-2026-10-01", quarter.Columns[0].Anchor)
+	require.Equal(t, "gantt-quarter-2026-10-01", quarter.Columns[0].Anchor)
+	require.Equal(t, "gantt-year-2026-01-01", quarter.Periods[0].Anchor)
 }
 
 func TestGanttPeriodTemplate(t *testing.T) {

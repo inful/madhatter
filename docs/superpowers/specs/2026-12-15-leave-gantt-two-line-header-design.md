@@ -59,12 +59,19 @@ re-opens the chart scrolled to the left. Every link therefore carries a
 fragment to the period it names:
 
 ```
-?zoom=week#gantt-period-2026-12-14
+?zoom=week#gantt-week-2026-12-14
 ```
 
-Every period cell — in either row — carries `id="gantt-period-<the period's
-first day>"`, so the same period has the same id at every level. The browser
-scrolls the chart to it. The cells get `scroll-margin-left` equal to the
+Every cell — in either row — carries `id="gantt-<level>-<the period's first
+day>"`: `gantt-week-2026-12-14`, `gantt-quarter-2026-10-01`,
+`gantt-year-2026-01-01`. The level is in the id because a period cell and a
+column cell can start on the same day — the Q4 cell and the October column
+both start on 1 October — and ids must be unique on a page. A page's two rows
+hold two different levels, so no two cells share an id, while the same period
+has the same id at every zoom. A cell's own anchor is also the fragment its
+link carries: the week in the day view's row 1 and the week's column in the
+week view's row 2 are both `gantt-week-2026-12-14`, so a link up or down
+lands on the cell it names. The browser scrolls the chart to it. The cells get `scroll-margin-left` equal to the
 member column's width, so the target lands beside the sticky member column
 rather than under it.
 

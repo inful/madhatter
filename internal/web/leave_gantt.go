@@ -480,6 +480,9 @@ func ganttTitle(what string, first, last time.Time) string {
 
 // ganttLeft is where a bar starts on the axis, as a percentage of it.
 func ganttLeft(day string, axis ganttAxis) float64 {
+	if axis.Days == 0 {
+		return 0
+	}
 	return float64(axis.offset(day)) / float64(axis.Days) * ganttPercent
 }
 
@@ -488,7 +491,16 @@ func ganttLeft(day string, axis ganttAxis) float64 {
 // The bar covers its last day too. A day that is not a working day is
 // covered by the last working day before it, so a leave that ends on a
 // Saturday ends on the chart's Friday.
+//
+// shortcut: an absence that falls entirely on non-working days — a
+// single public holiday, say — has no column to sit in, so its bar
+// has no width and does not appear. The request itself is still in
+// the list below the chart. Give it a column when the chart ever
+// grows a band for days the team does not work.
 func ganttWidth(first, last string, axis ganttAxis) float64 {
+	if axis.Days == 0 {
+		return 0
+	}
 	from := axis.offset(first)
 	to := axis.offset(last)
 	if axis.working[last] {
@@ -543,6 +555,10 @@ func (h *Handler) ganttBuildAxis(zoom ganttZoom, from, horizonEnd time.Time) gan
 		if originKey := origin.Format("2006-01-02"); originKey != previousOrigin {
 			column := ganttPeriodLabels(zoom, origin)
 			column.NewPeriod = len(axis.Columns) == 0 || ganttPeriodKey(zoom, column) != previousPeriod
+			// The first column is where the reader stands: the axis
+			// starts today, or on the next working day when today is
+			// not one.
+			column.Today = len(axis.Columns) == 0
 			column.First = i
 			column.start = day
 			axis.Columns = append(axis.Columns, column)
@@ -553,7 +569,6 @@ func (h *Handler) ganttBuildAxis(zoom ganttZoom, from, horizonEnd time.Time) gan
 		column.Last = i
 		column.end = day
 		column.Days = column.Last - column.First + 1
-		column.Today = day.Equal(from)
 	}
 
 	for i := range axis.Columns {

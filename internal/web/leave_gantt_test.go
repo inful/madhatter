@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/inful/madhatter/internal/database"
 	"github.com/stretchr/testify/require"
 )
 
@@ -544,4 +545,69 @@ func TestLeaveRequests_ZoomLinksKeepOnlyTheStatus(t *testing.T) {
 	for _, href := range unfiltered {
 		require.NotContains(t, href, "status=")
 	}
+}
+
+// TestGanttBuildAxis_TodayIsTheFirstColumn checks the first column is
+// marked as today at every level, not only at the day level.
+func TestGanttBuildAxis_TodayIsTheFirstColumn(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	axis := ganttAxisFor(t, ganttZoomWeek, from, 12)
+
+	require.True(t, axis.Columns[0].Today, "the first column is where the reader stands")
+	require.False(t, axis.Columns[1].Today)
+}
+
+// TestGanttBuildAxis_HolidayShortensTheWeek checks a week that holds a
+// public holiday holds fewer working days than the weeks around it.
+func TestGanttBuildAxis_HolidayShortensTheWeek(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	h := &Handler{holidayLookup: guidanceHolidayLookup{holidays: map[string]string{
+		"2026-12-25": "Christmas Day",
+	}}}
+	axis := h.ganttBuildAxis(ganttZoomWeek, from, from.AddDate(0, 12, 0))
+
+	require.Equal(t, 4, ganttColumnOf(t, axis, "2026-12-24").Days, "the week of Christmas Day")
+	require.Equal(t, 5, ganttColumnOf(t, axis, "2027-03-10").Days, "an ordinary week")
+}
+
+// TestGanttBars_SkipTheHolidays checks a bar that spans a public
+// holiday covers the working days around it, and not the holiday.
+func TestGanttBars_SkipTheHolidays(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	h := &Handler{holidayLookup: guidanceHolidayLookup{holidays: map[string]string{
+		"2026-12-25": "Christmas Day",
+	}}}
+	axis := h.ganttBuildAxis(ganttZoomDay, from, from.AddDate(0, 12, 0))
+	day := 100 / float64(axis.Days)
+
+	// Thursday 24 and Monday 28 December are working days; Christmas
+	// Day and the weekend between them are not.
+	require.InDelta(t, 2*day, ganttWidth("2026-12-24", "2026-12-28", axis), 0.0001)
+}
+
+// TestGanttCoverage_CountsTheWorkingDays checks a column's on-site
+// count is the smallest over the days it shows: a leave recorded on a
+// Saturday does not thin the week the chart draws.
+func TestGanttCoverage_CountsTheWorkingDays(t *testing.T) {
+	// Arrange — two members, one of them away on a Saturday.
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+
+	aliceID := addGuidanceMember(t, db, "Alice")
+	addGuidanceMember(t, db, "Bob")
+	_, err := db.CreateLeaveRecord(ctx, aliceID, "2026-12-19", "2026-12-19", database.LeaveTypeLeave)
+	require.NoError(t, err)
+
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	horizonEnd := from.AddDate(0, 12, 0)
+	inputs, err := h.loadPlanningInputs(ctx, from, horizonEnd)
+	require.NoError(t, err)
+
+	// Act
+	axis := h.ganttBuildAxis(ganttZoomWeek, from, horizonEnd)
+	columns := ganttCoverageBand(inputs, axis, 1)
+
+	// Assert — both members are on site every working day of that week.
+	require.Equal(t, 2, columns[0].OnSite, "the Saturday leave does not thin the week")
 }

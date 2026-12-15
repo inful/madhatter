@@ -116,9 +116,11 @@ type ganttZoomLink struct {
 	Active bool
 }
 
-// ganttZoomLinks builds the zoom buttons for a page. The page's own
-// query parameters are kept, so a status filter survives a zoom
-// change.
+// ganttZoomLinks builds the zoom buttons for a page. The caller says
+// which of the page's own query parameters survive a zoom change —
+// the queue keeps none, the requests page keeps its status filter.
+// Nothing else is carried over: the flash payload that arrives with
+// a post-decision redirect must not ride along in a link.
 func ganttZoomLinks(path string, current ganttZoom, keep url.Values) []ganttZoomLink {
 	links := make([]ganttZoomLink, 0, len(ganttZoomLevels))
 	for _, level := range ganttZoomLevels {
@@ -579,6 +581,9 @@ func ganttPeriodLabels(zoom ganttZoom, origin time.Time) ganttColumn {
 // gives each column its share of the axis: one repeat when the columns
 // are all the same width, one percentage each otherwise.
 func ganttColumnTemplate(columns []ganttColumn) string {
+	if len(columns) == 0 {
+		return ""
+	}
 	total, uniform := 0, true
 	for i := range columns {
 		total += columns[i].Days

@@ -44,8 +44,8 @@ func parseTemplates() (*template.Template, error) {
 		// ganttAxisStyle sets the chart's size and its column template
 		// on the chart element. Both values are computed, not input, so
 		// they need no escaping — but html/template rejects a style
-		// attribute holding more than one declaration, so the value goes
-		// in as trusted CSS.
+		// attribute holding more than one declaration, so the value
+		// goes in as trusted CSS.
 		"ganttAxisStyle": func(trackWidth, columnTemplate string) template.CSS {
 			//nolint:gosec // The values are computed, not input.
 			return template.CSS(fmt.Sprintf("--gantt-track-width: %srem; --gantt-columns: %s;", trackWidth, columnTemplate))

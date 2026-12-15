@@ -188,7 +188,7 @@ func TestLeaveRequests_FiltersByStatus(t *testing.T) {
 	body := rr.Body.String()
 	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
 	require.Contains(t, body, "2027-06-01", "the approved request should be listed")
-	require.NotContains(t, body, "2027-05-01", "the pending request is filtered out")
+	require.NotContains(t, body, "request-"+pending, "the pending request is filtered out")
 	_ = approved
 	_ = pending
 }

@@ -70,6 +70,7 @@ func (h *Handler) handleLeaveRequests(w http.ResponseWriter, r *http.Request) {
 		keep.Set("status", status)
 	}
 	gantt.ZoomLevels = ganttZoomLinks("/leave/requests", zoom, keep)
+	gantt.FillPeriodLinks("/leave/requests", keep)
 
 	data := map[string]any{
 		"Template":      "leave_requests",

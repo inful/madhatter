@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -125,6 +126,104 @@ func TestLeaveGantt_RendersTheZoomControl(t *testing.T) {
 	require.Equal(t, 4, strings.Count(body, `name="zoom"`), "two cards, two forms each, and no other zoom input")
 }
 
+// ganttRendered renders a page with the chart at a level and returns
+// the body, plus the chart the page was built from: the first period
+// and column anchors depend on today, so the tests read them from it.
+func ganttRendered(t *testing.T, target string, zoom ganttZoom, serve func(*Handler, http.ResponseWriter, *http.Request), admin bool) (string, *leaveGantt) {
+	t.Helper()
+
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+	aliceID := addGuidanceMember(t, db, "Alice")
+	createTestProposal(t, db, aliceID, "2027-03-01", "2027-03-02")
+
+	gantt, err := h.buildLeaveGantt(ctx, nil, "request-", zoom)
+	require.NoError(t, err)
+
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	req = withUser(req, "admin@example.com", "Admin", admin)
+	rr := httptest.NewRecorder()
+	serve(h, rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+
+	body := rr.Body.String()
+	seen := map[string]bool{}
+	for _, match := range regexp.MustCompile(`id="(gantt-[^"]+)"`).FindAllStringSubmatch(body, -1) {
+		require.False(t, seen[match[1]], "the id %s is on the page twice", match[1])
+		seen[match[1]] = true
+	}
+	return body, gantt
+}
+
+// TestLeaveGantt_RendersThePeriodRow checks the day view: the period
+// row links up to the week, and the day row is plain text.
+func TestLeaveGantt_RendersThePeriodRow(t *testing.T) {
+	// Act
+	body, gantt := ganttRendered(t, "/admin/leave/queue?zoom=day", ganttZoomDay,
+		(*Handler).handleLeaveProposalQueue, true)
+
+	// Assert — the period row links up, the day row is plain text.
+	anchor := gantt.Periods[0].Anchor
+	require.True(t, strings.HasPrefix(anchor, "gantt-week-"), "anchor=%s", anchor)
+	require.Contains(t, body, "leave-gantt-periods")
+	require.Contains(t, body, `id="`+anchor+`"`)
+	require.Contains(t, body, "zoom=week#"+anchor, "the period links up, to that period")
+	require.Contains(t, body, fmt.Sprintf(`style="grid-column: 1 / span %d"`, gantt.Periods[0].Span), "the period spans its columns")
+	require.NotContains(t, body, "--gantt-periods")
+	require.Contains(t, body, `id="`+gantt.Columns[0].Anchor+`"`)
+	require.Contains(t, body, `aria-label="`+gantt.Periods[0].Label+` — week view"`)
+	require.NotContains(t, body, `class="leave-gantt-column-label" href`, "the day row is not a link")
+}
+
+// TestLeaveGantt_RendersThePeriodRowAtTheWeekLevel checks the week
+// view: the month above links up, the week below links down to its days.
+func TestLeaveGantt_RendersThePeriodRowAtTheWeekLevel(t *testing.T) {
+	// Act
+	body, gantt := ganttRendered(t, "/admin/leave/queue?zoom=week", ganttZoomWeek,
+		(*Handler).handleLeaveProposalQueue, true)
+
+	// Assert
+	period, column := gantt.Periods[0].Anchor, gantt.Columns[0].Anchor
+	require.True(t, strings.HasPrefix(period, "gantt-month-"), "anchor=%s", period)
+	require.True(t, strings.HasPrefix(column, "gantt-week-"), "anchor=%s", column)
+	require.Contains(t, body, `id="`+period+`"`)
+	require.Contains(t, body, `id="`+column+`"`)
+	require.Contains(t, body, "zoom=month#"+period, "the month links up")
+	// A column links down to the finer view's column that holds its first day.
+	first := gantt.Columns[0].start.Format("2006-01-02")
+	require.Contains(t, body, `class="leave-gantt-column-label" href="/admin/leave/queue?zoom=day#gantt-day-`+first+`"`,
+		"the week links down to its days")
+	require.Contains(t, body, `aria-label="`+gantt.Periods[0].Label+` — month view"`)
+	require.Contains(t, body, `aria-label="`+gantt.Columns[0].Short+` — day view"`)
+}
+
+// TestLeaveGantt_RendersThePeriodRowAtTheQuarterLevel checks the
+// quarter view: the year above is plain text, the quarter below links
+// down to its months, and the page's filter survives while a flash
+// payload does not.
+func TestLeaveGantt_RendersThePeriodRowAtTheQuarterLevel(t *testing.T) {
+	// Act
+	body, gantt := ganttRendered(t, "/leave/requests?zoom=quarter&status=proposed&leave_proposal_approved=ok",
+		ganttZoomQuarter, (*Handler).handleLeaveRequests, false)
+
+	// Assert
+	period, column := gantt.Periods[0].Anchor, gantt.Columns[0].Anchor
+	require.True(t, strings.HasPrefix(period, "gantt-year-"), "anchor=%s", period)
+	require.True(t, strings.HasPrefix(column, "gantt-quarter-"), "anchor=%s", column)
+	require.Contains(t, body, `id="`+period+`"`)
+	require.NotContains(t, body, "#"+period, "the year row is not a link")
+	month := "gantt-month-" + gantt.Columns[0].start.Format("2006-01") + "-01"
+	require.Contains(t, body, "status=proposed&amp;zoom=month#"+month, "the quarter links down and keeps the filter")
+	require.Contains(t, body, `aria-label="`+gantt.Columns[0].Short+` — month view"`)
+	require.NotContains(t, body, `aria-label="`+gantt.Periods[0].Label+` —`, "the year is plain text")
+	links := regexp.MustCompile(`href="[^"]*#gantt-[^"]*"`).FindAllString(body, -1)
+	require.NotEmpty(t, links)
+	for _, link := range links {
+		require.NotContains(t, link, "leave_proposal_approved", "no link replays the flash")
+	}
+}
+
 // TestLeaveGantt_UnknownZoomFallsBackToWeek checks a bad parameter
 // still renders the page, at the default level.
 func TestLeaveGantt_UnknownZoomFallsBackToWeek(t *testing.T) {
@@ -135,6 +234,25 @@ func TestLeaveGantt_UnknownZoomFallsBackToWeek(t *testing.T) {
 
 	// Act
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/leave/requests?zoom=fortnight", nil)
+	req = withUser(req, "alice@example.com", "Alice", false)
+	rr := httptest.NewRecorder()
+	h.handleLeaveRequests(rr, req)
+
+	// Assert
+	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+	require.Contains(t, rr.Body.String(), "A red week is one")
+}
+
+// TestLeaveGantt_YearZoomFallsBackToWeek checks an old bookmark to the
+// removed year view still renders the page, at the week level.
+func TestLeaveGantt_YearZoomFallsBackToWeek(t *testing.T) {
+	// Arrange
+	ctx := context.Background()
+	_, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+
+	// Act
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/leave/requests?zoom=year", nil)
 	req = withUser(req, "alice@example.com", "Alice", false)
 	rr := httptest.NewRecorder()
 	h.handleLeaveRequests(rr, req)
@@ -182,7 +300,7 @@ func TestLeaveProposalApprove_KeepsTheZoom(t *testing.T) {
 	require.Equal(t, http.StatusOK, pageRR.Code, "body=%s", pageRR.Body.String())
 	body := pageRR.Body.String()
 	require.Contains(t, body, "zoom=quarter", "the zoom links are drawn")
-	hrefs := regexp.MustCompile(`href="/admin/leave/queue\?[^"]*zoom=[^"]*"`).FindAllString(body, -1)
+	hrefs := regexp.MustCompile(`href="/admin/leave/queue\?[^"#]*zoom=[^"#]*"`).FindAllString(body, -1)
 	require.Len(t, hrefs, len(ganttZoomLevels))
 	for _, href := range hrefs {
 		require.NotContains(t, href, "leave_proposal_approved", "no zoom link replays the flash")
@@ -221,13 +339,20 @@ func TestLeaveProposalDeny_KeepsTheZoom(t *testing.T) {
 	require.Equal(t, FlashKindLeaveProposalDenied, flash.Kind)
 }
 
+// TestGanttZoomLevels checks the four levels the chart offers.
+func TestGanttZoomLevels(t *testing.T) {
+	require.Equal(t, []ganttZoom{ganttZoomDay, ganttZoomWeek, ganttZoomMonth, ganttZoomQuarter}, ganttZoomLevels)
+	require.Equal(t, ganttZoomWeek, parseGanttZoom("year"), "the year view is gone")
+	require.Equal(t, ganttZoomWeek, parseGanttZoom("fortnight"))
+}
+
 // TestParseGanttZoom checks that every level parses and that anything
 // else falls back to the default instead of failing the page.
 func TestParseGanttZoom(t *testing.T) {
 	cases := map[string]ganttZoom{
 		"day": ganttZoomDay, "week": ganttZoomWeek, "month": ganttZoomMonth,
-		"quarter": ganttZoomQuarter, "year": ganttZoomYear,
-		"": ganttZoomWeek, "fortnight": ganttZoomWeek, "DAY": ganttZoomWeek,
+		"quarter": ganttZoomQuarter,
+		"":        ganttZoomWeek, "fortnight": ganttZoomWeek, "DAY": ganttZoomWeek,
 	}
 	for value, want := range cases {
 		require.Equal(t, want, parseGanttZoom(value), "zoom=%q", value)
@@ -318,11 +443,12 @@ func TestGanttBuildAxis_WeekLevel(t *testing.T) {
 
 	require.Equal(t, from, axis.Start, "the axis starts at today")
 	require.Equal(t, 4, axis.Columns[0].Days, "Tuesday to Friday")
-	require.Equal(t, "14 Dec", axis.Columns[0].Short, "the column keeps the week's identity")
+	require.Equal(t, "W51", axis.Columns[0].Short, "the column is the ISO week")
+	require.Equal(t, "2026-12-14", axis.Columns[0].Label, "the column keeps the week's Monday")
 	require.Equal(t, "Week of Monday 14 December 2026", axis.Columns[0].Title)
 	require.Equal(t, "December", axis.Columns[0].Period)
 	require.Equal(t, 5, axis.Columns[1].Days)
-	require.Equal(t, "21 Dec", axis.Columns[1].Short)
+	require.Equal(t, "W52", axis.Columns[1].Short)
 	require.False(t, axis.Columns[1].NewPeriod)
 }
 
@@ -351,7 +477,7 @@ func TestGanttBuildAxis_LastColumnIsClipped(t *testing.T) {
 	h := &Handler{}
 	week := h.ganttBuildAxis(ganttZoomWeek, from, horizonEnd)
 	lastWeek := week.Columns[len(week.Columns)-1]
-	require.Equal(t, "13 Dec", lastWeek.Short)
+	require.Equal(t, "2027-12-13", lastWeek.Label)
 	require.Equal(t, 3, lastWeek.Days, "Monday to Wednesday")
 	require.Equal(t, horizonEnd, lastWeek.end)
 
@@ -372,7 +498,7 @@ func TestGanttBuildAxis_NewPeriodAcrossTheYear(t *testing.T) {
 	week := h.ganttBuildAxis(ganttZoomWeek, from, horizonEnd)
 	require.False(t, ganttColumnOf(t, week, "2026-12-29").NewPeriod, "still December")
 	january := ganttColumnOf(t, week, "2027-01-04")
-	require.Equal(t, "4 Jan", january.Short)
+	require.Equal(t, "W01", january.Short)
 	require.True(t, january.NewPeriod, "the first week to open January")
 	require.Equal(t, "January", january.Period)
 
@@ -412,19 +538,14 @@ func TestGanttBuildAxis_ColumnsAreProportional(t *testing.T) {
 	require.InDelta(t, february.Left+february.Width, march.Left, 0.0001, "the columns touch")
 }
 
-// TestGanttBuildAxis_QuarterAndYearLevels checks the coarsest levels.
-func TestGanttBuildAxis_QuarterAndYearLevels(t *testing.T) {
+// TestGanttBuildAxis_QuarterLevel checks the coarsest level.
+func TestGanttBuildAxis_QuarterLevel(t *testing.T) {
 	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
 	quarter := ganttAxisFor(t, ganttZoomQuarter, from, 12)
 	require.Equal(t, "Q4", quarter.Columns[0].Short)
 	require.Equal(t, "Quarter 4 of 2026", quarter.Columns[0].Title)
 	require.Equal(t, "Q1", quarter.Columns[1].Short)
 	require.Len(t, quarter.Columns, 5)
-
-	year := ganttAxisFor(t, ganttZoomYear, from, 12)
-	require.Equal(t, "2026", year.Columns[0].Short)
-	require.Equal(t, 13, year.Columns[0].Days, "2026 is clipped to today")
-	require.Len(t, year.Columns, 2)
 }
 
 // TestGanttBuildAxis_MonthEndDoesNotOverflow checks that starting on
@@ -520,7 +641,7 @@ func TestLeaveRequests_ZoomLinksKeepOnlyTheStatus(t *testing.T) {
 		rr := httptest.NewRecorder()
 		h.handleLeaveRequests(rr, req)
 		require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
-		return regexp.MustCompile(`href="/leave/requests\?[^"]*zoom=[^"]*"`).FindAllString(rr.Body.String(), -1)
+		return regexp.MustCompile(`href="/leave/requests\?[^"#]*zoom=[^"#]*"`).FindAllString(rr.Body.String(), -1)
 	}
 
 	// The filter form carries the level, or the next filter snaps back to week.
@@ -610,4 +731,183 @@ func TestGanttCoverage_CountsTheWorkingDays(t *testing.T) {
 
 	// Assert — both members are on site every working day of that week.
 	require.Equal(t, 2, columns[0].OnSite, "the Saturday leave does not thin the week")
+}
+
+func TestGanttPeriods_DayLevel(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	axis := ganttAxisFor(t, ganttZoomDay, from, 12)
+
+	require.Equal(t, "W51", axis.Periods[0].Label, "the week above the first days")
+	require.Equal(t, "gantt-week-2026-12-14", axis.Periods[0].Anchor)
+	require.Equal(t, ganttZoomWeek, axis.Periods[0].Level, "row 1 goes up")
+	require.Equal(t, "15", axis.Columns[0].Short)
+	require.Empty(t, axis.Columns[0].Level, "nothing below the day view")
+	require.Equal(t, "gantt-day-2026-12-15", axis.Columns[0].Anchor)
+}
+
+func TestGanttPeriods_WeekLevel(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	axis := ganttAxisFor(t, ganttZoomWeek, from, 12)
+
+	require.Equal(t, "December", axis.Periods[0].Label)
+	require.Equal(t, ganttZoomMonth, axis.Periods[0].Level)
+	require.Equal(t, "W51", axis.Columns[0].Short, "row 2 is the ISO week")
+	require.Equal(t, ganttZoomDay, axis.Columns[0].Level, "row 2 goes down")
+	require.Equal(t, "gantt-week-2026-12-14", axis.Columns[0].Anchor)
+}
+
+func TestGanttPeriods_ISOWeekNumber(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	axis := ganttAxisFor(t, ganttZoomWeek, from, 12)
+
+	require.Equal(t, "W53", ganttColumnOf(t, axis, "2026-12-28").Short)
+	require.Equal(t, "W01", ganttColumnOf(t, axis, "2027-01-04").Short, "the ISO year rolls before the calendar year")
+}
+
+func TestGanttPeriods_TileTheAxis(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	axis := ganttAxisFor(t, ganttZoomDay, from, 12)
+
+	columns := 0
+	for _, period := range axis.Periods {
+		columns += period.Span
+	}
+	require.Equal(t, len(axis.Columns), columns, "the periods cover every column")
+	require.Equal(t, 1, axis.Periods[0].First, "a period starts where its first column does")
+}
+
+func TestGanttPeriods_AreContiguousAtEveryLevel(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+
+	for _, zoom := range ganttZoomLevels {
+		t.Run(string(zoom), func(t *testing.T) {
+			axis := ganttAxisFor(t, zoom, from, 12)
+
+			require.Equal(t, 1, axis.Periods[0].First)
+			for i := 1; i < len(axis.Periods); i++ {
+				previous := axis.Periods[i-1]
+				require.Positive(t, previous.Span, "period %d covers a column", i-1)
+				require.Equal(t, previous.First+previous.Span, axis.Periods[i].First, "period %d starts where the one before ends", i)
+			}
+			last := axis.Periods[len(axis.Periods)-1]
+			require.Equal(t, len(axis.Columns), last.First+last.Span-1, "the last period ends at the last column")
+		})
+	}
+}
+
+func TestGanttPeriods_AnchorsAreUniqueOnAPage(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+
+	for _, zoom := range ganttZoomLevels {
+		t.Run(string(zoom), func(t *testing.T) {
+			axis := ganttAxisFor(t, zoom, from, 12)
+
+			seen := map[string]bool{}
+			for _, period := range axis.Periods {
+				require.False(t, seen[period.Anchor], "duplicate id %s", period.Anchor)
+				seen[period.Anchor] = true
+			}
+			for _, column := range axis.Columns {
+				require.False(t, seen[column.Anchor], "duplicate id %s", column.Anchor)
+				seen[column.Anchor] = true
+			}
+		})
+	}
+}
+
+func TestGanttPeriods_WeekAcrossTheMonthBoundary(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	axis := ganttAxisFor(t, ganttZoomWeek, from, 12)
+
+	week := ganttColumnOf(t, axis, "2026-12-28")
+	weekIndex := 0
+	for i := range axis.Columns {
+		if axis.Columns[i].Label == week.Label {
+			weekIndex = i + 1
+		}
+	}
+	require.Equal(t, "2026-12-28", week.Label)
+	require.Equal(t, "2027-01-01", week.end.Format("2006-01-02"), "the week runs into January")
+
+	december := axis.Periods[0]
+	require.Equal(t, "December", december.Label)
+	require.Equal(t, "gantt-month-2026-12-01", december.Anchor)
+	require.Equal(t, weekIndex, december.First+december.Span-1, "December ends with the week of 28 December")
+
+	january := axis.Periods[1]
+	require.Equal(t, "January", january.Label)
+	require.Equal(t, weekIndex+1, january.First, "January opens with the next week")
+	require.Equal(t, "W01", ganttColumnOf(t, axis, "2027-01-04").Short)
+}
+
+func TestGanttPeriods_TopAndBottomOfTheLevels(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+
+	month := ganttAxisFor(t, ganttZoomMonth, from, 12)
+	require.Equal(t, "Q4", month.Periods[0].Label)
+	require.Equal(t, ganttZoomQuarter, month.Periods[0].Level)
+	require.Equal(t, "gantt-quarter-2026-10-01", month.Periods[0].Anchor)
+	require.Equal(t, ganttZoomWeek, month.Columns[0].Level)
+
+	quarter := ganttAxisFor(t, ganttZoomQuarter, from, 12)
+	require.Equal(t, "2026", quarter.Periods[0].Label)
+	require.Empty(t, quarter.Periods[0].Level, "nothing above the quarter view")
+	require.Equal(t, "Q4", quarter.Columns[0].Short)
+	require.Equal(t, ganttZoomMonth, quarter.Columns[0].Level)
+	require.Equal(t, "gantt-quarter-2026-10-01", quarter.Columns[0].Anchor)
+	require.Equal(t, "gantt-year-2026-01-01", quarter.Periods[0].Anchor)
+}
+
+// TestGanttLinks_EveryLinkLandsOnACell checks that, for every start day
+// of two years, every header link's fragment is the id of a cell on the
+// page it links to. A link that names a missing id opens the page
+// scrolled to the far left, which loses the reader's place.
+func TestGanttLinks_EveryLinkLandsOnACell(t *testing.T) {
+	h := &Handler{}
+	first := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	days, links := 0, 0
+
+	for from := first; from.Year() < 2028; from = from.AddDate(0, 0, 1) {
+		days++
+		views := map[ganttZoom]*leaveGantt{}
+		ids := map[ganttZoom]map[string]bool{}
+		for _, zoom := range ganttZoomLevels {
+			axis := h.ganttBuildAxis(zoom, from, from.AddDate(0, 12, 0))
+			gantt := &leaveGantt{Columns: axis.Columns, Periods: axis.Periods}
+			gantt.FillPeriodLinks("/page", nil)
+			views[zoom] = gantt
+			ids[zoom] = map[string]bool{}
+			for _, period := range gantt.Periods {
+				ids[zoom][period.Anchor] = true
+			}
+			for _, column := range gantt.Columns {
+				ids[zoom][column.Anchor] = true
+			}
+		}
+
+		for zoom, gantt := range views {
+			hrefs := []string{}
+			for _, period := range gantt.Periods {
+				hrefs = append(hrefs, period.Href)
+			}
+			for _, column := range gantt.Columns {
+				hrefs = append(hrefs, column.Href)
+			}
+			for _, href := range hrefs {
+				if href == "" {
+					continue
+				}
+				links++
+				target, fragment, ok := strings.Cut(href, "#")
+				require.True(t, ok, "%s: %s has no fragment", from.Format("2006-01-02"), href)
+				u, err := url.Parse(target)
+				require.NoError(t, err)
+				require.True(t, ids[ganttZoom(u.Query().Get("zoom"))][fragment],
+					"start %s, %s view: %s names an id that is not on the page it links to",
+					from.Format("2006-01-02"), zoom, href)
+			}
+		}
+	}
+	require.Equal(t, 730, days, "two years of start days")
+	require.Positive(t, links)
 }

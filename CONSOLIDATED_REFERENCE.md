@@ -236,9 +236,9 @@ Mirrors the web UI's `/admin/database/backup` and `/admin/database/restore` so s
 - **Team Management** (`/team`) - Add/list team members
 - **Leave Request** (`/leave/report`) - Request leave for yourself (or any member's, admin only) — arbitrary date range, up to `LEAVE_PLANNING_MONTHS` ahead. The form previews the on-site impact of the requested dates.
 - **Leave Planning Board** (`/leave/planning`) - The shared board: one lane per team member, one column per business day, showing who is on site, away, working from home, or has a request waiting for an admin.
-- **Leave Queue** (`/admin/leave/queue`) - The pending leave requests with the on-site guidance for each requested day, the approve / decline actions, and the leave Gantt chart. The Gantt's resolution is chosen by the reader, from a day to a year (admin only).
+- **Leave Queue** (`/admin/leave/queue`) - The pending leave requests with the on-site guidance for each requested day, the approve / decline actions, and the leave Gantt chart. The Gantt's resolution is chosen by the reader, from a day to a quarter (admin only).
 - **Leave Impact** (`/leave/impact`) - The on-site impact strip for a proposed date range (used by the request form).
-- **Leave Requests** (`/leave/requests`) - Every leave request at once, whoever asked for it and whatever became of it, with a status filter and the leave Gantt chart. The Gantt's resolution is chosen by the reader, from a day to a year. Open to everyone.
+- **Leave Requests** (`/leave/requests`) - Every leave request at once, whoever asked for it and whatever became of it, with a status filter and the leave Gantt chart. The Gantt's resolution is chosen by the reader, from a day to a quarter. Open to everyone.
 - **Someone Called In Sick** (`/leave/report-sick`) - Same-day leave on behalf of another team member (any authenticated user). Pinned to today; date inputs are server-validated; duplicates refused. The non-admin relax of the regular leave-report path so a colleague's call-in can be registered without admin intervention.
 - **Schedule View** (`/schedule/current`) - Current week schedule
 - **Calendar** (`/calendar`) - Calendar subscription management

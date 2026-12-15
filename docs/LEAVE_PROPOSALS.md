@@ -108,12 +108,12 @@ The on-site floor is the WFH one: `WFH_MIN_ONSITE_PERCENTAGE` (default 50) and
 | Method | Path | Who | What |
 |---|---|---|---|
 | `GET` | `/leave/planning` | any member | The shared planning board (`?month=YYYY-MM`) |
-| `GET` | `/leave/requests` | any member | Every request at once — pending, approved, declined and withdrawn — with a status filter (`?status=`) and the leave Gantt chart (`?zoom=day\|week\|month\|quarter\|year`, default `week`) |
+| `GET` | `/leave/requests` | any member | Every request at once — pending, approved, declined and withdrawn — with a status filter (`?status=`) and the leave Gantt chart (`?zoom=day\|week\|month\|quarter\|year`, default `week`; an unrecognised value shows the week view) |
 | `GET` | `/leave/impact` | any member | The on-site impact strip for a range |
 | `GET` | `/leave/report` | any member | The request form |
 | `POST` | `/leave/report` | any member | File a request |
 | `POST` | `/leave/proposals/{id}/cancel` | owner or admin | Withdraw a request that has not been decided |
-| `GET` | `/admin/leave/queue` | admin | The pending requests with their guidance and the leave Gantt chart (`?zoom=day\|week\|month\|quarter\|year`, default `week`) |
+| `GET` | `/admin/leave/queue` | admin | The pending requests with their guidance and the leave Gantt chart (`?zoom=day\|week\|month\|quarter\|year`, default `week`; an unrecognised value shows the week view) |
 | `POST` | `/leave/proposals/{id}/approve` | admin | Approve a request (creates the leave and its covers) |
 | `POST` | `/leave/proposals/{id}/deny` | admin | Decline a request (stores the reason) |
 | `POST` | `/api/v1/leave` | any member | File a request over the API (returns `proposal_id`) |
@@ -138,7 +138,7 @@ time.
   reader from the buttons in the chart's header (`?zoom=`, default `week`). The window is
   always the whole planning horizon; zooming changes the resolution, not the span. A column
   is as wide as the days it covers.
-* The number under each column is the smallest on-site headcount of those days.
+* The number in each column's header is the smallest on-site headcount of those days.
 * A bar per request — dashed amber while nobody has decided, green once approved, grey for
   a declined or withdrawn request — and a bar per approved leave, conference and WFH day.
 * A column marked in red is one the requests waiting for an admin would take under the floor.

@@ -420,6 +420,9 @@ func TestGanttColumnTemplate(t *testing.T) {
 	template := ganttColumnTemplate(months.Columns)
 	require.NotContains(t, template, "repeat(")
 	require.Len(t, strings.Fields(template), 13, "one percentage per column")
+
+	// No columns is no template, not a panic.
+	require.Empty(t, ganttColumnTemplate(nil))
 }
 
 // ganttLane is the lane of one member.

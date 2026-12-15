@@ -1,7 +1,7 @@
 {{define "leave_gantt"}}
 {{/*
   The leave Gantt: one lane per team member, one column per period
-  of the planning horizon (a day, week, month, quarter or year,
+  of the planning horizon (a day, week, month or quarter,
   whichever the zoom control picks), and the on-site headcount over the
   top. The bars are placed as a percentage of the lane, and a column's
   width is proportional to the days it covers, so a bar lines up with
@@ -25,19 +25,27 @@
     </header>
     <div class="card-content">
         <div class="leave-gantt-scroll">
-            <div class="leave-gantt-inner" style="{{ganttAxisStyle .TrackWidth .ColumnTemplate}}">
+            <div class="leave-gantt-inner" style="{{ganttAxisStyle .TrackWidth .ColumnTemplate .PeriodTemplate}}">
                 <div class="leave-gantt-head">
                     <div class="leave-gantt-member">Team member</div>
-                    <div class="leave-gantt-columns">
-                        {{range .Columns}}
-                        <div class="leave-gantt-column{{if .BelowFloor}} below-floor{{end}}{{if .Today}} is-today{{end}}"
-                             title="{{.Title}} — {{.OnSite}} on site{{if .Pending}}, {{.Pending}} waiting for an admin{{if .BelowFloor}}; approving them takes it under the floor of {{$.Floor}}{{end}}{{end}}">
-                            {{if and .NewPeriod .Period}}<span class="leave-gantt-column-period">{{.Period}}</span>{{end}}
-                            <span class="leave-gantt-column-label">{{.Short}}</span>
-                            <span class="leave-gantt-column-count">{{.OnSite}}</span>
-                            {{if .Pending}}<span class="leave-gantt-column-pending" title="{{.Pending}} request{{if ne .Pending 1}}s{{end}} waiting for an admin">{{.Pending}}</span>{{end}}
+                    <div class="leave-gantt-head-rows">
+                        <div class="leave-gantt-periods">
+                            {{range .Periods}}
+                            <div class="leave-gantt-period" id="{{.Anchor}}" title="{{.Title}}">
+                                {{if .Href}}<a href="{{.Href}}">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}
+                            </div>
+                            {{end}}
                         </div>
-                        {{end}}
+                        <div class="leave-gantt-columns">
+                            {{range .Columns}}
+                            <div class="leave-gantt-column{{if .BelowFloor}} below-floor{{end}}{{if .Today}} is-today{{end}}" id="{{.Anchor}}"
+                                 title="{{.Title}} — {{.OnSite}} on site{{if .Pending}}, {{.Pending}} waiting for an admin{{if .BelowFloor}}; approving them takes it under the floor of {{$.Floor}}{{end}}{{end}}">
+                                {{if .Href}}<a class="leave-gantt-column-label" href="{{.Href}}">{{.Short}}</a>{{else}}<span class="leave-gantt-column-label">{{.Short}}</span>{{end}}
+                                <span class="leave-gantt-column-count">{{.OnSite}}</span>
+                                {{if .Pending}}<span class="leave-gantt-column-pending" title="{{.Pending}} request{{if ne .Pending 1}}s{{end}} waiting for an admin">{{.Pending}}</span>{{end}}
+                            </div>
+                            {{end}}
+                        </div>
                     </div>
                 </div>
                 <div class="leave-gantt-gridlines" aria-hidden="true">{{range .Columns}}<i></i>{{end}}</div>

@@ -229,6 +229,7 @@ func (h *Handler) handleLeaveProposalQueue(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	gantt.ZoomLevels = ganttZoomLinks("/admin/leave/queue", zoom, nil)
+	gantt.FillPeriodLinks("/admin/leave/queue", nil)
 
 	rows := make([]proposalRow, 0, len(proposals))
 	for i := range proposals {

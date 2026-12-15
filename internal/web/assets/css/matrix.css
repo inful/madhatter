@@ -330,6 +330,41 @@ td.status-cell[data-leave-type="conference"] .status-chip,
     width: var(--gantt-track-width);
 }
 
+/* The period row sits above the column row, on its own grid over the
+   same track width, so a period cell covers exactly its columns. */
+.leave-gantt-periods {
+    display: grid;
+    grid-template-columns: var(--gantt-periods);
+    width: var(--gantt-track-width);
+    /* The gridline overlay spans the chart, so the period row has to be
+       opaque and above it. */
+    position: relative;
+    z-index: 1;
+    background: #fff;
+}
+
+.leave-gantt-period {
+    border-left: 1px solid #eef2f7;
+    padding: 0.2rem 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-align: center;
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: #334155;
+}
+
+.leave-gantt-period:last-child {
+    border-right: 1px solid #eef2f7;
+}
+
+/* A link into the chart must land beside the sticky member column, not
+   under it. */
+.leave-gantt-period,
+.leave-gantt-column {
+    scroll-margin-left: 11rem;
+}
+
 .leave-gantt-column {
     padding: 0.25rem 0;
     text-align: center;
@@ -380,12 +415,6 @@ td.status-cell[data-leave-type="conference"] .status-chip,
 .leave-gantt-column.below-floor {
     background: #fef2f2;
     color: #b91c1c;
-}
-
-.leave-gantt-column-period {
-    display: block;
-    font-weight: 700;
-    color: #334155;
 }
 
 .leave-gantt-column-count {

@@ -125,6 +125,95 @@ func TestLeaveGantt_RendersTheZoomControl(t *testing.T) {
 	require.Equal(t, 4, strings.Count(body, `name="zoom"`), "two cards, two forms each, and no other zoom input")
 }
 
+// ganttRendered renders a page with the chart at a level and returns
+// the body, plus the chart the page was built from: the first period
+// and column anchors depend on today, so the tests read them from it.
+func ganttRendered(t *testing.T, target string, zoom ganttZoom, serve func(*Handler, http.ResponseWriter, *http.Request), admin bool) (string, *leaveGantt) {
+	t.Helper()
+
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+	aliceID := addGuidanceMember(t, db, "Alice")
+	createTestProposal(t, db, aliceID, "2027-03-01", "2027-03-02")
+
+	gantt, err := h.buildLeaveGantt(ctx, nil, "request-", zoom)
+	require.NoError(t, err)
+
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	req = withUser(req, "admin@example.com", "Admin", admin)
+	rr := httptest.NewRecorder()
+	serve(h, rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+
+	body := rr.Body.String()
+	seen := map[string]bool{}
+	for _, match := range regexp.MustCompile(`id="(gantt-[^"]+)"`).FindAllStringSubmatch(body, -1) {
+		require.False(t, seen[match[1]], "the id %s is on the page twice", match[1])
+		seen[match[1]] = true
+	}
+	return body, gantt
+}
+
+// TestLeaveGantt_RendersThePeriodRow checks the day view: the period
+// row links up to the week, and the day row is plain text.
+func TestLeaveGantt_RendersThePeriodRow(t *testing.T) {
+	// Act
+	body, gantt := ganttRendered(t, "/admin/leave/queue?zoom=day", ganttZoomDay,
+		(*Handler).handleLeaveProposalQueue, true)
+
+	// Assert — the period row links up, the day row is plain text.
+	anchor := gantt.Periods[0].Anchor
+	require.True(t, strings.HasPrefix(anchor, "gantt-week-"), "anchor=%s", anchor)
+	require.Contains(t, body, "leave-gantt-periods")
+	require.Contains(t, body, `id="`+anchor+`"`)
+	require.Contains(t, body, "zoom=week#"+anchor, "the period links up, to that period")
+	require.Contains(t, body, "--gantt-periods:")
+	require.Contains(t, body, `id="`+gantt.Columns[0].Anchor+`"`)
+	require.NotContains(t, body, `class="leave-gantt-column-label" href`, "the day row is not a link")
+}
+
+// TestLeaveGantt_RendersThePeriodRowAtTheWeekLevel checks the week
+// view: the month above links up, the week below links down to its days.
+func TestLeaveGantt_RendersThePeriodRowAtTheWeekLevel(t *testing.T) {
+	// Act
+	body, gantt := ganttRendered(t, "/admin/leave/queue?zoom=week", ganttZoomWeek,
+		(*Handler).handleLeaveProposalQueue, true)
+
+	// Assert
+	period, column := gantt.Periods[0].Anchor, gantt.Columns[0].Anchor
+	require.True(t, strings.HasPrefix(period, "gantt-month-"), "anchor=%s", period)
+	require.True(t, strings.HasPrefix(column, "gantt-week-"), "anchor=%s", column)
+	require.Contains(t, body, `id="`+period+`"`)
+	require.Contains(t, body, `id="`+column+`"`)
+	require.Contains(t, body, "zoom=month#"+period, "the month links up")
+	require.Contains(t, body, `class="leave-gantt-column-label" href="/admin/leave/queue?zoom=day#`+column+`"`,
+		"the week links down to its days")
+}
+
+// TestLeaveGantt_RendersThePeriodRowAtTheQuarterLevel checks the
+// quarter view: the year above is plain text, the quarter below links
+// down to its months, and the page's filter survives while a flash
+// payload does not.
+func TestLeaveGantt_RendersThePeriodRowAtTheQuarterLevel(t *testing.T) {
+	// Act
+	body, gantt := ganttRendered(t, "/leave/requests?zoom=quarter&status=proposed&leave_proposal_approved=ok",
+		ganttZoomQuarter, (*Handler).handleLeaveRequests, false)
+
+	// Assert
+	period, column := gantt.Periods[0].Anchor, gantt.Columns[0].Anchor
+	require.True(t, strings.HasPrefix(period, "gantt-year-"), "anchor=%s", period)
+	require.True(t, strings.HasPrefix(column, "gantt-quarter-"), "anchor=%s", column)
+	require.Contains(t, body, `id="`+period+`"`)
+	require.NotContains(t, body, "#"+period, "the year row is not a link")
+	require.Contains(t, body, "status=proposed&amp;zoom=month#"+column, "the quarter links down and keeps the filter")
+	links := regexp.MustCompile(`href="[^"]*#gantt-[^"]*"`).FindAllString(body, -1)
+	require.NotEmpty(t, links)
+	for _, link := range links {
+		require.NotContains(t, link, "leave_proposal_approved", "no link replays the flash")
+	}
+}
+
 // TestLeaveGantt_UnknownZoomFallsBackToWeek checks a bad parameter
 // still renders the page, at the default level.
 func TestLeaveGantt_UnknownZoomFallsBackToWeek(t *testing.T) {
@@ -182,7 +271,7 @@ func TestLeaveProposalApprove_KeepsTheZoom(t *testing.T) {
 	require.Equal(t, http.StatusOK, pageRR.Code, "body=%s", pageRR.Body.String())
 	body := pageRR.Body.String()
 	require.Contains(t, body, "zoom=quarter", "the zoom links are drawn")
-	hrefs := regexp.MustCompile(`href="/admin/leave/queue\?[^"]*zoom=[^"]*"`).FindAllString(body, -1)
+	hrefs := regexp.MustCompile(`href="/admin/leave/queue\?[^"#]*zoom=[^"#]*"`).FindAllString(body, -1)
 	require.Len(t, hrefs, len(ganttZoomLevels))
 	for _, href := range hrefs {
 		require.NotContains(t, href, "leave_proposal_approved", "no zoom link replays the flash")
@@ -523,7 +612,7 @@ func TestLeaveRequests_ZoomLinksKeepOnlyTheStatus(t *testing.T) {
 		rr := httptest.NewRecorder()
 		h.handleLeaveRequests(rr, req)
 		require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
-		return regexp.MustCompile(`href="/leave/requests\?[^"]*zoom=[^"]*"`).FindAllString(rr.Body.String(), -1)
+		return regexp.MustCompile(`href="/leave/requests\?[^"#]*zoom=[^"#]*"`).FindAllString(rr.Body.String(), -1)
 	}
 
 	// The filter form carries the level, or the next filter snaps back to week.

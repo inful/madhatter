@@ -122,17 +122,40 @@ type ganttZoomLink struct {
 func ganttZoomLinks(path string, current ganttZoom, keep url.Values) []ganttZoomLink {
 	links := make([]ganttZoomLink, 0, len(ganttZoomLevels))
 	for _, level := range ganttZoomLevels {
-		query := url.Values{}
-		maps.Copy(query, keep)
-		query.Set("zoom", string(level))
 		links = append(links, ganttZoomLink{
 			Level:  level,
 			Label:  level.label(),
-			Href:   path + "?" + query.Encode(),
+			Href:   ganttZoomHref(path, level, keep),
 			Active: level == current,
 		})
 	}
 	return links
+}
+
+// ganttZoomHref is the page at a level, with the query parameters the
+// page keeps.
+func ganttZoomHref(path string, level ganttZoom, keep url.Values) string {
+	query := url.Values{}
+	maps.Copy(query, keep)
+	query.Set("zoom", string(level))
+	return path + "?" + query.Encode()
+}
+
+// FillPeriodLinks gives every period and column that has somewhere to
+// go its link: the page at that level, with the page's kept query
+// parameters, and the cell's own anchor as the fragment so the click
+// keeps the reader's place. Cells without a level stay plain text.
+func (g *leaveGantt) FillPeriodLinks(path string, keep url.Values) {
+	for i := range g.Periods {
+		if period := &g.Periods[i]; period.Level != "" {
+			period.Href = ganttZoomHref(path, period.Level, keep) + "#" + period.Anchor
+		}
+	}
+	for i := range g.Columns {
+		if column := &g.Columns[i]; column.Level != "" {
+			column.Href = ganttZoomHref(path, column.Level, keep) + "#" + column.Anchor
+		}
+	}
 }
 
 // ganttBar is one bar on a member's lane.

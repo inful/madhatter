@@ -37,7 +37,7 @@ day.
 
 **The coarse levels barely move.** A week column is five working days wide instead of
 seven calendar days, so the weeks shift by about 0.4% of the axis — invisible. The
-month, quarter and year levels shift less. The bars shift by the same hair. What
+month and quarter levels shift less. The bars shift by the same hair. What
 changes is that the numbers are computed over working days only, which is what they
 always meant.
 

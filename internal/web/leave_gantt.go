@@ -230,7 +230,7 @@ type ganttColumn struct {
 	Width float64
 	// Days is how many working days the column shows.
 	Days int
-	// First and Last are the column's working days on the axis.
+	// First and Last are 0-based indexes into the axis's working days.
 	First int
 	Last  int
 

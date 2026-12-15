@@ -108,12 +108,12 @@ The on-site floor is the WFH one: `WFH_MIN_ONSITE_PERCENTAGE` (default 50) and
 | Method | Path | Who | What |
 |---|---|---|---|
 | `GET` | `/leave/planning` | any member | The shared planning board (`?month=YYYY-MM`) |
-| `GET` | `/leave/requests` | any member | Every request at once — pending, approved, declined and withdrawn — with a status filter (`?status=`) and the leave Gantt chart (`?zoom=day\|week\|month\|quarter\|year`, default `week`; an unrecognised value shows the week view) |
+| `GET` | `/leave/requests` | any member | Every request at once — pending, approved, declined and withdrawn — with a status filter (`?status=`) and the leave Gantt chart (`?zoom=day\|week\|month\|quarter`, default `week`; an unrecognised value shows the week view) |
 | `GET` | `/leave/impact` | any member | The on-site impact strip for a range |
 | `GET` | `/leave/report` | any member | The request form |
 | `POST` | `/leave/report` | any member | File a request |
 | `POST` | `/leave/proposals/{id}/cancel` | owner or admin | Withdraw a request that has not been decided |
-| `GET` | `/admin/leave/queue` | admin | The pending requests with their guidance and the leave Gantt chart (`?zoom=day\|week\|month\|quarter\|year`, default `week`; an unrecognised value shows the week view) |
+| `GET` | `/admin/leave/queue` | admin | The pending requests with their guidance and the leave Gantt chart (`?zoom=day\|week\|month\|quarter`, default `week`; an unrecognised value shows the week view) |
 | `POST` | `/leave/proposals/{id}/approve` | admin | Approve a request (creates the leave and its covers) |
 | `POST` | `/leave/proposals/{id}/deny` | admin | Decline a request (stores the reason) |
 | `POST` | `/api/v1/leave` | any member | File a request over the API (returns `proposal_id`) |
@@ -134,12 +134,22 @@ It is the planning board's data drawn wider: the same team, the same leave, the 
 states and the same on-site floor, seen across the whole horizon instead of one month at a
 time.
 
-* One lane per team member, one column per day, week, month, quarter or year, chosen by the
-  reader from the buttons in the chart's header (`?zoom=`, default `week`). The window is
-  always the whole planning horizon; zooming changes the resolution, not the span. The chart
-  counts the days the team works — weekends and public holidays are not days on it — and a
-  column is as wide as the working days it covers.
-* The number in each column's header is the smallest on-site headcount of those days.
+* One lane per team member, one column per day, week, month or quarter, chosen by the
+  reader from the buttons in the chart's header (`?zoom=`, default `week`; an unrecognised
+  value shows the week view). The window is always the whole planning horizon; zooming
+  changes the resolution, not the span. The chart counts the days the team works — weekends
+  and public holidays are not days on it — and a column is as wide as the working days it
+  covers.
+* The header has two lines. The top line names the period above each column — the ISO week
+  number (`W51`), the full month name, the quarter (`Q4`) or the year — and the lower line
+  is the column's own label (a day, an ISO week number such as `W51`, a short month name,
+  or `Q4`), with the on-site and pending counts under it. Where there is another level in
+  that direction the label is a link that changes the resolution and carries the fragment
+  of the period it names (`?zoom=week#gantt-week-2026-12-14`), so the chart scrolls to that
+  period and the reader keeps their place. At the day level the day label is plain text; at
+  the quarter level the year is plain text.
+* The number in the lower line of each column's header is the smallest on-site headcount of
+  those days.
 * A bar per request — dashed amber while nobody has decided, green once approved, grey for
   a declined or withdrawn request — and a bar per approved leave, conference and WFH day.
 * A column marked in red is one the requests waiting for an admin would take under the floor.

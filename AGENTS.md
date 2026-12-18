@@ -175,7 +175,18 @@ boundary and never block settlement; the next tick retries.
 - Workflow: wrap the test body in `synctest.Test(t, func(t *testing.T) { ... })`, then replace `time.Sleep` / `Eventually` with `synctest.Wait()` after the operation that triggers async work.
 - **I/O is not durably blocking inside a bubble.** For tests that need network I/O, use `httptest.NewServer` (real I/O, run outside the bubble) or inject a stub via a small interface (run inside the bubble).
 - **Mutexes are not durably blocking** — do not write tests that block only on a mutex; ensure time/channel/waitgroup is also involved.
-- See `.claude/skills/testing-synctest/SKILL.md` for the full pattern reference, including the durable-block table and migration checklist.
+- **A test that depends on today's date is time-bound too.** Whether the weekday is a working day, which quota period a date falls in, whether tomorrow is a business day — all of it moves under a test that reads the real clock. Pin the clock inside the bubble and write the dates out:
+  ```go
+  synctest.Test(t, func(t *testing.T) {
+      // Monday, and the first day of a WFH quota period (anchor
+      // 2026-01-05, 14-day periods, so this one runs to 2026-03-15).
+      testutil.PinClock(t, time.Date(2026, 3, 2, 9, 0, 0, 0, time.Local))
+      ...
+  })
+  ```
+  `testutil.PinClock` sleeps to an instant and checks the date landed where the test asked; the bubble's fake clock starts at 2000-01-01 and only advances when every goroutine is durably blocked, so it costs nothing. Build the instant in `time.Local` — a UTC instant is a different date in some timezones.
+- **Never work around the real calendar instead of pinning it.** A weekend `t.Skip` is a coverage hole, and "the next business day" / "the next two days in this period" still breaks when the weekday or the period boundary moves — that is how three tests went red here with no code change.
+- See `.claude/skills/testing-synctest/SKILL.md` for the full pattern reference, including the durable-block table, the clock-dependent recipe and the migration checklist.
 
 ### SQLC Migration
 **Key files:**

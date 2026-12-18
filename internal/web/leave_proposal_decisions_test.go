@@ -96,7 +96,9 @@ func TestApproveLeaveProposal_AssignsCoverForNearDates(t *testing.T) {
 	_, err = h.maintenance.EnsureSchedule(ctx)
 	require.NoError(t, err)
 
-	tomorrow := time.Now().UTC().AddDate(0, 0, 1).Format("2006-01-02")
+	// The next business day: the schedule has nobody on a weekend, so
+	// "tomorrow" has to be a working day for the test to mean anything.
+	tomorrow := testutil.NextBusinessDay(time.Now().UTC().AddDate(0, 0, 1)).Format("2006-01-02")
 
 	// The member rostered for that day is the one who needs a cover.
 	assignments, err := db.GetAssignmentsByDate(ctx, tomorrow)

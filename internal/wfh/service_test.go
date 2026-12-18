@@ -469,7 +469,6 @@ func TestSettlePendingRequests_ApprovesHighestPriorityWithinSlots(t *testing.T) 
 	today := testutil.NextBusinessDay(time.Now().UTC())
 	targetDate := testutil.NextBusinessDay(today.AddDate(0, 0, 1))
 	targetDateStr := targetDate.Format("2006-01-02")
-	todayStr := today.Format("2006-01-02")
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
@@ -483,7 +482,12 @@ func TestSettlePendingRequests_ApprovesHighestPriorityWithinSlots(t *testing.T) 
 	_, err = db.CreateLeaveRecord(ctx, daveID, targetDateStr, targetDateStr, database.LeaveTypeLeave)
 	require.NoError(t, err)
 
-	bobUsed, err := db.CreateWFHRequest(ctx, bobID, todayStr)
+	// Bob has already used a day, so he has a lower priority than
+	// Carol. The day he used has to sit in the period the settlement
+	// counts — the quota is per period, so a day in the neighboring
+	// period would not count at all.
+	_, bobUsedDay := businessDaysInPeriod(t, svc, targetDate)
+	bobUsed, err := db.CreateWFHRequest(ctx, bobID, bobUsedDay.Format("2006-01-02"))
 	require.NoError(t, err)
 	require.NoError(t, db.UpdateWFHRequestStatus(ctx, bobUsed.ID, database.WFHStatusApproved))
 
@@ -1293,6 +1297,43 @@ func TestMarkWFH_CreatesAdminMarkedRow(t *testing.T) {
 // not block. The mark is still counted in the quota (so the
 // dashboard shows the actual state), and the quota display surfaces
 // the overage via the new OverQuotaBy field.
+// businessDaysInPeriod returns two distinct business days inside the
+// quota period that contains the given day: the day itself and the
+// closest other business day in the same period.
+//
+// The WFH quota counts a member's days per period, so a test that
+// wants "two days used" has to put both of them in the period it is
+// counting. Picking the next business days instead quietly straddles
+// the period boundary, and the count comes out one short.
+func businessDaysInPeriod(t *testing.T, svc *Service, day time.Time) (time.Time, time.Time) {
+	t.Helper()
+
+	start, end, err := svc.ComputePeriodBounds(day)
+	require.NoError(t, err)
+
+	isBusinessDay := func(d time.Time) bool {
+		return d.Weekday() != time.Saturday && d.Weekday() != time.Sunday
+	}
+
+	other := time.Time{}
+	for d := day.AddDate(0, 0, 1); !d.After(end); d = d.AddDate(0, 0, 1) {
+		if isBusinessDay(d) {
+			other = d
+			break
+		}
+	}
+	if other.IsZero() {
+		for d := day.AddDate(0, 0, -1); !d.Before(start); d = d.AddDate(0, 0, -1) {
+			if isBusinessDay(d) {
+				other = d
+				break
+			}
+		}
+	}
+	require.False(t, other.IsZero(), "the quota period holds no second business day")
+	return day, other
+}
+
 func TestMarkWFH_AllowedWhenQuotaExhausted(t *testing.T) {
 	ctx := context.Background()
 	db, cleanup := setupWFHTestDB(t)
@@ -1315,8 +1356,10 @@ func TestMarkWFH_AllowedWhenQuotaExhausted(t *testing.T) {
 	// past-date guard refuses past dates even inside the
 	// current period — the test cares about quota math, not
 	// the date validator.
-	day1 := testutil.NextBusinessDay(today)
-	day2 := testutil.NextBusinessDay(day1.AddDate(0, 0, 1))
+	// Both rows have to sit in the quota period of today: the quota
+	// counts a member's days per period, so a day in the neighboring
+	// period would not be counted at all.
+	day1, day2 := businessDaysInPeriod(t, svc, today)
 	nowUTC := time.Now().UTC()
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)

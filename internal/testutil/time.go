@@ -5,7 +5,10 @@
 // pulling in extra transitive imports.
 package testutil
 
-import "time"
+import (
+	"testing"
+	"time"
+)
 
 // NextBusinessDay returns midnight (00:00:00) on the next weekday
 // (Monday–Friday) that is the same as or after the given time. The
@@ -53,4 +56,24 @@ func NextBusinessDays(from time.Time, n int) []time.Time {
 		cursor = NextBusinessDay(cursor.AddDate(0, 0, 1))
 	}
 	return out
+}
+
+// PinClock moves the fake clock of a testing/synctest bubble to the
+// given instant, so a test stops depending on the real calendar.
+//
+// Time in a bubble starts at 2000-01-01 and only advances when every
+// goroutine in the bubble is durably blocked, so sleeping until the
+// instant costs nothing. Call it inside synctest.Test, before anything
+// starts background work: the clock cannot advance while another
+// goroutine is blocked on I/O.
+//
+// Build the instant in time.Local, so the date is the same in every
+// timezone — a UTC instant is not.
+func PinClock(t *testing.T, at time.Time) {
+	t.Helper()
+
+	time.Sleep(time.Until(at))
+	if got := time.Now().Format("2006-01-02"); got != at.Format("2006-01-02") {
+		t.Fatalf("clock is on %s, wanted %s", got, at.Format("2006-01-02"))
+	}
 }

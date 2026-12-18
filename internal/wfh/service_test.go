@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
@@ -457,62 +458,66 @@ func TestPrioritisePending_SortsByUsageThenCreatedAt(t *testing.T) {
 }
 
 func TestSettlePendingRequests_ApprovesHighestPriorityWithinSlots(t *testing.T) {
-	ctx := context.Background()
-	db, cleanup := setupWFHTestDB(t)
-	defer cleanup()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		db, cleanup := setupWFHTestDB(t)
+		t.Cleanup(cleanup)
 
-	cfg := testConfig()
-	cfg.MinOnsitePercentage = 50
-	cfg.MinOnsiteAbsolute = 1
-	svc := NewService(db, cfg)
+		cfg := testConfig()
+		cfg.MinOnsitePercentage = 50
+		cfg.MinOnsiteAbsolute = 1
+		svc := NewService(db, cfg)
 
-	today := testutil.NextBusinessDay(time.Now().UTC())
-	targetDate := testutil.NextBusinessDay(today.AddDate(0, 0, 1))
-	targetDateStr := targetDate.Format("2006-01-02")
+		// A Monday, and the first day of a quota period: the anchor is
+		// 2026-01-05 and the periods are 14 days, so this one runs to
+		// 2026-03-15. Every day the test uses counts in the same period,
+		// whichever day the suite happens to run on.
+		testutil.PinClock(t, time.Date(2026, 3, 2, 9, 0, 0, 0, time.Local))
+		const today = "2026-03-02"
+		const targetDateStr = "2026-03-03"
 
-	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
-	require.NoError(t, err)
-	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
-	require.NoError(t, err)
-	carolID, err := db.AddTeamMember(ctx, "Carol", "carol@example.com", nil)
-	require.NoError(t, err)
-	daveID, err := db.AddTeamMember(ctx, "Dave", "dave@example.com", nil)
-	require.NoError(t, err)
+		aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+		require.NoError(t, err)
+		bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+		require.NoError(t, err)
+		carolID, err := db.AddTeamMember(ctx, "Carol", "carol@example.com", nil)
+		require.NoError(t, err)
+		daveID, err := db.AddTeamMember(ctx, "Dave", "dave@example.com", nil)
+		require.NoError(t, err)
 
-	_, err = db.CreateLeaveRecord(ctx, daveID, targetDateStr, targetDateStr, database.LeaveTypeLeave)
-	require.NoError(t, err)
+		_, err = db.CreateLeaveRecord(ctx, daveID, targetDateStr, targetDateStr, database.LeaveTypeLeave)
+		require.NoError(t, err)
 
-	// Bob has already used a day, so he has a lower priority than
-	// Carol. The day he used has to sit in the period the settlement
-	// counts — the quota is per period, so a day in the neighboring
-	// period would not count at all.
-	_, bobUsedDay := businessDaysInPeriod(t, svc, targetDate)
-	bobUsed, err := db.CreateWFHRequest(ctx, bobID, bobUsedDay.Format("2006-01-02"))
-	require.NoError(t, err)
-	require.NoError(t, db.UpdateWFHRequestStatus(ctx, bobUsed.ID, database.WFHStatusApproved))
+		// Bob has already used a day in the same period, so Carol has the
+		// higher priority: the quota is counted per period, so a day in the
+		// neighboring period would not count at all.
+		bobUsed, err := db.CreateWFHRequest(ctx, bobID, today)
+		require.NoError(t, err)
+		require.NoError(t, db.UpdateWFHRequestStatus(ctx, bobUsed.ID, database.WFHStatusApproved))
 
-	bobPending, err := db.CreateWFHRequest(ctx, bobID, targetDateStr)
-	require.NoError(t, err)
-	carolPending, err := db.CreateWFHRequest(ctx, carolID, targetDateStr)
-	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, "UPDATE wfh_requests SET created_at = ? WHERE id = ?", "2026-01-01 08:00:00", bobPending.ID)
-	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, "UPDATE wfh_requests SET created_at = ? WHERE id = ?", "2026-01-01 09:00:00", carolPending.ID)
-	require.NoError(t, err)
+		bobPending, err := db.CreateWFHRequest(ctx, bobID, targetDateStr)
+		require.NoError(t, err)
+		carolPending, err := db.CreateWFHRequest(ctx, carolID, targetDateStr)
+		require.NoError(t, err)
+		_, err = db.ExecContext(ctx, "UPDATE wfh_requests SET created_at = ? WHERE id = ?", "2026-01-01 08:00:00", bobPending.ID)
+		require.NoError(t, err)
+		_, err = db.ExecContext(ctx, "UPDATE wfh_requests SET created_at = ? WHERE id = ?", "2026-01-01 09:00:00", carolPending.ID)
+		require.NoError(t, err)
 
-	require.NoError(t, svc.SettlePendingRequests(ctx))
+		require.NoError(t, svc.SettlePendingRequests(ctx))
 
-	bobReq, err := db.GetWFHRequestByID(ctx, bobPending.ID)
-	require.NoError(t, err)
-	carolReq, err := db.GetWFHRequestByID(ctx, carolPending.ID)
-	require.NoError(t, err)
+		bobReq, err := db.GetWFHRequestByID(ctx, bobPending.ID)
+		require.NoError(t, err)
+		carolReq, err := db.GetWFHRequestByID(ctx, carolPending.ID)
+		require.NoError(t, err)
 
-	assert.Equal(t, database.WFHStatusDenied, bobReq.Status)
-	assert.Equal(t, database.WFHStatusApproved, carolReq.Status)
-	assert.NotNil(t, bobReq.SettledAt)
-	assert.NotNil(t, carolReq.SettledAt)
+		assert.Equal(t, database.WFHStatusDenied, bobReq.Status)
+		assert.Equal(t, database.WFHStatusApproved, carolReq.Status)
+		assert.NotNil(t, bobReq.SettledAt)
+		assert.NotNil(t, carolReq.SettledAt)
 
-	_ = aliceID
+		_ = aliceID
+	})
 }
 
 func TestSettlePendingRequests_RecurringWFHConsumesRemoteCapacity(t *testing.T) {
@@ -1297,101 +1302,55 @@ func TestMarkWFH_CreatesAdminMarkedRow(t *testing.T) {
 // not block. The mark is still counted in the quota (so the
 // dashboard shows the actual state), and the quota display surfaces
 // the overage via the new OverQuotaBy field.
-// businessDaysInPeriod returns two distinct business days inside the
-// quota period that contains the given day: the day itself and the
-// closest other business day in the same period.
-//
-// The WFH quota counts a member's days per period, so a test that
-// wants "two days used" has to put both of them in the period it is
-// counting. Picking the next business days instead quietly straddles
-// the period boundary, and the count comes out one short.
-func businessDaysInPeriod(t *testing.T, svc *Service, day time.Time) (time.Time, time.Time) {
-	t.Helper()
-
-	start, end, err := svc.ComputePeriodBounds(day)
-	require.NoError(t, err)
-
-	isBusinessDay := func(d time.Time) bool {
-		return d.Weekday() != time.Saturday && d.Weekday() != time.Sunday
-	}
-
-	other := time.Time{}
-	for d := day.AddDate(0, 0, 1); !d.After(end); d = d.AddDate(0, 0, 1) {
-		if isBusinessDay(d) {
-			other = d
-			break
-		}
-	}
-	if other.IsZero() {
-		for d := day.AddDate(0, 0, -1); !d.Before(start); d = d.AddDate(0, 0, -1) {
-			if isBusinessDay(d) {
-				other = d
-				break
-			}
-		}
-	}
-	require.False(t, other.IsZero(), "the quota period holds no second business day")
-	return day, other
-}
-
 func TestMarkWFH_AllowedWhenQuotaExhausted(t *testing.T) {
-	ctx := context.Background()
-	db, cleanup := setupWFHTestDB(t)
-	defer cleanup()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		db, cleanup := setupWFHTestDB(t)
+		t.Cleanup(cleanup)
 
-	cfg := testConfig()
-	cfg.MaxDaysPerPeriod = 2
-	svc := NewService(db, cfg)
+		cfg := testConfig()
+		cfg.MaxDaysPerPeriod = 2
+		svc := NewService(db, cfg)
 
-	// Saturday-flake fix: see TestMarkWFH_CreatesAdminMarkedRow.
-	if now := time.Now().UTC().Weekday(); now == time.Saturday || now == time.Sunday {
-		t.Skip("MarkWFH is today-only; test requires today to be a business day")
-	}
+		// A Monday, and the first day of a quota period, so the two
+		// rows below count in the period the mark lands in — the quota
+		// counts a member's days per period, and the period no longer
+		// depends on the day the suite runs on.
+		testutil.PinClock(t, time.Date(2026, 3, 2, 9, 0, 0, 0, time.Local))
+		const todayStr = "2026-03-02"
 
-	today := testutil.NextBusinessDay(time.Now().UTC())
-	todayStr := today.Format("2006-01-02")
-	// Two future business days in the current period (so the
-	// rows count toward GetQuotaStatus's current-period lookup).
-	// Inserted directly via SQL because CreateWFHRequest's
-	// past-date guard refuses past dates even inside the
-	// current period — the test cares about quota math, not
-	// the date validator.
-	// Both rows have to sit in the quota period of today: the quota
-	// counts a member's days per period, so a day in the neighboring
-	// period would not be counted at all.
-	day1, day2 := businessDaysInPeriod(t, svc, today)
-	nowUTC := time.Now().UTC()
+		aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+		require.NoError(t, err)
 
-	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
-	require.NoError(t, err)
+		// Fill the quota with two already-approved WFH rows in the same
+		// period. Inserted directly via SQL because the date validator
+		// is not what this test is about.
+		for i, day := range []string{"2026-03-03", "2026-03-04"} {
+			_, insertErr := db.ExecContext(ctx,
+				`INSERT INTO wfh_requests (id, member_id, date, status, is_recurring, settled_at) VALUES (?, ?, ?, 'approved', 0, ?)`,
+				fmt.Sprintf("quota-exhaust-%d", i), aliceID, day, time.Now().UTC())
+			require.NoError(t, insertErr)
+		}
 
-	// Fill the quota with two already-approved WFH rows in the same period.
-	for i, day := range []time.Time{day1, day2} {
-		_, insertErr := db.ExecContext(ctx,
-			`INSERT INTO wfh_requests (id, member_id, date, status, is_recurring, settled_at) VALUES (?, ?, ?, 'approved', 0, ?)`,
-			fmt.Sprintf("quota-exhaust-%d", i), aliceID, day.Format("2006-01-02"), nowUTC)
-		require.NoError(t, insertErr)
-		_ = i
-	}
+		// Sanity: Alice is at 2/2 before the mark.
+		pre, err := svc.GetQuotaStatus(ctx, aliceID)
+		require.NoError(t, err)
+		assert.Equal(t, 2, pre.Used)
+		assert.Equal(t, 0, pre.OverQuotaBy)
 
-	// Sanity: Alice is at 2/2 before the mark.
-	pre, err := svc.GetQuotaStatus(ctx, aliceID)
-	require.NoError(t, err)
-	assert.Equal(t, 2, pre.Used)
-	assert.Equal(t, 0, pre.OverQuotaBy)
+		// Mark Alice for today. This would normally fail with
+		// ErrWFHQuotaExhausted; the override path must succeed.
+		adminID := seedAdminUser(t, ctx, db, "admin-1", "Admin", "admin@example.com")
+		got, err := svc.MarkWFH(ctx, aliceID, todayStr, adminID, "Admin")
+		require.NoError(t, err, "MarkWFH must succeed even when the quota is exhausted — it is an admin override")
+		assert.True(t, got.IsAdminMarked)
 
-	// Mark Alice for today. This would normally fail with
-	// ErrWFHQuotaExhausted; the override path must succeed.
-	adminID := seedAdminUser(t, ctx, db, "admin-1", "Admin", "admin@example.com")
-	got, err := svc.MarkWFH(ctx, aliceID, todayStr, adminID, "Admin")
-	require.NoError(t, err, "MarkWFH must succeed even when the quota is exhausted — it is an admin override")
-	assert.True(t, got.IsAdminMarked)
-
-	// The quota display shows the overage.
-	post, err := svc.GetQuotaStatus(ctx, aliceID)
-	require.NoError(t, err)
-	assert.Equal(t, 3, post.Used, "the mark counts toward the quota")
-	assert.Equal(t, 1, post.OverQuotaBy, "the dashboard surfaces the overage")
+		// The quota display shows the overage.
+		post, err := svc.GetQuotaStatus(ctx, aliceID)
+		require.NoError(t, err)
+		assert.Equal(t, 3, post.Used, "the mark counts toward the quota")
+		assert.Equal(t, 1, post.OverQuotaBy, "the dashboard surfaces the overage")
+	})
 }
 
 // TestMarkWFH_AllowedWhenFloorWouldBeViolated pins the second

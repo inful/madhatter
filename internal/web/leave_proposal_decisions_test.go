@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
@@ -83,47 +84,51 @@ func TestApproveLeaveProposal_CreatesLeaveAndMarksApproved(t *testing.T) {
 }
 
 func TestApproveLeaveProposal_AssignsCoverForNearDates(t *testing.T) {
-	// Arrange — leave starting tomorrow, with the schedule in place.
-	ctx := context.Background()
-	db, h, cleanup := setupGuidanceHandler(t)
-	defer cleanup()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange — leave starting tomorrow, with the schedule in place.
+		ctx := context.Background()
+		db, h, cleanup := setupGuidanceHandler(t)
+		t.Cleanup(cleanup)
 
-	_, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
-	require.NoError(t, err)
-	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
-	require.NoError(t, err)
+		// A Monday, so tomorrow is a working day: the schedule has
+		// nobody on a weekend, and the test no longer depends on the
+		// day it happens to run on.
+		testutil.PinClock(t, time.Date(2026, 3, 2, 9, 0, 0, 0, time.Local))
+		const tomorrow = "2026-03-03"
 
-	_, err = h.maintenance.EnsureSchedule(ctx)
-	require.NoError(t, err)
+		_, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+		require.NoError(t, err)
+		bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+		require.NoError(t, err)
 
-	// The next business day: the schedule has nobody on a weekend, so
-	// "tomorrow" has to be a working day for the test to mean anything.
-	tomorrow := testutil.NextBusinessDay(time.Now().UTC().AddDate(0, 0, 1)).Format("2006-01-02")
+		_, err = h.maintenance.EnsureSchedule(ctx)
+		require.NoError(t, err)
 
-	// The member rostered for that day is the one who needs a cover.
-	assignments, err := db.GetAssignmentsByDate(ctx, tomorrow)
-	require.NoError(t, err)
-	require.NotEmpty(t, assignments, "the schedule should cover tomorrow")
-	onDuty := assignments[0].MemberID
+		// The member rostered for that day is the one who needs a cover.
+		assignments, err := db.GetAssignmentsByDate(ctx, tomorrow)
+		require.NoError(t, err)
+		require.NotEmpty(t, assignments, "the schedule should cover tomorrow")
+		onDuty := assignments[0].MemberID
 
-	proposalID := createTestProposal(t, db, onDuty, tomorrow, tomorrow)
+		proposalID := createTestProposal(t, db, onDuty, tomorrow, tomorrow)
 
-	// Act
-	rr := approveProposal(h, proposalID, "admin@example.com", "Admin", true)
-	require.Equal(t, http.StatusSeeOther, rr.Code, "body=%s", rr.Body.String())
+		// Act
+		rr := approveProposal(h, proposalID, "admin@example.com", "Admin", true)
+		require.Equal(t, http.StatusSeeOther, rr.Code, "body=%s", rr.Body.String())
 
-	// Assert — the on-call day gets a cover.
-	after, err := db.GetAssignmentsByDate(ctx, tomorrow)
-	require.NoError(t, err)
-	hasCover := false
-	for _, a := range after {
-		if a.IsCover {
-			hasCover = true
-			require.NotEqual(t, onDuty, a.MemberID, "the person on leave cannot cover themselves")
+		// Assert — the on-call day gets a cover.
+		after, err := db.GetAssignmentsByDate(ctx, tomorrow)
+		require.NoError(t, err)
+		hasCover := false
+		for _, a := range after {
+			if a.IsCover {
+				hasCover = true
+				require.NotEqual(t, onDuty, a.MemberID, "the person on leave cannot cover themselves")
+			}
 		}
-	}
-	require.True(t, hasCover, "a cover assignment should exist for %s", tomorrow)
-	_ = bobID
+		require.True(t, hasCover, "a cover assignment should exist for %s", tomorrow)
+		_ = bobID
+	})
 }
 
 func TestApproveLeaveProposal_FarFutureLeaveCreatesNoCoverRows(t *testing.T) {

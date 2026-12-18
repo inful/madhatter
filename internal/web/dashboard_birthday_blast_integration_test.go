@@ -52,7 +52,12 @@ func TestLoadDashboardData_BirthdayBlast_IntegrationFlow(t *testing.T) {
 	// short-circuit. (The bug is independent of the weekend
 	// guard; the test exercises the integration on a business
 	// day specifically.)
-	now := time.Now().UTC()
+	//
+	// The clock is the local one, because that is the clock the
+	// dashboard reads: a UTC date would be yesterday's date in the
+	// hour after local midnight, and the probe would then look for
+	// a birthday that is not today.
+	now := time.Now()
 	weekday := now.Weekday()
 	if weekday == time.Saturday || weekday == time.Sunday {
 		t.Skipf("today is %s; birthday-blast gate short-circuits on weekends", weekday)

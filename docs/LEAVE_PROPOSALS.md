@@ -76,6 +76,10 @@ The floor comes from the WFH configuration (`WFH_MIN_ONSITE_PERCENTAGE`,
    Past days are never touched. A seat-cap-assigned or swapped WFH row is never withdrawn
    by this path — those move through the reassign flow, which keeps the seat cap intact.
    The leavee's own voluntary WFH is withdrawn, which frees their quota slot too.
+   The WFH of a member who never comes on site is **never** withdrawn, neither their own
+   nor anyone else's: they are not in the office to begin with, so their day frees no seat,
+   and their working pattern is not the leave path's to change. When that leaves the day
+   short, it stays short — which is what the guidance showed the admin.
 
 ## The schema
 

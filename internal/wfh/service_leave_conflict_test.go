@@ -356,3 +356,102 @@ func TestWithdrawWFHConflictingWithLeave_SkipsMembersWhoAreAlreadyAway(t *testin
 	}
 	require.Equal(t, carol, withdrawn[0].MemberID)
 }
+
+func TestWithdrawWFHConflictingWithLeave_LeavesAPermanentlyRemoteMemberAlone(t *testing.T) {
+	// Arrange — a member who never comes on site holds a WFH day, and
+	// the approved leave leaves the day short. Their day frees no
+	// seat: they are not in the office to begin with, so withdrawing
+	// it would change their working pattern for nothing.
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	svc := NewService(db, testConfig())
+	actor := createActorUser(t, db)
+
+	permanent := addWFHMember(t, db, "Permanent")
+	alice := addWFHMember(t, db, "Alice")
+	addWFHMember(t, db, "Bob")
+
+	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, permanent, true))
+
+	day := leaveConflictDay(t)
+	approvedWFH(t, db, permanent, day)
+
+	_, err := db.CreateLeaveRecord(ctx, alice, day, day, database.LeaveTypeLeave)
+	require.NoError(t, err)
+
+	leave := database.LeaveRecord{
+		MemberID:  alice,
+		StartDate: mustParseDate(t, day),
+		EndDate:   mustParseDate(t, day),
+	}
+
+	// Act
+	withdrawn, err := svc.WithdrawWFHConflictingWithLeave(ctx, leave, actor, "Admin")
+	require.NoError(t, err)
+
+	// Assert — the permanently-remote member keeps their day.
+	for _, row := range withdrawn {
+		require.NotEqual(t, permanent, row.MemberID,
+			"a member who never comes on site has no seat to free")
+	}
+	require.Equal(t, database.WFHStatusApproved,
+		wfhStatusOn(t, db, permanent, day),
+		"their WFH day must stay approved")
+}
+
+func TestWithdrawWFHConflictingWithLeave_KeepsTheLeaveesOwnDayWhenTheyNeverComeOnSite(t *testing.T) {
+	// Arrange — the leavee never comes on site and holds a WFH day on
+	// the day they take leave. The day does not change for them: they
+	// are away either way, and their working pattern is not ours to
+	// change.
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	svc := NewService(db, testConfig())
+	actor := createActorUser(t, db)
+
+	permanent := addWFHMember(t, db, "Permanent")
+	addWFHMember(t, db, "Bob")
+
+	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, permanent, true))
+
+	day := leaveConflictDay(t)
+	approvedWFH(t, db, permanent, day)
+
+	_, err := db.CreateLeaveRecord(ctx, permanent, day, day, database.LeaveTypeLeave)
+	require.NoError(t, err)
+
+	leave := database.LeaveRecord{
+		MemberID:  permanent,
+		StartDate: mustParseDate(t, day),
+		EndDate:   mustParseDate(t, day),
+	}
+
+	// Act
+	withdrawn, err := svc.WithdrawWFHConflictingWithLeave(ctx, leave, actor, "Admin")
+	require.NoError(t, err)
+
+	// Assert — their own day is left alone.
+	require.Empty(t, withdrawn, "a member who never comes on site keeps their WFH day")
+	require.Equal(t, database.WFHStatusApproved,
+		wfhStatusOn(t, db, permanent, day),
+		"their WFH day must stay approved")
+}
+
+// wfhStatusOn is the status of the member's WFH row on the date.
+func wfhStatusOn(t *testing.T, db *database.DB, memberID, date string) string {
+	t.Helper()
+
+	rows, err := db.GetWFHRequestsByMember(context.Background(), memberID)
+	require.NoError(t, err)
+	for i := range rows {
+		if rows[i].Date == date {
+			return rows[i].Status
+		}
+	}
+	t.Fatalf("no WFH row for member %s on %s", memberID, date)
+	return ""
+}

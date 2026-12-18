@@ -29,6 +29,12 @@ import (
 // System-assigned and swap rows are never withdrawn here: they move
 // through the reassign path, which keeps the seat cap intact.
 //
+// The WFH of a member who never comes on site is never withdrawn,
+// either. They are not in the office to begin with, so their WFH day
+// frees no seat — withdrawing it would change their working pattern
+// for nothing. When that leaves the day short, it stays short, which
+// is what the approval guidance showed the admin.
+//
 // The affected members are notified. The withdrawn rows are returned
 // so the caller can report them.
 func (s *Service) WithdrawWFHConflictingWithLeave(ctx context.Context, leave database.LeaveRecord, actorUserID, actorName string) ([]database.WFHRequest, error) {
@@ -45,13 +51,20 @@ func (s *Service) WithdrawWFHConflictingWithLeave(ctx context.Context, leave dat
 			continue
 		}
 
-		own, err := s.withdrawLeaveesOwnWFH(ctx, leave.MemberID, dateStr, actorUserID, actorName)
+		// One snapshot of the day for both steps: who is away, who
+		// never comes on site, and who is in the office.
+		cohort, err := s.NewCohort(ctx, dateStr)
+		if err != nil {
+			return withdrawn, err
+		}
+
+		own, err := s.withdrawLeaveesOwnWFH(ctx, leave.MemberID, dateStr, cohort, actorUserID, actorName)
 		if err != nil {
 			return withdrawn, err
 		}
 		withdrawn = append(withdrawn, own...)
 
-		others, err := s.withdrawWFHUntilFloorHolds(ctx, dateStr, actorUserID, actorName)
+		others, err := s.withdrawWFHUntilFloorHolds(ctx, dateStr, cohort, actorUserID, actorName)
 		if err != nil {
 			return withdrawn, err
 		}
@@ -68,7 +81,15 @@ func (s *Service) WithdrawWFHConflictingWithLeave(ctx context.Context, leave dat
 // rows are moved through the reassign flow, which keeps the seat cap
 // intact. The leavee's own voluntary WFH — the common case — is
 // withdrawn, which frees their quota slot too.
-func (s *Service) withdrawLeaveesOwnWFH(ctx context.Context, memberID, date, actorUserID, actorName string) ([]database.WFHRequest, error) {
+//
+// A member who never comes on site keeps their WFH day: they are on
+// leave, so the day does not change for them, and their working
+// pattern is not ours to change.
+func (s *Service) withdrawLeaveesOwnWFH(ctx context.Context, memberID, date string, cohort *Cohort, actorUserID, actorName string) ([]database.WFHRequest, error) {
+	if _, permanent := cohort.PermanentWFH[memberID]; permanent {
+		return nil, nil
+	}
+
 	rows, err := s.db.GetApprovedWFHRequestsByDateOrderedBySettled(ctx, date)
 	if err != nil {
 		return nil, err
@@ -98,14 +119,10 @@ func (s *Service) withdrawLeaveesOwnWFH(ctx context.Context, memberID, date, act
 // office that day. It is the same count the approval guidance shows
 // the admin, so a "below floor" verdict means the system really does
 // try to fix it.
-func (s *Service) withdrawWFHUntilFloorHolds(ctx context.Context, date, actorUserID, actorName string) ([]database.WFHRequest, error) {
+func (s *Service) withdrawWFHUntilFloorHolds(ctx context.Context, date string, cohort *Cohort, actorUserID, actorName string) ([]database.WFHRequest, error) {
 	withdrawn := []database.WFHRequest{}
 
 	for {
-		cohort, err := s.NewCohort(ctx, date)
-		if err != nil {
-			return withdrawn, err
-		}
 		shortfall := s.MinOnsiteCount(len(cohort.All)) - len(cohort.OnSite())
 		if shortfall <= 0 {
 			return withdrawn, nil
@@ -115,7 +132,7 @@ func (s *Service) withdrawWFHUntilFloorHolds(ctx context.Context, date, actorUse
 		if err != nil {
 			return withdrawn, err
 		}
-		row, ok := pickWithdrawableWFH(rows, cohort.OnLeave)
+		row, ok := pickWithdrawableWFH(rows, cohort)
 		if !ok {
 			// Nothing left to free — the day stays short, which is
 			// what the approval guidance showed the admin.
@@ -127,6 +144,13 @@ func (s *Service) withdrawWFHUntilFloorHolds(ctx context.Context, date, actorUse
 			return withdrawn, err
 		}
 		withdrawn = append(withdrawn, freed)
+
+		// The withdrawal puts one more person in the office: the
+		// headcount has to be read again.
+		cohort, err = s.NewCohort(ctx, date)
+		if err != nil {
+			return withdrawn, err
+		}
 	}
 }
 
@@ -135,12 +159,19 @@ func (s *Service) withdrawWFHUntilFloorHolds(ctx context.Context, date, actorUse
 //
 // The WFH of a member who is already away that day is skipped:
 // freeing it would not bring anybody into the office.
-func pickWithdrawableWFH(rows []database.WFHRequest, away map[string]struct{}) (database.WFHRequest, bool) {
+//
+// The WFH of a member who never comes on site is skipped for the same
+// reason — they are not in the office to begin with, so there is no
+// seat to free. Their working pattern is not ours to change either.
+func pickWithdrawableWFH(rows []database.WFHRequest, cohort *Cohort) (database.WFHRequest, bool) {
 	for i := range rows {
 		if !withdrawableWFHOrigin(rows[i].Origin) {
 			continue
 		}
-		if _, isAway := away[rows[i].MemberID]; isAway {
+		if _, isAway := cohort.OnLeave[rows[i].MemberID]; isAway {
+			continue
+		}
+		if _, permanent := cohort.PermanentWFH[rows[i].MemberID]; permanent {
 			continue
 		}
 		return rows[i], true

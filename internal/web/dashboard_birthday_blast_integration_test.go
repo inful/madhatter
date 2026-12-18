@@ -3,8 +3,10 @@ package web
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/inful/madhatter/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -32,45 +34,37 @@ import (
 // the wall clock. loadDashboardData uses time.Now() for its
 // "now" so the assertion holds for any test run date.
 func TestLoadDashboardData_BirthdayBlast_IntegrationFlow(t *testing.T) {
-	db, h, cleanup := setupDashboardTestDB(t)
-	defer cleanup()
+	synctest.Test(t, func(t *testing.T) {
+		db, h, cleanup := setupDashboardTestDB(t)
+		t.Cleanup(cleanup)
 
-	// setupDashboardTestDB builds the Handler via a literal
-	// so the fun-effects gates are Go zero values (false).
-	// This test exercises the birthday-blast gate specifically,
-	// so flip it on — the test pins the data flow, not the
-	// env-var resolution (handler_fun_effects_test.go covers
-	// that separately).
-	h.birthdayConfettiEnabled = true
+		// setupDashboardTestDB builds the Handler via a literal
+		// so the fun-effects gates are Go zero values (false).
+		// This test exercises the birthday-blast gate specifically,
+		// so flip it on — the test pins the data flow, not the
+		// env-var resolution (handler_fun_effects_test.go covers
+		// that separately).
+		h.birthdayConfettiEnabled = true
 
-	ctx := context.Background()
+		ctx := context.Background()
 
-	// Pin the birthdate to today's MM-DD — but reject weekend
-	// and holiday dates so the test is deterministic. If today
-	// is Sat/Sun, skip; otherwise loadTodayContext will mark
-	// today as not a business day and the blast gate would
-	// short-circuit. (The bug is independent of the weekend
-	// guard; the test exercises the integration on a business
-	// day specifically.)
-	//
-	// The clock is the local one, because that is the clock the
-	// dashboard reads: a UTC date would be yesterday's date in the
-	// hour after local midnight, and the probe would then look for
-	// a birthday that is not today.
-	now := time.Now()
-	weekday := now.Weekday()
-	if weekday == time.Saturday || weekday == time.Sunday {
-		t.Skipf("today is %s; birthday-blast gate short-circuits on weekends", weekday)
-	}
+		// A Monday, so the blast gate does not short-circuit on a
+		// weekend, and the test no longer depends on the day it runs
+		// on. The instant is in the local zone, which is the clock the
+		// dashboard reads.
+		testutil.PinClock(t, time.Date(2026, 3, 2, 9, 0, 0, 0, time.Local))
 
-	bday := time.Date(1990, now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	_, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", &bday)
-	require.NoError(t, err)
+		// The birthdate is today's MM-DD, read off the same clock.
+		now := time.Now()
+		bday := time.Date(1990, now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+		_, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", &bday)
+		require.NoError(t, err)
 
-	data := map[string]any{}
-	h.loadDashboardData(ctx, data)
+		data := map[string]any{}
+		h.loadDashboardData(ctx, data)
 
-	assert.True(t, data["FunEffectsBirthday"].(bool),
-		"FunEffectsBirthday must be true on a birthday-today business day; got %v (UpcomingBirthdays=%v)",
-		data["FunEffectsBirthday"], data["UpcomingBirthdays"])
+		assert.True(t, data["FunEffectsBirthday"].(bool),
+			"FunEffectsBirthday must be true on a birthday-today business day; got %v (UpcomingBirthdays=%v)",
+			data["FunEffectsBirthday"], data["UpcomingBirthdays"])
+	})
 }

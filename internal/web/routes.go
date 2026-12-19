@@ -100,9 +100,12 @@ func (h *Handler) registerRoutes() {
 		// like, against the floor the team keeps.
 		r.HandleFunc("/leave/impact", h.handleLeaveImpact)
 		r.HandleFunc("/leave/manage", h.handleLeaveManagement)
-		// The shared planning board: every member sees who is away
-		// and which leave requests are still waiting for a decision.
-		r.HandleFunc("/leave/planning", h.handleLeavePlanning)
+		// The planning board is gone. The requests page's Gantt
+		// answers the same question — who is away, and which requests
+		// are waiting for a decision — over the whole horizon instead
+		// of one month, and its month zoom is the board's view. Old
+		// links land there rather than on a 404.
+		r.HandleFunc("/leave/planning", h.handleLeavePlanningRedirect)
 		// Every leave request at once, whoever asked for it and
 		// whatever became of it. Everyone can read it.
 		r.HandleFunc("/leave/requests", h.handleLeaveRequests)

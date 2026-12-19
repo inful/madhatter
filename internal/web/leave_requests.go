@@ -27,6 +27,19 @@ type leaveRequestRow struct {
 	CanSeeDetails bool
 }
 
+// handleLeavePlanningRedirect sends the retired planning board's
+// readers to the one home for the leave domain: the requests page,
+// whose chart covers the whole horizon and whose month zoom is the
+// board's view. A link into a month of the board lands on the month
+// view of the chart rather than on the default week.
+func (h *Handler) handleLeavePlanningRedirect(w http.ResponseWriter, r *http.Request) {
+	target := "/leave/requests"
+	if r.URL.Query().Get("month") != "" {
+		target += "?zoom=month"
+	}
+	http.Redirect(w, r, target, http.StatusMovedPermanently)
+}
+
 // handleLeaveRequests renders every leave request at once: who asked
 // for it, which days, and what became of it.
 //

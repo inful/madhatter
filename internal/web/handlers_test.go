@@ -441,9 +441,10 @@ func TestDashboard_AdminSeesManageLeaveButton(t *testing.T) {
 //
 // The rendered dashboard.html goes through base.html's layout, so
 // the dropdown markup is in the output. Asserting on the wrapper id,
-// the trigger button, the menu role, and the .dropdown-item class
-// catches a regression that puts the buttons back into a flat grid
-// or moves them outside the user card (which would defeat the move).
+// the trigger button, the navigation landmark, and the .dropdown-item
+// class catches a regression that puts the buttons back into a flat
+// grid or moves them outside the user card (which would defeat the
+// move).
 //
 // The dropdown trigger must be labeled "Quick Actions" so the
 // affordance stays discoverable when the menu is closed.
@@ -486,14 +487,22 @@ func TestDashboard_QuickActionsInUserCard(t *testing.T) {
 
 	assert.Contains(t, body, `id="quickActionsTrigger"`,
 		"dropdown trigger button must be present on the dashboard")
-	assert.Contains(t, body, `aria-haspopup="true"`,
-		"trigger button must declare aria-haspopup for assistive tech")
 	assert.Contains(t, body, `aria-expanded="false"`,
 		"trigger button must start with aria-expanded=false (SSR closed state)")
-	assert.Contains(t, body, `role="menu"`,
-		"dropdown menu must declare role=menu for assistive tech")
+	// The panel holds ordinary navigation links, so it is a <nav>
+	// landmark and the links keep their place in the Tab order. The
+	// menu role would take them out of it and add arrow-key
+	// behavior they do not need.
+	assert.Contains(t, body, `<nav aria-label="Quick actions">`,
+		"the dropdown must be a navigation landmark")
+	assert.NotContains(t, body, `role="menu"`,
+		"the dropdown must not declare role=menu: its entries are navigation links")
+	assert.NotContains(t, body, `aria-haspopup`,
+		"the trigger discloses a panel of links, not a menu")
 	assert.Contains(t, body, `class="dropdown-item"`,
 		"quick-action entries must be rendered as Bulma .dropdown-item")
+	assert.Contains(t, body, `<p class="dropdown-label">You</p>`,
+		"the member entries must carry their own label")
 	assert.Contains(t, body, "Manage Leave",
 		"dropdown must include the Manage Leave label")
 	assert.Contains(t, body, "Swap HAT Day",

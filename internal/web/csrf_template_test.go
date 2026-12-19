@@ -37,8 +37,8 @@ func TestCSRFTokenTemplateFunc_RendersCookieValue(t *testing.T) {
 	// from the same pointer, so the request must be set up
 	// before the template renders. Mimic what the middleware
 	// does:
-	setCSRFCurrentRequest(req)
-	defer clearCSRFCurrentRequest()
+	setCurrentRequest(req)
+	defer clearCurrentRequest()
 
 	require.NoError(t, tmpl.ExecuteTemplate(rec, "form", nil))
 	body := rec.Body.String()
@@ -70,8 +70,8 @@ func TestCSRFTokenTemplateFunc_EmptyWhenNoCookie(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 	// No CSRF cookie on the request.
-	setCSRFCurrentRequest(req)
-	defer clearCSRFCurrentRequest()
+	setCurrentRequest(req)
+	defer clearCurrentRequest()
 
 	require.NoError(t, tmpl.ExecuteTemplate(rec, "form", nil))
 	body := rec.Body.String()
@@ -90,7 +90,7 @@ func TestCSRFTokenTemplateFunc_SafeOutsideRequestScope(t *testing.T) {
 	// Clear the pointer to simulate "not in a request scope".
 	// Other tests in the same file may set it; clearCSRF is
 	// idempotent.
-	clearCSRFCurrentRequest()
+	clearCurrentRequest()
 
 	tmpl, err := template.New("form").Funcs(template.FuncMap{
 		"csrfToken": csrfToken,

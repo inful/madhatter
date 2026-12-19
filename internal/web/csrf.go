@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"strconv"
-	"sync/atomic"
 )
 
 // csrfCookieName is the name of the double-submit CSRF
@@ -25,43 +24,6 @@ const csrfCookieName = "csrf"
 // in constant time, and rejects mismatches with 403.
 const csrfFormField = "csrf_token"
 
-// csrfCurrentRequest holds a pointer to the in-flight
-// http.Request while a handler is rendering. The csrf
-// template helper (csrfToken) reads the CSRF cookie from
-// this pointer to inject into form templates. The pointer
-// is set by csrfMiddleware before delegating to the next
-// handler and cleared on return.
-//
-// Why an atomic.Pointer rather than passing the request
-// through the data map or as a context value:
-//
-//   - data map: would require touching every render site
-//     (and there are 18 form templates, many of which
-//     build the data map inline).
-//   - context: template funcs don't have access to the
-//     request context.
-//
-// The atomic pointer is safe because Go's net/http serves
-// each request on a single goroutine, and the middleware
-// sets the pointer immediately before the next handler
-// runs (which executes the template). The same goroutine
-// reads the pointer that the same goroutine wrote, so the
-// relaxed atomic semantics of atomic.Pointer are sufficient.
-var csrfCurrentRequest atomic.Pointer[http.Request]
-
-// setCSRFCurrentRequest stores r for the duration of the
-// current request. Called by csrfMiddleware. The matching
-// clearCSRFCurrentRequest is called via defer.
-func setCSRFCurrentRequest(r *http.Request) {
-	csrfCurrentRequest.Store(r)
-}
-
-// clearCSRFCurrentRequest is the defer partner to
-// setCSRFCurrentRequest. Idempotent.
-func clearCSRFCurrentRequest() {
-	csrfCurrentRequest.Store(nil)
-}
-
 // csrfToken is the template helper exposed under the name
 // `csrfToken`. It returns the CSRF cookie value for the
 // current request, or the empty string if there is no
@@ -72,7 +34,7 @@ func clearCSRFCurrentRequest() {
 // is the desired behavior for a request that didn't
 // establish a token.
 func csrfToken() string {
-	r := csrfCurrentRequest.Load()
+	r := currentRequest.Load()
 	if r == nil {
 		return ""
 	}
@@ -137,15 +99,16 @@ func csrfEnabled() bool {
 // directly via httptest) and by dev-mode flows that
 // don't go through a browser cookie jar.
 //
-// The middleware also stores the current request in
-// csrfCurrentRequest so the csrfToken template helper can
-// read the CSRF cookie during template rendering. The
+// The middleware also stores the current request so the
+// template helpers can read it during rendering: the
+// csrfToken helper needs the CSRF cookie, the navigation
+// helper needs the path of the page being rendered. The
 // pointer is cleared via defer so a handler can't read a
 // stale request after returning.
 func csrfMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		setCSRFCurrentRequest(r)
-		defer clearCSRFCurrentRequest()
+		setCurrentRequest(r)
+		defer clearCurrentRequest()
 
 		if !csrfEnabled() {
 			next.ServeHTTP(w, r)

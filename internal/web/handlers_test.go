@@ -1142,6 +1142,28 @@ func TestDashboard_HATBanner(t *testing.T) {
 			"header must show the primary's name in the on-leave status note")
 	})
 
+	t.Run("says nobody is covering when the rota has no cover", func(t *testing.T) {
+		// The rota names a member who is on leave and no cover was
+		// found. The banner must say so rather than present the
+		// absent member as the person on duty.
+		data := map[string]any{
+			"User":                  map[string]any{"Email": "alice@example.com", "Name": "Alice"},
+			"IsAdmin":               false,
+			"Template":              "dashboard",
+			"CurrentHATUncovered":   true,
+			"CurrentHATPrimaryName": "Alice",
+		}
+
+		w := httptest.NewRecorder()
+		require.NoError(t, handler.tmpl.ExecuteTemplate(w, "dashboard.html", data))
+
+		body := w.Body.String()
+		assert.Contains(t, body, "Nobody is covering",
+			"the banner must say the day has nobody on duty")
+		assert.NotContains(t, body, `<span class="hat-banner-header-name">Alice</span>`,
+			"the absent member must not be presented as the person on duty")
+	})
+
 	t.Run("falls back to plain Schedule title when no HAT today", func(t *testing.T) {
 		// Even the rest of the data is set; the empty CurrentHATName
 		// is the gate. Pass CurrentHATName as an explicit empty string

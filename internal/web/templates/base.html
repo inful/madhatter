@@ -135,6 +135,15 @@
             border-radius: 8px;
         }
 
+        /* An empty state is not good news. A green notice reads as
+           success, and a reader skims past it as if something had
+           completed, so the empty-state notices stay a neutral
+           grey-blue — all year, and in the festive window too. */
+        .notification.is-info.is-light.empty-notice {
+            background-color: #eef2f7;
+            color: #334155;
+        }
+
         .global-user-menu.card {
             margin-bottom: 1rem;
         }
@@ -595,8 +604,10 @@
         }
 
         /* Informational notices pick up the seasonal palette.
-           #14532d on #dcfce7 is 8:1. */
-        body.is-christmas .notification.is-info.is-light {
+           #14532d on #dcfce7 is 8:1. The empty-state notices are
+           left out: an empty list is not good news, and green would
+           read as success. */
+        body.is-christmas .notification.is-info.is-light:not(.empty-notice) {
             background-color: #dcfce7;
             color: #14532d;
         }

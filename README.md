@@ -10,7 +10,7 @@ A comprehensive support duty management system with automatic scheduling, leave 
 - **Leave requests with admin approval** ([`docs/LEAVE_PROPOSALS.md`](docs/LEAVE_PROPOSALS.md)): Employees file leave requests for dates up to `LEAVE_PLANNING_MONTHS` ahead (default 12 months); an admin approves or declines each one in `/admin/leave/queue`, with the on-site headcount of every requested day shown as advisory guidance. Everyone sees every request on the shared planning board `/leave/planning`, and every request ever made — waiting for a decision, approved, declined or withdrawn — is listed at once on `/leave/requests`, with a Gantt chart over the planning horizon: one lane per team member, one column per day, week, month or quarter on the days the team works, chosen by the reader; a two-line header whose top line names the period above each column and whose labels link to another level where there is one, changing the resolution and keeping the reader's place; the on-site headcount in each column's header and the requests as bars to click. Approving a request creates the leave and assigns its covers; if the request would leave the team below the on-site floor, the conflicting WFH days are withdrawn automatically — except the WFH days of a member who never comes on site, which are never withdrawn: they are not in the office to begin with, so their day frees no seat.
 - **Assigned WFH (seat cap)**: System-allocated WFH rows when on-site headcount would exceed `WFH_SEAT_CAP`. See [`docs/ASSIGNED_WFH.md`](docs/ASSIGNED_WFH.md) for the picker logic, exempt flag, swap mechanic, and dashboard ass/chair ratio.
 - **Automatic cover assignment**: Covers assigned automatically when a team member goes on leave, using an independent R2 rotation for fairness.
-- **Calendar subscriptions**: Personal ICS feeds per member with HAT, leave, approved WFH, holiday, and birthday VEVENTs (the last with `RRULE:FREQ=YEARLY`). Templated descriptions are overridable per event kind — see [Calendar template overrides](#calendar-template-overrides) below. HAT days covered by a swap suppress the per-member feed; the cover renders with `(COVER)`. Birthdays surface on every subscriber's feed; gate with `CALENDAR_BIRTHDAYS_ENABLED=false`.
+- **Calendar subscriptions**: Personal ICS feeds per member with on-call, leave, approved WFH, holiday, and birthday VEVENTs (the last with `RRULE:FREQ=YEARLY`). Templated descriptions are overridable per event kind — see [Calendar template overrides](#calendar-template-overrides) below. On-call days covered by a swap suppress the per-member feed; the cover renders with `(COVER)`. Birthdays surface on every subscriber's feed; gate with `CALENDAR_BIRTHDAYS_ENABLED=false`.
 - **Holiday support**: Holidays fetched from iCal URLs (`HOLIDAY_URLS`); scheduling skips them automatically.
 - **Weekend/holiday awareness on the dashboard**: Status card header reads "Weekend" or "Holiday: <name>" with an Off tag; WFH override buttons hide with a "Next business day" note; schedule matrix shows "No support today" with the next business day.
 - **No-one-WFH day marker**: When today has zero WFH rows and at least one person at work, an informational "No one is WFH today" banner appears with an 🏢 "All in" chip in the matrix column header. Mutually exclusive with the full-team banner (gold wins).
@@ -44,7 +44,7 @@ A comprehensive support duty management system with automatic scheduling, leave 
 - **Dual-mode generation**: `schedule generate` supports `fill gaps` (default) and `regenerate from scratch`.
 - **Presence tracking**: Dashboard visual indicators for who's available, on leave, or WFH.
 - **Work From Home (WFH)**: Ad-hoc requests plus contractual recurring weekdays. The settlement scheduler auto-approves or denies pending requests within a configurable window ahead. Same-day WFH via the dashboard button, `POST /api/v1/wfh/report-today`, or `wfh report <member-id>` CLI. The seat-cap picker, swap mechanic, quota rules, and withdrawal semantics are in [`docs/ASSIGNED_WFH.md`](docs/ASSIGNED_WFH.md); env vars are in [Configuration → Work From Home (WFH)](#work-from-home-wfh); the full design rationale is in [`plans/assigned-wfh-plan.md`](plans/assigned-wfh-plan.md).
-- **Email notifications**: Team members are emailed on HAT-swap requests, WFH state changes, and cover assignments. One-click unsubscribe via HMAC-signed token in every email (RFC 8058 `List-Unsubscribe` headers). See [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md).
+- **Email notifications**: Team members are emailed on on-call day swap requests, WFH state changes, and cover assignments. One-click unsubscribe via HMAC-signed token in every email (RFC 8058 `List-Unsubscribe` headers). See [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md).
 
 ## Quick Start
 
@@ -227,12 +227,12 @@ At least one provider must be configured for production authentication.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `HAT_LINK_URL` | none | URL the HAT day badge in the dashboard Today card links to (opens in a new window via `target="_blank" rel="noopener"`). When unset, the badge renders as a plain `<span>` (the original behavior). Useful for an on-call runbook, a Slack channel, or a PagerDuty rotation page. |
+| `HAT_LINK_URL` | none | URL the on-call badge in the dashboard Today card links to (opens in a new window via `target="_blank" rel="noopener"`). When unset, the badge renders as a plain `<span>` (the original behavior). Useful for an on-call runbook, a Slack channel, or a PagerDuty rotation page. |
 | `CONFETTI_ENABLED` | `true` | Enables the celebratory confetti burst on the dashboard when the entire team is on-site on a business day. The burst uses the vendored [canvas-confetti](https://github.com/catdad/canvas-confetti) library and respects `prefers-reduced-motion`. |
 | `SNOW_ENABLED` | `true` | Enables a gently-falling snow storm on the dashboard throughout December. Uses the vendored canvas-confetti library; snow short-circuits entirely when `prefers-reduced-motion: reduce` is set. |
 | `LEAVES_ENABLED` | `true` | Enables a storm of falling leaf emojis (🌿 herb, 🍁 maple, 🍂 fallen, 🍃 wind-fluttering) on the dashboard on the autumnal equinox (September 23) when the entire team is on-site on a business day. Uses `confetti.shapeFromText` to rasterise the emojis into particle sprites; respects `prefers-reduced-motion`. |
 | `BIRTHDAY_CONFETTI_ENABLED` | `true` | Enables the birthday confetti blast on the dashboard when a member has a birthday today (issue #60 follow-up). The blast fires from the top corners with pink + gold particles interleaved with 🎂 cake and 💗 heart shapes. Distinct from the full-team confetti burst (different origin, smaller particle count, distinct shape set); both can fire on the same day. Respects `prefers-reduced-motion: reduce`. |
-| `CALENDAR_BIRTHDAYS_ENABLED` | `true` | Emits one `🎂 <member>'s birthday` all-day VEVENT per active member whose birthdate is set, with `RRULE:FREQ=YEARLY` so the event recurs every year on the calendar client (issue #60 follow-up). The year of birth never reaches the .ics output — only MM-DD lands in the SUMMARY. Set to `false` to disable the feature without touching the other event kinds (HAT / leave / WFH / holiday). |
+| `CALENDAR_BIRTHDAYS_ENABLED` | `true` | Emits one `🎂 <member>'s birthday` all-day VEVENT per active member whose birthdate is set, with `RRULE:FREQ=YEARLY` so the event recurs every year on the calendar client (issue #60 follow-up). The year of birth never reaches the .ics output — only MM-DD lands in the SUMMARY. Set to `false` to disable the feature without touching the other event kinds (on-call / leave / WFH / holiday). |
 | `CHRISTMAS_THEME_ENABLED` | `true` | Enables the Christmas theme between **1 and 25 December inclusive** — the window is calendar-driven, so it switches itself on and off without an operator action. The theme re-skins every page (dashboard, team, leave, swaps, WFH, calendar, login): a deep-green-to-cranberry gradient in place of the purple one, gold accents on the card rims and primary buttons, a CSS-only falling-snow overlay, a Santa hat in place of the top hat, and a "Merry Christmas" banner. Set to `false` to keep the standard theme all year. The snow is CSS-only (no extra asset, no JavaScript) and is switched off entirely when `prefers-reduced-motion: reduce` is set. |
 
 #### Calendar and meetings
@@ -387,7 +387,7 @@ Support, leave, and holiday templates all share one piece of data: the per-day *
 | `OnSite` | `[]struct` | Active members not on leave and not WFH. Each entry has `ID`, `Name`, `Email`. |
 | `OnLeave` | `[]struct` | Active members on leave that day. |
 | `WFH` | `[]struct` | Active members with an approved WFH that day, including materialised recurring-WFH rows. |
-| `HATName` | `string` | The on-call (HAT) member's name, or empty. |
+| `HATName` | `string` | The on-call member's name, or empty. |
 | `HATIsCover` | `bool` | True when the on-call is covering for someone else. |
 | `HATMemberID` | `string` | The on-call member's ID. |
 | `ShuffledOrder` | `[]struct` | Stable, per-day random order of present members (driven by `SUPPORT_DAY_SHUFFLE_SEED`). |
@@ -412,7 +412,7 @@ The HTML templates for support, leave, and holiday events have two helper functi
 
 #### Example: support-day runbook
 
-A deployment wants the support event to include the team's HAT-day runbook, the day-of HAT name, and a quick stats block. Save the following as a file the `SUPPORT_ASSIGNMENT_TEMPLATE_TEXT_PATH` env var points at.
+A deployment wants the support event to include the team's on-call runbook, the name of whoever is on call that day, and a quick stats block. Save the following as a file the `SUPPORT_ASSIGNMENT_TEMPLATE_TEXT_PATH` env var points at.
 
 ```gotemplate
 {{.Summary}}
@@ -420,14 +420,14 @@ A deployment wants the support event to include the team's HAT-day runbook, the 
 Runbook: https://runbooks.example.com/hat-day
 
 Day stats: {{.TotalActive}} active, {{len .OnSite}} on site, {{len .OnLeave}} on leave, {{len .WFH}} WFH.
-Today's HAT: {{.HATName}}{{if .HATIsCover}} (cover){{end}}.
+Today's on call: {{.HATName}}{{if .HATIsCover}} (cover){{end}}.
 ```
 
 The same data drives a richer HTML version. Save this as the `SUPPORT_ASSIGNMENT_TEMPLATE_HTML_PATH` target.
 
 ```gotemplate
 {{htmlHeading .Summary}}
-<p>Runbook: <a href="https://runbooks.example.com/hat-day">HAT-day runbook</a></p>
+<p>Runbook: <a href="https://runbooks.example.com/on-call">On-call runbook</a></p>
 
 <h4>Day stats</h4>
 <ul>
@@ -438,7 +438,7 @@ The same data drives a richer HTML version. Save this as the `SUPPORT_ASSIGNMENT
 </ul>
 
 {{if .HATName}}
-<h4>Today's HAT</h4>
+<h4>Today's on call</h4>
 <p>{{.HATName}}{{if .HATIsCover}} (cover){{end}}</p>
 {{end}}
 
@@ -495,7 +495,7 @@ The table below summarises the route groups; the OpenAPI doc has the exact reque
 | Schedule | `/api/v1/schedule/generate` | bearer, admin | Regenerate the schedule for a date range. |
 | Calendar | `/api/v1/calendar/subscribe` | session or bearer | Create a personal ICS subscription. |
 | WFH | `/api/v1/wfh` | session or bearer | Full WFH lifecycle (ad-hoc, recurring, assigned, swap). |
-| Swaps | `/api/v1/swaps` | session or bearer | HAT-day swap requests (create / list / accept / reject / cancel / admin-delete). |
+| Swaps | `/api/v1/swaps` | session or bearer | On-call day swap requests (create / list / accept / reject / cancel / admin-delete). |
 | API tokens | `/api/v1/tokens` | session or bearer | Generate / list / revoke bearer tokens. |
 | Holidays | `/api/v1/holidays` | **public** | The only public `/api/v1/*` endpoints. |
 | Presence | `/api/v1/presence/today` | session or bearer | Today's on-site / leave / WFH roster. |

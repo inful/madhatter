@@ -1042,8 +1042,8 @@ func TestDashboard_StatusCardWeekend(t *testing.T) {
 		"the WFH badge must NOT render on a weekend — there's no row")
 
 	// The HAT day badge in the status card top must NOT render.
-	assert.NotContains(t, body, "HAT day",
-		"HAT day badge must NOT render on a weekend — there's no assignment")
+	assert.NotContains(t, body, "On call",
+		"the on-call badge must NOT render on a weekend — there's no assignment")
 
 	// The next-business-day line must surface the explanation.
 	assert.Contains(t, body, "Next business day:",

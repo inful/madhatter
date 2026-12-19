@@ -418,7 +418,7 @@ func (g *ICalGenerator) AddAssignment(assignment database.RotaAssignment, member
 // characters that would otherwise inject a new ICS line — see
 // sanitizeICalText for the threat model.
 func assignmentLabels(assignment database.RotaAssignment, memberName string, uncovered bool) (string, string) {
-	summary := fmt.Sprintf("HAT day (%s)", sanitizeICalText(memberName))
+	summary := fmt.Sprintf("On call (%s)", sanitizeICalText(memberName))
 	baseText := "Support duty"
 	if assignment.IsCover {
 		summary += " (COVER)"
@@ -428,7 +428,7 @@ func assignmentLabels(assignment database.RotaAssignment, memberName string, unc
 		}
 	}
 	if uncovered {
-		summary = "HAT day (nobody — no cover found)"
+		summary = "On call (nobody — no cover found)"
 		baseText = "Support duty (nobody covering — no cover was found)"
 	}
 	return summary, baseText
@@ -1167,7 +1167,7 @@ func GenerateOthersICalForTokenWithOptions(ctx context.Context, db *database.DB,
 
 	// Load the set of original IDs that have a cover in the same
 	// window. The filter below uses this to suppress the redundant
-	// "HAT day (Alice)" event from the "others" feed on a day Bob
+	// "On call (Alice)" event from the "others" feed on a day Bob
 	// covered for her. The pre-loaded set is needed because the
 	// in-scope assignment list may not contain the cover row (it's
 	// keyed by original_assignment_id only, not by the cover's

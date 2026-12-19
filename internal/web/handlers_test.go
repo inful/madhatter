@@ -257,8 +257,8 @@ func TestHandleHelp_Returns200(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "User Guide")
 	assert.Contains(t, w.Body.String(), "Getting Started")
 	assert.Contains(t, w.Body.String(), "WFH: requesting and withdrawing")
-	assert.Contains(t, w.Body.String(), "HAT Day Swaps")
-	assert.Contains(t, w.Body.String(), "How HAT Days Are Assigned")
+	assert.Contains(t, w.Body.String(), "On-call day swaps")
+	assert.Contains(t, w.Body.String(), "How on-call days are assigned")
 	assert.NotContains(t, w.Body.String(), "For admins",
 		"help page is a user guide, not an operator reference")
 	assert.NotContains(t, w.Body.String(), "WFH_SEAT_CAP",
@@ -971,8 +971,8 @@ func TestDashboard_HATBanner(t *testing.T) {
 		require.NoError(t, handler.tmpl.ExecuteTemplate(w, "dashboard.html", data))
 
 		body := w.Body.String()
-		assert.Contains(t, body, "HAT today",
-			"header must include the 'HAT today' label")
+		assert.Contains(t, body, "On call today",
+			"header must include the 'On call today' label")
 		assert.Contains(t, body, `<span class="hat-banner-header-name">Alice</span>`,
 			"header must include the HAT's name in the new banner-header selector")
 		// The standalone banner class is gone — the HAT info now
@@ -1106,14 +1106,14 @@ func TestDashboard_HATDayBadgeLink(t *testing.T) {
 			`<a class="tag is-link is-light" href="`+runbookURL+`" target="_blank" rel="noopener">`,
 			"HAT day badge must render as an <a> with the configured URL, target=_blank, and rel=noopener when HAT_LINK_URL is set")
 		// The badge text + icon must still be present inside the link.
-		assert.Contains(t, body, `<i class="fas fa-hat-wizard mr-1"></i> HAT day`,
-			"link-wrapped HAT day badge must keep the icon and label")
+		assert.Contains(t, body, `<i class="fas fa-hat-wizard mr-1"></i> On call`,
+			"link-wrapped on-call badge must keep the icon and label")
 		// The span form must NOT render when the link form is
 		// configured — both forms would render the same icon and
 		// text, which would duplicate the affordance.
 		assert.NotContains(t, body,
-			`<span class="tag is-link is-light"><i class="fas fa-hat-wizard mr-1"></i> HAT day</span>`,
-			"span form of the HAT day badge must not render when HAT_LINK_URL is set")
+			`<span class="tag is-link is-light"><i class="fas fa-hat-wizard mr-1"></i> On call</span>`,
+			"span form of the on-call badge must not render when HAT_LINK_URL is set")
 	})
 
 	t.Run("renders as span when HAT_LINK_URL is unset", func(t *testing.T) {
@@ -1135,8 +1135,8 @@ func TestDashboard_HATDayBadgeLink(t *testing.T) {
 
 		body := w.Body.String()
 		assert.Contains(t, body,
-			`<span class="tag is-link is-light"><i class="fas fa-hat-wizard mr-1"></i> HAT day</span>`,
-			"HAT day badge must render as a plain span when HAT_LINK_URL is empty (the original behavior)")
+			`<span class="tag is-link is-light"><i class="fas fa-hat-wizard mr-1"></i> On call</span>`,
+			"the on-call badge must render as a plain span when HAT_LINK_URL is empty (the original behavior)")
 		// No <a class="tag is-link is-light" ... HAT day ...> form
 		// should be present. The MEETINGS Teams link is the only
 		// other anchor that opens in a new window with the same

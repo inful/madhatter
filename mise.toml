@@ -1,0 +1,2 @@
+[tools]
+docbuilder-mcp = { version = "0.17.1", platforms = { linux-x64 = { asset_pattern = "docbuilder-mcp_linux_amd64.tar.gz" }, macos-arm64 = { asset_pattern = "docbuilder-mcp_darwin_arm64.tar.gz" } } }

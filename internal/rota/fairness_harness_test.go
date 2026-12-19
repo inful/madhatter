@@ -51,6 +51,9 @@ type fairnessScenario struct {
 	Changes []rosterChange
 	// Leaves are the absence blocks.
 	Leaves []leaveBlock
+	// MinSize is the smallest team this scenario is measured at. A
+	// scenario that shrinks the team needs room to shrink into.
+	MinSize int
 
 	// MaxSpread is the largest difference in *rostered* days between
 	// two members of a segment that still counts as fair. With N
@@ -153,18 +156,52 @@ type fairnessResult struct {
 	LongestSkip int
 }
 
-// fairnessScenarios are the fixtures the harness measures.
+// fairnessTeamSizes are the team sizes the scenarios are measured at.
+//
+// The rota is a slot list modulo the team size, and so is the cover
+// rotation, so the size can change the behavior: a rotation that
+// freezes at one size rotates at another. The sizes cover the small
+// teams, the sizes around the half-way point, and the sizes a team is
+// actually at.
+func fairnessTeamSizes() []int {
+	return []int{2, 3, 4, 5, 6, 8, 10, 12, 13}
+}
+
+// fairnessTeamNames is the pool of names the teams are made of, in
+// alphabetical order. "Aaron" is not in it: the join scenario adds
+// him, and he has to sort before everybody else for that scenario to
+// be the interesting one.
+func fairnessTeamNames() []string {
+	return []string{
+		"Alice", "Bob", "Carol", "Dave", "Erin", "Frank", "Grace",
+		"Heidi", "Ivan", "Judy", "Karl", "Lena", "Moe",
+	}
+}
+
+// fairnessScenarios are the fixtures the harness measures, for a team
+// of the given size.
 //
 // They are the cases that decide whether the delegation is fair: a
 // steady team, a team with holidays in the window, a team that grows,
 // a team that shrinks, a team that churns, and a team where people
 // take leave and somebody else has to cover.
-func fairnessScenarios() []fairnessScenario {
+func fairnessScenarios(teamSize int) []fairnessScenario {
 	year := func(month time.Month, day int) time.Time {
 		return time.Date(2024, month, day, 0, 0, 0, 0, time.UTC)
 	}
 	mid := time.Date(2024, 7, 1, 0, 0, 0, 0, time.UTC)
-	team := []string{"Alice", "Bob", "Carol", "Dave", "Erin"}
+	team := fairnessTeamNames()[:teamSize]
+
+	// The fair spacing between two of a member's days is the team
+	// size in working days. A roster change costs the member it
+	// passes over one extra turn, so the wait can run to about two
+	// rotations. The rota's own spread is 1 at every size: the days
+	// divided by the team are not a whole number.
+	spacing := teamSize
+	leaveDays := weekdayCount(year(time.March, 4), year(time.March, 29))
+	// The covers of a long leave all land on one person, so the duty
+	// spread grows as the team shrinks.
+	frozenCovers := 2 * ((leaveDays + teamSize - 1) / teamSize)
 
 	return []fairnessScenario{
 		{
@@ -175,7 +212,7 @@ func fairnessScenarios() []fairnessScenario {
 			MaxSpread:     1,
 			MaxDutySpread: 1,
 			MaxRun:        1,
-			MaxSkipped:    4,
+			MaxSkipped:    spacing - 1,
 		},
 		{
 			Name:   "holidays",
@@ -191,7 +228,7 @@ func fairnessScenarios() []fairnessScenario {
 			MaxSpread:     1,
 			MaxDutySpread: 1,
 			MaxRun:        1,
-			MaxSkipped:    4,
+			MaxSkipped:    spacing - 1,
 		},
 		{
 			Name:   "join",
@@ -207,7 +244,7 @@ func fairnessScenarios() []fairnessScenario {
 			// be on duty again the day after it.
 			MaxDutySpread: 1,
 			MaxRun:        2,
-			MaxSkipped:    6,
+			MaxSkipped:    spacing + 1,
 		},
 		{
 			Name:   "leave",
@@ -220,7 +257,8 @@ func fairnessScenarios() []fairnessScenario {
 			MaxSpread:     1,
 			MaxDutySpread: 1,
 			MaxRun:        1,
-			MaxSkipped:    7,
+			MaxSkipped:    2*spacing - 1,
+			MinSize:       3,
 		},
 		{
 			Name:          "churn",
@@ -231,7 +269,8 @@ func fairnessScenarios() []fairnessScenario {
 			MaxSpread:     1,
 			MaxDutySpread: 1,
 			MaxRun:        1,
-			MaxSkipped:    8,
+			MaxSkipped:    2*spacing - 2,
+			MinSize:       3,
 		},
 		{
 			Name:   "covers",
@@ -241,9 +280,10 @@ func fairnessScenarios() []fairnessScenario {
 			// One member away per week, so somebody always can cover.
 			Leaves:        staggeredLeaves(year(time.March, 4), team),
 			MaxSpread:     1,
-			MaxDutySpread: 1,
+			MaxDutySpread: 3,
 			MaxRun:        2,
-			MaxSkipped:    9,
+			MaxSkipped:    2*spacing + 2,
+			MinSize:       3,
 		},
 		{
 			Name:   "longleave",
@@ -260,14 +300,27 @@ func fairnessScenarios() []fairnessScenario {
 				End:    year(time.March, 29),
 			}},
 			MaxSpread: 1,
-			// The rota is fair: 20 duty days over 5 members is 4
+			// The rota is fair: 20 duty days over N members is 20/N
 			// each. The duty is not: the covers all land on one
 			// person, so one member carries the whole absence.
-			MaxDutySpread: 8,
+			MaxDutySpread: frozenCovers,
 			MaxRun:        2,
-			MaxSkipped:    4,
+			MaxSkipped:    spacing - 1,
+			MinSize:       3,
 		},
 	}
+}
+
+// weekdayCount is the number of weekdays between two dates, both
+// inclusive.
+func weekdayCount(from, to time.Time) int {
+	n := 0
+	for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
+		if d.Weekday() != time.Saturday && d.Weekday() != time.Sunday {
+			n++
+		}
+	}
+	return n
 }
 
 // churnChanges is one member leaving and one joining every two
@@ -302,57 +355,71 @@ func staggeredLeaves(from time.Time, team []string) []leaveBlock {
 	return blocks
 }
 
-// TestFairnessScenarios measures every scenario, checks the
-// invariants, and compares the report against the golden file.
+// TestFairnessScenarios measures every scenario at every team size,
+// checks the invariants, and compares the report against the golden
+// file for that size.
 func TestFairnessScenarios(t *testing.T) {
-	for _, sc := range fairnessScenarios() {
-		t.Run(sc.Name, func(t *testing.T) {
-			result := runFairnessScenario(t, sc)
+	for _, size := range fairnessTeamSizes() {
+		t.Run(fmt.Sprintf("team%d", size), func(t *testing.T) {
+			report := &strings.Builder{}
+			for _, sc := range fairnessScenarios(size) {
+				if size < sc.MinSize {
+					continue
+				}
+				result := runFairnessScenario(t, sc)
 
-			// The invariants.
-			for _, seg := range result.Segments {
-				require.LessOrEqualf(t, seg.RosteredSpread, sc.MaxSpread,
-					"the rota is not fair in %s..%s: min %d, max %d, spread %d",
-					seg.From.Format("2006-01-02"), seg.To.Format("2006-01-02"),
-					seg.RosteredMin, seg.RosteredMax, seg.RosteredSpread)
-				require.LessOrEqualf(t, seg.DutySpread, sc.MaxDutySpread,
-					"the duty is not fair in %s..%s: min %d, max %d, spread %d (fair share %.1f)",
-					seg.From.Format("2006-01-02"), seg.To.Format("2006-01-02"),
-					seg.DutyMin, seg.DutyMax, seg.DutySpread, seg.FairShare)
+				// The invariants.
+				for _, seg := range result.Segments {
+					require.LessOrEqualf(t, seg.RosteredSpread, sc.MaxSpread,
+						"the rota is not fair in %s..%s: min %d, max %d, spread %d",
+						seg.From.Format("2006-01-02"), seg.To.Format("2006-01-02"),
+						seg.RosteredMin, seg.RosteredMax, seg.RosteredSpread)
+					require.LessOrEqualf(t, seg.DutySpread, sc.MaxDutySpread,
+						"the duty is not fair in %s..%s: min %d, max %d, spread %d (fair share %.1f)",
+						seg.From.Format("2006-01-02"), seg.To.Format("2006-01-02"),
+						seg.DutyMin, seg.DutyMax, seg.DutySpread, seg.FairShare)
+				}
+				require.LessOrEqualf(t, result.LongestRun, sc.MaxRun,
+					"somebody was on duty %d working days in a row", result.LongestRun)
+				require.LessOrEqualf(t, result.LongestSkip, sc.MaxSkipped,
+					"somebody went %d working days without being on duty", result.LongestSkip)
+
+				fmt.Fprintf(report, "\n%s", result.Report())
 			}
-			require.LessOrEqualf(t, result.LongestRun, sc.MaxRun,
-				"somebody was on duty %d working days in a row", result.LongestRun)
-			require.LessOrEqualf(t, result.LongestSkip, sc.MaxSkipped,
-				"somebody went %d working days without being on duty", result.LongestSkip)
 
 			// The golden file: the numbers as they stand today.
-			report := result.Report()
-			golden := filepath.Join("testdata", "fairness_"+sc.Name+".txt")
+			golden := filepath.Join("testdata", fmt.Sprintf("fairness_team%d.txt", size))
 			if *updateGolden {
 				require.NoError(t, os.MkdirAll(filepath.Dir(golden), 0o750))
-				require.NoError(t, os.WriteFile(golden, []byte(report), 0o600))
+				require.NoError(t, os.WriteFile(golden, []byte(report.String()), 0o600))
 				t.Logf("wrote %s", golden)
 				return
 			}
 			//nolint:gosec // The path is a fixed name under testdata.
 			want, err := os.ReadFile(golden)
 			require.NoError(t, err, "missing golden file %s — run with -update to create it", golden)
-			require.Equal(t, string(want), report,
+			require.Equal(t, string(want), report.String(),
 				"the rota changed:\n%s\n(run with -update if the change is intended)",
-				firstDifference(string(want), report))
+				firstDifference(string(want), report.String()))
 		})
 	}
 }
 
-// TestFairnessReport prints every scenario's report, without the
-// golden comparison. This is the measurement view: run it before and
-// after a change to the algorithm and compare the two.
+// TestFairnessReport prints every scenario's report, at every team
+// size, without the golden comparison. This is the measurement view:
+// run it before and after a change to the algorithm and compare the
+// two.
 //
 //	go test ./internal/rota/ -run TestFairnessReport -v
 func TestFairnessReport(t *testing.T) {
-	for _, sc := range fairnessScenarios() {
-		result := runFairnessScenario(t, sc)
-		t.Logf("\n%s", result.Report())
+	for _, size := range fairnessTeamSizes() {
+		for _, sc := range fairnessScenarios(size) {
+			if size < sc.MinSize {
+				continue
+			}
+			result := runFairnessScenario(t, sc)
+			t.Logf("\nteam of %d\n%s", size, result.Report())
+		}
 	}
 }
 

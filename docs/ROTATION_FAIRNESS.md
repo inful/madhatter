@@ -751,7 +751,7 @@ The ones that matter for fairness:
 | `internal/rota/reassign_keeps_cover_test.go:103-146` | a cover that cannot serve **is** re-pointed |
 | `internal/rota/idempotency_test.go:17-50` | re-running the leave handler produces the same covers |
 | `internal/rota/cover_rotation_stuck_test.go:26-111` | the old DB-anchored "stuck" rotation cannot come back |
-| `internal/rota/fairness_harness_test.go` | the fairness harness: seven scenarios, their numbers pinned in `internal/rota/testdata/fairness_*.txt` |
+| `internal/rota/fairness_harness_test.go` | the fairness harness: seven scenarios at nine team sizes, their numbers pinned in `internal/rota/testdata/fairness_team*.txt` |
 
 `internal/rota/cover_fairness_test.go` is the closest thing to a fairness regression suite, and its
 tolerance (a spread of 10 days over a year) is loose enough that the frozen-rotation failure in
@@ -770,9 +770,16 @@ go test ./internal/rota/ -bench . -benchmem               # the cost of generati
 
 `internal/rota/fairness_harness_test.go` measures seven scenarios — a steady team, a team with
 holidays in the window, a team that grows, one that shrinks, one that churns, one where members
-take leave week by week, and one where a member is away for a month — and pins the numbers in
-`internal/rota/testdata/fairness_*.txt`. A change to the rotation algorithm shows up as a diff in
-the report, and the invariants fail with a sentence saying what got worse:
+take leave week by week, and one where a member is away for a month — at nine team sizes (2, 3, 4,
+5, 6, 8, 10, 12, 13), and pins the numbers in `internal/rota/testdata/fairness_team*.txt`.
+
+The sizes matter: the rota is a slot list modulo the team size and so is the cover rotation, so a
+rotation that freezes at one size rotates at another. In the long-leave scenario the duty spread
+is 4 at thirteen members, 8 at five and 14 at three: the smaller the team, the more of a
+colleague's absence one person carries.
+
+A change to the rotation algorithm shows up as a diff in the report, and the invariants fail with
+a sentence saying what got worse:
 
 ```
 segment 2024-01-01..2024-12-31 is not fair: min 49, max 52, spread 3, fair share 50.4

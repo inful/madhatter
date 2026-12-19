@@ -664,11 +664,13 @@ A PR is incomplete if a code change ships without its documentation. The CI / li
 ### Measuring the rota (fairness harness)
 - `internal/rota/fairness_harness_test.go` measures how fairly the HAT days are handed out over
   time: a steady team, holidays in the window, a team that grows, one that shrinks, one that
-  churns, and one where people take leave and somebody else covers. The numbers are pinned in
-  `internal/rota/testdata/fairness_*.txt`, so a change to the rotation algorithm shows up as a
-  diff — and the invariants (the spread inside a stretch with a constant roster, the longest run
-  of consecutive duty days, the longest gap between two duty days) fail with a sentence saying
-  what got worse.
+  churns, one where people take leave week by week, and one where a member is away for a month.
+  It runs every scenario at nine team sizes (2, 3, 4, 5, 6, 8, 10, 12, 13), because the rota is a
+  slot list modulo the team size and the cover rotation is too: a rotation that freezes at one
+  size rotates at another. The numbers are pinned in `internal/rota/testdata/fairness_team*.txt`,
+  so a change to the rotation algorithm shows up as a diff — and the invariants (the spread inside
+  a stretch with a constant roster, the longest run of consecutive duty days, the longest gap
+  between two duty days) fail with a sentence saying what got worse.
 - Read the report before and after a change: `go test ./internal/rota/ -run TestFairnessReport -v`.
   Accept new numbers deliberately: `go test ./internal/rota/ -run TestFairness -update`.
 - The cost side of the same change: `go test ./internal/rota/ -bench . -benchmem`.

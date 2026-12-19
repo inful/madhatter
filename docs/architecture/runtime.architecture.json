@@ -1,0 +1,251 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Support Rota — Runtime Architecture",
+    "quality_profile": "showcase",
+    "viewBox": [1380, 1000]
+  },
+  "components": [
+    {
+      "id": "oauth_provider",
+      "type": "external",
+      "label": "OAuth Provider",
+      "sublabel": "OAuth2",
+      "pos": [60, 60],
+      "size": [180, 64],
+      "tag": "TLS"
+    },
+    {
+      "id": "smtp",
+      "type": "external",
+      "label": "SMTP Relay",
+      "sublabel": "transactional email",
+      "pos": [820, 60],
+      "size": [180, 64],
+      "tag": "STARTTLS"
+    },
+    {
+      "id": "holiday_feeds",
+      "type": "external",
+      "label": "Holiday iCal Feeds",
+      "sublabel": "HOLIDAY_URLS",
+      "pos": [1180, 60],
+      "size": [180, 64],
+      "tag": "HTTPS"
+    },
+    {
+      "id": "auth",
+      "type": "security",
+      "label": "Auth & Sessions",
+      "sublabel": "OAuth2 middleware",
+      "pos": [60, 280],
+      "size": [180, 64],
+      "tag": "OAuth 2.0"
+    },
+    {
+      "id": "browser",
+      "type": "external",
+      "label": "Browser",
+      "sublabel": "Users · HTMX",
+      "pos": [60, 460],
+      "size": [130, 64]
+    },
+    {
+      "id": "web_ui",
+      "type": "frontend",
+      "label": "Web UI",
+      "sublabel": "HTMX SSR · Go templates",
+      "pos": [260, 460],
+      "size": [170, 64]
+    },
+    {
+      "id": "api_server",
+      "type": "backend",
+      "label": "HTTP Server",
+      "sublabel": "Chi · HUMA v2",
+      "pos": [480, 460],
+      "size": [200, 64],
+      "tag": "main runtime"
+    },
+    {
+      "id": "rota_engine",
+      "type": "backend",
+      "label": "Rota Engine",
+      "sublabel": "round-robin + covers",
+      "pos": [720, 460],
+      "size": [180, 64]
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "SQLite",
+      "sublabel": "sqlc · golang-migrate",
+      "pos": [960, 460],
+      "size": [160, 64],
+      "tag": "support_rota.db"
+    },
+    {
+      "id": "wfh_scheduler",
+      "type": "backend",
+      "label": "WFH Scheduler",
+      "sublabel": "settlement · recurring · purge",
+      "pos": [480, 680],
+      "size": [200, 64]
+    },
+    {
+      "id": "notify_worker",
+      "type": "backend",
+      "label": "Notify Outbox",
+      "sublabel": "worker · retries · channels",
+      "pos": [720, 680],
+      "size": [180, 64]
+    },
+    {
+      "id": "ical_generator",
+      "type": "backend",
+      "label": "ICS Generator",
+      "sublabel": "subscriptions · presence",
+      "pos": [960, 680],
+      "size": [160, 64]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Support Rota Process · single Go binary",
+      "wraps": ["web_ui", "api_server", "auth", "rota_engine", "wfh_scheduler", "notify_worker", "ical_generator", "db"]
+    },
+    {
+      "kind": "security-group",
+      "label": "User trust zone · TLS",
+      "wraps": ["browser", "web_ui", "api_server", "auth"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "browser-to-web",
+      "from": "browser",
+      "to": "web_ui",
+      "label": "HTTPS · session cookie",
+      "variant": "emphasis",
+      "labelDy": 56
+    },
+    {
+      "id": "web-to-api",
+      "from": "web_ui",
+      "to": "api_server",
+      "label": "HTMX · REST",
+      "variant": "emphasis",
+      "labelDy": 56
+    },
+    {
+      "id": "api-to-auth",
+      "from": "api_server",
+      "to": "auth",
+      "label": "middleware · every request",
+      "variant": "security",
+      "fromSide": "top",
+      "toSide": "right",
+      "via": [[580, 312]],
+      "labelSegment": 0
+    },
+    {
+      "id": "auth-to-oauth",
+      "from": "auth",
+      "to": "oauth_provider",
+      "label": "OAuth2 code exchange",
+      "variant": "security",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "labelAt": [150, 220]
+    },
+    {
+      "id": "api-to-rota",
+      "from": "api_server",
+      "to": "rota_engine",
+      "label": "schedule · cover",
+      "variant": "emphasis",
+      "labelDy": 61
+    },
+    {
+      "id": "rota-to-db",
+      "from": "rota_engine",
+      "to": "db",
+      "label": "SQL",
+      "variant": "emphasis",
+      "labelDy": 61
+    },
+    {
+      "id": "api-to-wfh",
+      "from": "api_server",
+      "to": "wfh_scheduler",
+      "label": "start · invoke",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 24
+    },
+    {
+      "id": "notify-to-smtp",
+      "from": "notify_worker",
+      "to": "smtp",
+      "label": "deliver",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "right",
+      "via": [[810, 820], [1140, 820], [1140, 92]]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Primary request path",
+      "items": [
+        "Browser → HTMX SSR handlers → Chi router → HUMA REST handlers → Rota engine → SQLite",
+        "Auth middleware runs on every protected route; first login promotes to admin",
+        "Rota engine applies round-robin with weekend/holiday skipping and independent R2 cover rotation"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "In-process services",
+      "items": [
+        "WFH scheduler: 15-minute settlement tick · recurring materialiser · past-period purge",
+        "Notify outbox: claim-due rows · exponential backoff capped at 1h · email channel via net/smtp",
+        "ICS generator: per-token subscription feed · per-day presence snapshot · templated events",
+        "All four converge on SQLite — write paths share a single sqlc-generated database layer",
+        "Handlers call notify.Notifier.Notify (writes to outbox) and ical package directly per request"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Background lifecycle (autostart)",
+      "items": [
+        "Holiday service: daily iCal fetch from HOLIDAY_URLS into in-memory store · scheduler goroutine",
+        "Session cleanup: hourly, removes expired session rows from SQLite",
+        "Startup cover reassignment: idempotent self-heal of leaves before first request is served",
+        "Recurring-WFH materialiser: walks contractual weekdays, UNIQUE constraint blocks duplicates"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Trust boundaries",
+      "items": [
+        "Browser ↔ server: TLS + HttpOnly session cookies · 24h expiry · SHA-256 token hashing",
+        "Server ↔ OAuth provider: Authorization Code flow · state cookie · first-user-becomes-admin",
+        "Server ↔ SMTP: STARTTLS relay · HMAC-signed List-Unsubscribe per RFC 8058 · outbox-backed retry",
+        "Server ↔ holiday iCal: read-only HTTPS · content validated against iCal grammar"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Operational surface",
+      "items": [
+        "CLI (cmd/root.go): Kong commands for team · leave · schedule · calendar · wfh · swap · reassign-covers",
+        "Auth mode flag: --development swaps in FakeProvider and skips real OAuth entirely",
+        "Rate limit: 30 req/min/IP on /api/v1/tokens/* via internal/ratelimit token bucket",
+        "SQLite foreign keys: PRAGMA foreign_keys = ON enforced on every connection"
+      ]
+    }
+  ]
+}

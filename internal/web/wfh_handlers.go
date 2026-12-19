@@ -466,6 +466,11 @@ func (h *Handler) handleWFHOnSiteOnDate(w http.ResponseWriter, r *http.Request) 
 type enrichedWFHRequest struct {
 	database.WFHRequest
 	CanWithdraw bool
+	// CanSwap is true when the day can be offered to a colleague: an
+	// approved, upcoming row that was assigned (or is itself the
+	// result of a swap). A day the member asked for themselves is
+	// theirs — it was not a duty to hand over.
+	CanSwap bool
 }
 
 // enrichWFHRequests attaches the CanWithdraw flag to each request based on its
@@ -480,9 +485,20 @@ func enrichWFHRequests(requests []database.WFHRequest, svc *wfh.Service) []enric
 				canWithdraw = svc.CanWithdraw(d)
 			}
 		}
-		enriched[i] = enrichedWFHRequest{WFHRequest: requests[i], CanWithdraw: canWithdraw}
+		enriched[i] = enrichedWFHRequest{
+			WFHRequest:  requests[i],
+			CanWithdraw: canWithdraw,
+			CanSwap:     canWithdraw && swappableOrigin(requests[i].Origin),
+		}
 	}
 	return enriched
+}
+
+// swappableOrigin reports whether a WFH row came from a duty rather
+// than from the member's own request. The swap form refuses anything
+// else, so the button must not offer it.
+func swappableOrigin(origin string) bool {
+	return origin == "assigned" || origin == "swap"
 }
 
 // handleWFHAdminPage shows the admin WFH management page.

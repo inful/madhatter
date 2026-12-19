@@ -67,6 +67,10 @@
                 <span class="icon"><i class="fas fa-plus"></i></span>
                 <span>Request WFH Day</span>
             </a>
+            <a href="/wfh/swap/inbox" class="button is-light ml-2">
+                <span class="icon"><i class="fas fa-inbox"></i></span>
+                <span>Swap requests waiting for you</span>
+            </a>
         </div>
     </div>
 </div>
@@ -75,6 +79,10 @@
     <a href="/wfh/request" class="button is-primary">
         <span class="icon"><i class="fas fa-plus"></i></span>
         <span>Request WFH Day</span>
+    </a>
+    <a href="/wfh/swap/inbox" class="button is-light ml-2">
+        <span class="icon"><i class="fas fa-inbox"></i></span>
+        <span>Swap requests waiting for you</span>
     </a>
 </div>
 {{end}}
@@ -185,6 +193,18 @@
                                             <span>Withdraw</span>
                                         </button>
                                     </form>
+                                    {{end}}
+                                    {{if .CanSwap}}
+                                    {{/*
+                                        Offering the day to a colleague. The
+                                        swap form refuses a day the member
+                                        asked for themselves, so the button
+                                        is only offered where it works.
+                                    */}}
+                                    <a href="/wfh/{{.ID}}/swap" class="button is-small is-link is-light">
+                                        <span class="icon"><i class="fas fa-exchange-alt"></i></span>
+                                        <span>Swap</span>
+                                    </a>
                                     {{end}}
                                 {{else}}
                                 <span class="tag is-light" title="The WFH day has already passed">

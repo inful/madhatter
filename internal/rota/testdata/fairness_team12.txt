@@ -96,6 +96,30 @@ window:   2024-01-01 .. 2025-06-30   working days: 391   members seen: 12
 
   longest run 1 working day(s)   longest skip 11 working day(s)
 
+scenario: hole
+window:   2024-01-01 .. 2024-12-31   working days: 262   members seen: 11
+
+  member       on duty  rostered  covers  longest run  longest skip
+  Alice             24        24       0            2            11
+  Carol             24        24       0            2            11
+  Dave              24        24       0            1            11
+  Erin              24        24       0            1            11
+  Frank             24        24       0            1            11
+  Grace             24        24       0            1            11
+  Heidi             24        24       0            1            11
+  Ivan              24        24       0            1            11
+  Judy              24        24       0            1            11
+  Karl              23        23       0            1            11
+  Lena              23        23       0            1            11
+
+  segments (roster constant within each):
+    2024-01-01 .. 2024-06-30  roster 11  duty days 130  fair share 11.8
+      rostered: min 11  max 12  spread 1    duty: min 11  max 12  spread 1
+    2024-07-01 .. 2024-12-31  roster 11  duty days 132  fair share 12.0
+      rostered: min 12  max 12  spread 0    duty: min 12  max 12  spread 0
+
+  longest run 2 working day(s)   longest skip 11 working day(s)
+
 scenario: churn
 window:   2024-01-01 .. 2024-12-31   working days: 262   members seen: 17
 
@@ -138,17 +162,17 @@ scenario: covers
 window:   2024-01-01 .. 2024-12-31   working days: 262   members seen: 12
 
   member       on duty  rostered  covers  longest run  longest skip
-  Alice             22        22       1            1            23
-  Bob               23        22       1            1            11
-  Carol             22        22       0            1            11
+  Alice             21        22       0            1            23
+  Bob               22        22       0            1            11
+  Carol             23        22       1            1            11
   Dave              21        22       0            1            23
   Erin              22        22       0            1            11
-  Frank             22        22       0            1            11
+  Frank             23        22       1            1            11
   Grace             21        22       0            1            23
   Heidi             22        22       0            1            11
-  Ivan              22        22       0            1            11
+  Ivan              23        22       1            1            11
   Judy              21        22       0            1            23
-  Karl              22        21       1            1            11
+  Karl              21        21       0            1            11
   Lena              22        21       1            1            11
 
   segments (roster constant within each):

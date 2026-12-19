@@ -80,6 +80,26 @@ window:   2024-01-01 .. 2025-06-30   working days: 391   members seen: 8
 
   longest run 1 working day(s)   longest skip 13 working day(s)
 
+scenario: hole
+window:   2024-01-01 .. 2024-12-31   working days: 262   members seen: 7
+
+  member       on duty  rostered  covers  longest run  longest skip
+  Alice             39        39       0            2             7
+  Carol             37        37       0            2             7
+  Dave              37        37       0            1             7
+  Erin              37        37       0            1             7
+  Frank             37        37       0            1             7
+  Grace             37        37       0            1             7
+  Heidi             38        38       0            1             7
+
+  segments (roster constant within each):
+    2024-01-01 .. 2024-06-30  roster 7  duty days 130  fair share 18.6
+      rostered: min 18  max 20  spread 2    duty: min 18  max 20  spread 2
+    2024-07-01 .. 2024-12-31  roster 7  duty days 132  fair share 18.9
+      rostered: min 18  max 19  spread 1    duty: min 18  max 19  spread 1
+
+  longest run 2 working day(s)   longest skip 7 working day(s)
+
 scenario: churn
 window:   2024-01-01 .. 2024-12-31   working days: 262   members seen: 13
 

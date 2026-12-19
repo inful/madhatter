@@ -127,13 +127,16 @@ checkpoint and nothing else (`internal/rota/reassign.go:51-57`).
 | Regenerating the schedule reproduces the same rota | **Yes** | `internal/rota/regenerate_test.go:13-73`; measured: identical rota, whole range and sub-range | The roster or the holiday calendar changed since the original generation |
 | A re-deploy (the startup `ReassignCovers`) does not move the HAT | **Yes** | `internal/rota/engine.go:944-951`, `internal/rota/reassign_keeps_cover_test.go:59-98`; measured over three consecutive runs | The cover's member can no longer serve (left the team, or is on leave that day) |
 | Covers are shared fairly over a long run | **Yes, since v0.46.5** | the rotation advances one slot per cover (`internal/rota/engine.go:610-621`); measured: the covers of a month-long leave spread across the team | — |
-| The R1 anchor always points at the last day written | **No** | `internal/rota/engine.go:240`, `internal/rota/engine.go:253` write `currentDate` with no ordering check; measured: the anchor moved from 2024-02-09 back to 2024-02-06 when a hole in the middle was refilled | A hole in the middle of the schedule is refilled (see *Re-generation and re-deployment*) |
+| The R1 anchor always points at the last day written | **Yes, since v0.46.6** | `internal/rota/engine.go` no longer writes an anchor older than the stored one; `internal/rota/r1_anchor_test.go` | — |
+| Refilling a hole after a member is deleted leaves the rota fair | **Yes, since v0.46.6** | measured by the harness's `hole` scenario at every team size: the rostered days stay within a spread of two | A refilled day can land next to a day the same member already had: the days around the hole were written before the team changed |
+| The split of the cover work does not depend on the order the leave requests arrived in | **Yes, since v0.46.6** | `internal/rota/cover_order_test.go`: the same two leaves, processed in either order, produce the same covers | — |
+| A day with no possible cover says so | **Yes, since v0.46.6** | the dashboard and the calendar say "nobody is covering" instead of naming the absent member | — |
 
 ---
 
-## The strategy (as of v0.46.3)
+## The strategy (as of v0.46.6)
 
-Two rules remove the consecutive HAT days, and neither costs fairness.
+Five rules remove the consecutive HAT days, and none of them costs fairness.
 
 **The rotation follows the person, not the slot.** The anchor used to be a slot number in the
 alphabetical member list, so a roster change shifted what every slot meant: the person on duty the
@@ -152,6 +155,18 @@ days between two covers, which froze it: with a team of N and covers N working d
 is what a long leave produces — the advance was N, which is N mod N, and the same colleague covered
 every day of the absence. The rotation now moves one slot per cover, so the next candidate is the
 member after the one who covered last.
+
+**The covers are assigned by walking the whole active leave set.** The cover rotation is a sequence,
+so with a single shared counter the split of the cover work depended on the order the leave
+requests happened to be processed in: two colleagues could end up with very different shares of the
+same absence. The leave-change path now walks every active leave, in start-date order and then by
+member, from a clean cursor (`internal/rota/engine.go`, `AssignCoversForActiveLeaves`), so the
+result is a function of the rota.
+
+**The anchor does not move backwards.** A gap in the middle of the schedule — left by a member who
+was deleted — is an older day than the anchor. Writing it used to move the anchor back to it, and
+every day written after that derived from the gap instead of from the day that was really last.
+The anchor now only ever moves forward.
 
 Measured by the fairness harness, over nine team sizes (2, 3, 4, 5, 6, 8, 10, 12, 13):
 
@@ -650,37 +665,49 @@ day in a four-person team whose fair spacing is 4).
 current list, so nobody is skipped over. Measured: every member waits exactly their fair spacing,
 at every team size.
 
-### 4. Refilling a hole after a member deletion scrambles the local pattern
+### 4. Refilling a hole after a member deletion scrambles the local pattern — **half fixed in v0.46.6**
 
 **Mechanism.** `RegenerateSchedule` and the gap-fill both re-derive deleted days by walking
-backwards from an anchor that still refers to the old team size
-(`internal/rota/engine.go:735-741`). The anchor's date also moves backwards
-(`internal/rota/engine.go:240`).
+backwards from the anchor. The anchor's date also moved backwards
+(`internal/rota/engine.go`, `advanceR1RotationState`).
 
 **Cost.** Two pairs of consecutive HAT days appeared in the measured example, and the anchor ended
 up three days earlier than it started. The totals stayed fair.
 
-**Not re-measured since v0.46.3.** The anchor now holds the member as well as the slot, so the
-backwards walk derives from the current roster. The scenario is not in the fairness harness yet, so
-the numbers above are from before the change.
+**Fixed in v0.46.6, in part.** The anchor no longer moves backwards
+(`internal/rota/r1_anchor_test.go`), and the scenario is now in the fairness harness (`hole`,
+measured at every team size). The refilled days keep the rota fair: the rostered days stay within
+a spread of two, and nobody waits longer than their share.
 
-### 5. A day with no possible cover leaves the absent member as the person on duty
+**What is left.** A refilled day can still land next to a day the same member already had — one
+pair of consecutive duty days, at every team size. The days around the hole were written before the
+team changed, so their phase and the rotation's no longer agree, and in a small team there is no
+member who is free on both sides of the gap. The alternative — filling the gap with whoever is free
+rather than with the rotation's member — was measured and rejected: it moves the imbalance from one
+pair of days to one colleague doing a third more days than the rest.
 
-**Mechanism.** `findCover` returns an error when every member is on leave
-(`internal/rota/engine.go:294`), and both callers then write no cover
-(`internal/rota/engine.go:181-190`, `internal/rota/engine.go:759-762`).
+### 5. A day with no possible cover leaves the absent member as the person on duty — **fixed in v0.46.6**
 
-**Cost.** The rota shows a person who is on leave as the only assignment for that day. There is no
-"nobody available" marker in the data — only the absence of a cover row.
+**Mechanism.** `findCover` returns an error when every member is on leave, and both callers then
+write no cover. The rota keeps the assignment, so the absence of a cover row is the only signal.
 
-### 6. The order of leave processing changes the cover split
+**Fixed in v0.46.6.** The dashboard reads that signal: the banner says "Nobody is covering", the
+day's column says "no cover", and the calendar event says "HAT day (nobody — no cover found)"
+instead of naming the absent member (`internal/web/dashboard_data.go`,
+`internal/calendar/presence.go`).
 
-**Mechanism.** The R2 anchor is a single shared row
-(`internal/database/sqlc/queries/cover_rotation_state.sql:9-17`), so each leave reads whatever the
-previous one left there.
+### 6. The order of leave processing changes the cover split — **fixed in v0.46.6**
 
-**Cost.** Two colleagues can end up with wildly different shares of the same leave, decided by
+**Mechanism.** The R2 anchor is a single shared row, so each leave reads whatever the previous one
+left there.
+
+**Cost.** Two colleagues could end up with wildly different shares of the same leave, decided by
 request order rather than by the rota.
+
+**Fixed in v0.46.6.** The leave-change path now walks every active leave, in start-date order and
+then by member, from a clean cursor, and writes the covers that walk produces. The same two leave
+requests, processed in either order, produce the same covers
+(`internal/rota/cover_order_test.go`).
 
 ---
 

@@ -413,6 +413,27 @@ func (g *ICalGenerator) AddAssignment(assignment database.RotaAssignment, member
 	return g.AddAssignmentWithSnapshot(assignment, memberName, &presenceSnapshot{Date: assignment.Date})
 }
 
+// assignmentLabels returns the event summary and the base text for a
+// rota assignment. The member name is sanitized to strip any control
+// characters that would otherwise inject a new ICS line — see
+// sanitizeICalText for the threat model.
+func assignmentLabels(assignment database.RotaAssignment, memberName string, uncovered bool) (string, string) {
+	summary := fmt.Sprintf("HAT day (%s)", sanitizeICalText(memberName))
+	baseText := "Support duty"
+	if assignment.IsCover {
+		summary += " (COVER)"
+		baseText += " (cover)"
+		if assignment.OriginalAssignmentID != nil {
+			baseText += " for leave"
+		}
+	}
+	if uncovered {
+		summary = "HAT day (nobody — no cover found)"
+		baseText = "Support duty (nobody covering — no cover was found)"
+	}
+	return summary, baseText
+}
+
 // AddAssignmentWithSnapshot adds a rota assignment as a calendar event
 // and renders the description via the configured support-assignment
 // templates. The snapshot is embedded in the template data so
@@ -433,25 +454,20 @@ func (g *ICalGenerator) AddAssignmentWithSnapshot(assignment database.RotaAssign
 	event.SetAllDayStartAt(startDate)
 	event.SetAllDayEndAt(startDate.Add(hoursPerDay * time.Hour))
 
+	// The rota names a member who is on leave and no cover was found:
+	// nobody is covering the day. Say so rather than presenting the
+	// absent member as on duty.
+	uncovered := snap != nil && snap.HATUncovered && !assignment.IsCover
+
 	// Set summary. The memberName is sanitized to strip any
 	// control characters that would otherwise inject a new
 	// ICS line — see sanitizeICalText for the threat model.
-	summary := fmt.Sprintf("HAT day (%s)", sanitizeICalText(memberName))
-	if assignment.IsCover {
-		summary += " (COVER)"
-	}
+	summary, baseText := assignmentLabels(assignment, memberName, uncovered)
 	event.SetSummary(summary)
 
 	// Build the template data. The base text and link list are
 	// computed the same way as before; the snapshot's embedded fields
 	// give templates access to per-day presence.
-	baseText := "Support duty"
-	if assignment.IsCover {
-		baseText += " (cover)"
-		if assignment.OriginalAssignmentID != nil {
-			baseText += " for leave"
-		}
-	}
 	if snap == nil {
 		snap = &presenceSnapshot{Date: assignment.Date}
 	}

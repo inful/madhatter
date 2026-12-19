@@ -48,6 +48,7 @@ func buildScheduleMatrix(presence []presenceDay, floor int) scheduleMatrix {
 			DateISO:     day.DateISO,
 			DateDisplay: day.DateDisplay,
 			IsToday:     day.IsToday,
+			Uncovered:   day.Uncovered,
 			AtWorkCount: atWork,
 			WFHCount:    len(day.WFH),
 			LeaveCount:  len(day.Away),
@@ -205,7 +206,7 @@ func (h *Handler) getUpcomingPresence(ctx context.Context) ([]presenceDay, error
 // given date from the assignments already loaded for the window. It
 // returns the member, whether the assignment was swapped, and the
 // selected assignment ID.
-func getAssignedMember(assignments []database.RotaAssignment, memberMap map[string]database.TeamMember) (*database.TeamMember, bool, string) {
+func getAssignedMember(assignments []database.RotaAssignment, memberMap map[string]database.TeamMember, onLeave map[string]struct{}) (*database.TeamMember, bool, string) {
 	// Prioritize cover assignment - they're the one actually doing support.
 	for i := range assignments {
 		if assignments[i].IsCover {
@@ -215,10 +216,14 @@ func getAssignedMember(assignments []database.RotaAssignment, memberMap map[stri
 		}
 	}
 
-	// Fall back to original assignment if no cover.
+	// Fall back to original assignment if no cover — unless the member
+	// it names is on leave, in which case nobody is covering the day.
 	for i := range assignments {
 		if !assignments[i].IsCover {
 			if member, ok := memberMap[assignments[i].MemberID]; ok {
+				if _, away := onLeave[member.ID]; away {
+					return nil, false, ""
+				}
 				return &member, assignments[i].IsSwapped, assignments[i].ID
 			}
 		}
@@ -377,12 +382,6 @@ func (h *Handler) getUpcomingPresenceFrom(ctx context.Context, start time.Time) 
 		}
 
 		dateStr := current.Format("2006-01-02")
-		assigned, assignedSwapped, assignedID := getAssignedMember(assignmentsByDate[dateStr], memberMap)
-		assignedSwapInfo := ""
-		if assignedSwapped {
-			assignedSwapInfo = h.getAssignedSwapInfo(ctx, assignedID)
-		}
-
 		leaveRecords := leavesByDate[dateStr]
 		wfhRequests := wfhByDate[dateStr]
 
@@ -418,6 +417,18 @@ func (h *Handler) getUpcomingPresenceFrom(ctx context.Context, start time.Time) 
 				leaveType = database.LeaveTypeLeave
 			}
 			away = append(away, presenceLeave{Member: member, LeaveType: leaveType})
+		}
+
+		// The member on call for the day. The rota's own assignment is
+		// the fallback, but when that member is on leave and no cover
+		// was found, nobody is covering: the dashboard must not present
+		// an absent member as the person on call.
+		dayAssignments := assignmentsByDate[dateStr]
+		assigned, assignedSwapped, assignedID := getAssignedMember(dayAssignments, memberMap, onLeave)
+		uncovered := assigned == nil && len(dayAssignments) > 0
+		assignedSwapInfo := ""
+		if assignedSwapped {
+			assignedSwapInfo = h.getAssignedSwapInfo(ctx, assignedID)
 		}
 
 		for i := range wfhRequests {
@@ -471,6 +482,7 @@ func (h *Handler) getUpcomingPresenceFrom(ctx context.Context, start time.Time) 
 			Assigned:             assigned,
 			AssignedSwapped:      assignedSwapped,
 			AssignedSwapInfo:     assignedSwapInfo,
+			Uncovered:            uncovered,
 			Present:              onsite,
 			WFH:                  wfh,
 			Away:                 away,

@@ -530,6 +530,24 @@
             color: #fde68a;
         }
 
+        /* The "No support today" variant of the banner is the
+           exception: it paints its own soft background (the
+           dashboard's own rule), and gold and white on that
+           background are unreadable. It keeps the muted greys in
+           every theme. */
+        body.is-christmas .hat-banner-header-off .hat-banner-header-icon,
+        body.is-christmas .hat-banner-header-off .hat-banner-header-label {
+            color: #718096;
+        }
+
+        body.is-christmas .hat-banner-header-off .hat-banner-header-name {
+            color: #2d3748;
+        }
+
+        body.is-christmas .hat-banner-header-off .hat-banner-header-status {
+            color: #718096;
+        }
+
         /* The page title is Bulma's turquoise on white, which
            clashes with the festive palette and sits at 1.8:1 —
            well under the WCAG AA threshold. Deep green on white

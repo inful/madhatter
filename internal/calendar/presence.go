@@ -41,6 +41,13 @@ type presenceSnapshot struct {
 	HATIsCover  bool
 	HATMemberID string
 
+	// HATUncovered is true when the rota names a member who is on
+	// leave and no cover was found: nobody is covering that day.
+	// The rota keeps the assignment (the day is still owed), so the
+	// absence of a cover row is the only signal — without this flag
+	// the calendar would present the absent member as on duty.
+	HATUncovered bool
+
 	// ShuffledOrder is the deterministic per-day random order of present
 	// members. Driven by the snapshot's ShuffleSeed so operators can
 	// change the salt independently of the meetings agenda shuffle.
@@ -316,6 +323,20 @@ func (b *presenceBuilder) assembleSnapshot(
 			}
 		}
 	}
+	// Nobody is covering when the rota names a member who is on
+	// leave and no cover was found for the day. The HAT is the
+	// original assignment in that case (a cover would have won the
+	// lookup in getHATForDate).
+	hatUncovered := false
+	if hatMemberID != "" && !hatIsCover {
+		for i := range onLeave {
+			if onLeave[i].ID == hatMemberID {
+				hatUncovered = true
+				break
+			}
+		}
+	}
+
 	weekday := date.Weekday()
 	return &presenceSnapshot{
 		Date:          dateStr,
@@ -329,6 +350,7 @@ func (b *presenceBuilder) assembleSnapshot(
 		HATName:       hatName,
 		HATIsCover:    hatIsCover,
 		HATMemberID:   hatMemberID,
+		HATUncovered:  hatUncovered,
 		ShuffledOrder: shuffledMembers,
 	}
 }

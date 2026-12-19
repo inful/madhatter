@@ -83,6 +83,10 @@ type rosterChange struct {
 	Join []string
 	// Leave are the members who leave.
 	Leave []string
+	// Delete is true when the member leaves for good: their row goes,
+	// so their assignments cascade away and the gaps they leave have
+	// to be filled. A deactivation keeps the assignments.
+	Delete bool
 }
 
 // leaveBlock is one member's absence.
@@ -265,6 +269,30 @@ func fairnessScenarios(teamSize int) []fairnessScenario {
 			MaxDutySpread: 1,
 			MaxRun:        1,
 			MaxSkipped:    2*spacing - 1,
+			MinSize:       3,
+		},
+		{
+			Name:   "hole",
+			Roster: team,
+			Start:  year(time.January, 1),
+			End:    year(time.December, 31),
+			// Bob is deleted in the middle of the window. His
+			// assignments cascade away and the gaps are refilled:
+			// the refilled days are derived from the rotation
+			// anchor, which still knows the old team size.
+			Changes: []rosterChange{
+				{On: mid, Leave: []string{"Bob"}, Delete: true},
+			},
+			// The days the deleted member had are gone from the
+			// rota and the members who are left pick them up, so
+			// the spread is two rather than one. A pair of
+			// consecutive duty days is the scar's cost: the days
+			// around the gap were written before the team changed,
+			// so their phase and the rotation's no longer agree.
+			MaxSpread:     2,
+			MaxDutySpread: 2,
+			MaxRun:        2,
+			MaxSkipped:    spacing - 1,
 			MinSize:       3,
 		},
 		{
@@ -515,22 +543,18 @@ func generateScenario(t *testing.T, sc fairnessScenario, db *database.DB, ids ma
 	segments := splitSegments(sc)
 	for i := range segments {
 		seg := &segments[i]
-		for _, change := range sc.Changes {
-			if !change.On.Equal(seg.From) {
-				continue
-			}
-			for _, name := range change.Leave {
-				require.NoError(t, db.GetQueries().DeactivateTeamMember(ctx, ids[name]))
-				roster = removeName(roster, name)
-			}
-			for _, name := range change.Join {
-				id, err := db.AddTeamMember(ctx, name, strings.ToLower(name)+"@example.com", nil)
-				require.NoError(t, err)
-				ids[name] = id
-				roster = append(roster, name)
-			}
-		}
+		roster = applyRosterChanges(t, sc, db, ids, roster, seg.From)
 		require.NoError(t, engine.GenerateSchedule(ctx, seg.From, seg.To))
+	}
+
+	// A deleted member leaves holes in the schedule. The gaps are
+	// filled afterwards, the way the team-change handler does it.
+	for _, change := range sc.Changes {
+		if !change.Delete {
+			continue
+		}
+		_, err := maintenance.GenerateMissingDays(ctx, sc.Start, sc.End)
+		require.NoError(t, err)
 	}
 
 	// The leaves are reconciled afterwards, the way the leave flow
@@ -538,6 +562,41 @@ func generateScenario(t *testing.T, sc fairnessScenario, db *database.DB, ids ma
 	for _, id := range leaveIDs {
 		require.NoError(t, maintenance.HandleLeaveChange(ctx, id))
 	}
+}
+
+// applyRosterChanges applies the roster changes that take effect on a
+// date, and returns the roster afterwards.
+func applyRosterChanges(t *testing.T, sc fairnessScenario, db *database.DB, ids map[string]string, roster []string, on time.Time) []string {
+	t.Helper()
+	ctx := context.Background()
+
+	for _, change := range sc.Changes {
+		if !change.On.Equal(on) {
+			continue
+		}
+		for _, name := range change.Leave {
+			if change.Delete {
+				// The member is deleted outright: their assignments
+				// cascade away and the gaps are filled afterwards,
+				// the way the team-change handler does it. They are
+				// also dropped from the measurement: they are no
+				// longer on the team, so their days are not the
+				// rota's.
+				require.NoError(t, db.DeleteTeamMember(ctx, ids[name]))
+				delete(ids, name)
+			} else {
+				require.NoError(t, db.GetQueries().DeactivateTeamMember(ctx, ids[name]))
+			}
+			roster = removeName(roster, name)
+		}
+		for _, name := range change.Join {
+			id, err := db.AddTeamMember(ctx, name, strings.ToLower(name)+"@example.com", nil)
+			require.NoError(t, err)
+			ids[name] = id
+			roster = append(roster, name)
+		}
+	}
+	return roster
 }
 
 // splitSegments cuts the window where the roster changes.
@@ -726,14 +785,24 @@ func spreadOf(roster []string, counts map[string]int) (int, int) {
 
 // rosterAt is the roster in force at a date: the starting roster,
 // minus the members who left by then, plus the ones who joined.
+//
+// A member who was deleted outright is not in the roster at any date:
+// their assignments are gone, so the days they had are nobody's.
 func rosterAt(sc fairnessScenario, at time.Time) []string {
 	roster := append([]string{}, sc.Roster...)
 	for _, change := range sc.Changes {
+		for _, name := range change.Leave {
+			if change.Delete {
+				roster = removeName(roster, name)
+			}
+		}
 		if change.On.After(at) {
 			continue
 		}
 		for _, name := range change.Leave {
-			roster = removeName(roster, name)
+			if !change.Delete {
+				roster = removeName(roster, name)
+			}
 		}
 		roster = append(roster, change.Join...)
 	}

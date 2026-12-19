@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"sort"
-	"time"
 
 	"github.com/inful/madhatter/internal/database"
 )
@@ -107,12 +106,8 @@ func (sm *ScheduleMaintenance) ReassignCovers(ctx context.Context) (ReassignResu
 	// forward-walk from a date that's actually older than them.
 	// Deferred so a panic in the per-leave loop still leaves the
 	// engine in a clean state for the next call.
-	sm.engine.reassignLastDate = time.Time{}
-	sm.engine.reassignLastIndex = 0
-	defer func() {
-		sm.engine.reassignLastDate = time.Time{}
-		sm.engine.reassignLastIndex = 0
-	}()
+	sm.engine.reassignWalk.reset()
+	defer sm.engine.reassignWalk.reset()
 
 	result := ReassignResult{}
 	for i := range leaves {

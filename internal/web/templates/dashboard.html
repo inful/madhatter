@@ -378,7 +378,22 @@
 
 <div class="card">
     <header class="card-header">
-        {{if .CurrentHATName}}
+        {{if .CurrentHATUncovered}}
+        <div class="hat-banner-header-content hat-banner-header-off">
+            <i class="fas fa-user-slash hat-banner-header-icon"></i>
+            <div class="hat-banner-header-info">
+                <span class="hat-banner-header-label">Nobody is covering</span>
+                <span class="hat-banner-header-name">
+                    {{if .CurrentHATPrimaryName}}{{.CurrentHATPrimaryName}} is on leave and no cover was found{{end}}
+                </span>
+                {{if .NextBusinessDayDisplay}}
+                    <span class="hat-banner-header-status">
+                        <i class="fas fa-calendar-day mr-1"></i>Next business day: {{.NextBusinessDayDisplay}}
+                    </span>
+                {{end}}
+            </div>
+        </div>
+        {{else if .CurrentHATName}}
         <div class="hat-banner-header-content">
             <i class="fas fa-hat-wizard hat-banner-header-icon"></i>
             <div class="hat-banner-header-info">
@@ -514,6 +529,7 @@
                                         <span title="At work"><i class="fas fa-building"></i> {{.AtWorkCount}}</span>
                                         <span class="wfh-totals{{if .AtWFHFloor}} at-wfh-floor{{end}}"{{if .AtWFHFloor}} title="WFH at the min-onsite floor — no more WFH can be approved today"{{else}} title="WFH"{{end}}><i class="fas fa-home"></i> {{.WFHCount}}</span>
                                         <span title="On leave"><i class="fas fa-plane-departure"></i> {{.LeaveCount}}</span>
+                                        {{if .Uncovered}}<span class="no-cover-totals" title="Nobody is covering this day"><i class="fas fa-user-slash"></i> no cover</span>{{end}}
                                     </div>
                                 </th>
                             {{end}}
@@ -732,6 +748,15 @@
     }
 
     .card-header { margin-bottom: 0; }
+    /* A day with nobody covering it: the rota names a member who is
+       on leave and no cover was found. */
+    .no-cover-totals {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.2rem;
+        color: #b91c1c;
+        font-weight: 700;
+    }
     .cover-badge { background: #ffe08a; color: #664d03; padding: 0.25rem 0.5rem; border-radius: 4px; font-size: 0.85rem; font-weight: bold; }
     .leave-badge { background: #fecaca; color: #7f1d1d; padding: 0.25rem 0.5rem; border-radius: 4px; font-size: 0.85rem; font-weight: bold; }
     .holiday-badge { background: #c4b5fd; color: #5b21b6; padding: 0.25rem 0.5rem; border-radius: 4px; font-size: 0.85rem; font-weight: bold; }

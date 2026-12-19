@@ -91,6 +91,38 @@ func TestLoadCurrentHAT_WithCoverOnLeave(t *testing.T) {
 		"primary name must be set so the template's '(Alice) on leave' note can render")
 }
 
+// TestLoadCurrentHAT_UncoveredWhenNoCoverFound asserts the loader
+// says nobody is covering when the rota names a member who is on
+// leave and no cover was found. Presenting the absent member as the
+// person on call is the bug this guards against.
+func TestLoadCurrentHAT_UncoveredWhenNoCoverFound(t *testing.T) {
+	ctx := context.Background()
+	db, h, cleanup := setupDashboardTestDB(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	today := time.Now().Format("2006-01-02")
+	_, err = db.CreateRotaAssignment(ctx, today, aliceID, false, nil)
+	require.NoError(t, err)
+
+	leaveID, err := db.CreateLeaveRecord(ctx, aliceID, today, today, database.LeaveTypeLeave)
+	require.NoError(t, err)
+	require.NoError(t, db.UpdateLeaveStatus(ctx, leaveID, "assigned"))
+
+	data := map[string]any{}
+	h.loadCurrentHAT(ctx, data)
+
+	assert.Equal(t, true, data["CurrentHATUncovered"],
+		"a member on leave with no cover means nobody is covering")
+	_, nameSet := data["CurrentHATName"]
+	assert.False(t, nameSet,
+		"the absent member must not be surfaced as the person on duty")
+	assert.Equal(t, "Alice", data["CurrentHATPrimaryName"],
+		"the primary name is still needed for the banner's explanation")
+}
+
 // TestLoadCurrentHAT_IgnoresRejectedLeave asserts the loader treats
 // rejected leaves as stale. Without this guard, a rejected leave
 // would flip the banner into "on leave" mode and the cover would

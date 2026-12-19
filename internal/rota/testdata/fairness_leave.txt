@@ -1,0 +1,17 @@
+scenario: leave
+window:   2024-01-01 .. 2025-06-30   working days: 391   members seen: 5
+
+  member       on duty  rostered  covers  longest run  longest skip
+  Alice             91        91       0            1             7
+  Bob               26        26       0            1             4
+  Carol             92        92       0            1             4
+  Dave              91        91       0            1             4
+  Erin              91        91       0            1             4
+
+  segments (roster constant within each):
+    2024-01-01 .. 2024-06-30  roster 5  duty days 130  fair share 26.0
+      rostered: min 26  max 26  spread 0    duty: min 26  max 26  spread 0
+    2024-07-01 .. 2025-06-30  roster 4  duty days 261  fair share 65.2
+      rostered: min 65  max 66  spread 1    duty: min 65  max 66  spread 1
+
+  longest run 1 working day(s)   longest skip 7 working day(s)

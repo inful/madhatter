@@ -1,0 +1,15 @@
+scenario: longleave
+window:   2024-03-04 .. 2024-03-29   working days: 20   members seen: 5
+
+  member       on duty  rostered  covers  longest run  longest skip
+  Alice              0         4       0            0             0
+  Bob                8         4       4            2             3
+  Carol              4         4       0            1             4
+  Dave               4         4       0            1             4
+  Erin               4         4       0            1             4
+
+  segments (roster constant within each):
+    2024-03-04 .. 2024-03-29  roster 5  duty days 20  fair share 4.0
+      rostered: min 4  max 4  spread 0    duty: min 0  max 8  spread 8
+
+  longest run 2 working day(s)   longest skip 4 working day(s)

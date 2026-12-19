@@ -84,7 +84,7 @@ func (s *Server) handleCalendarICS(w http.ResponseWriter, r *http.Request) {
 		icsSb.WriteString("DTSTAMP:" + time.Now().Format("20060102T150405Z") + "\r\n")
 		icsSb.WriteString("DTSTART;VALUE=DATE:" + eventDate.Format("20060102") + "\r\n")
 		icsSb.WriteString("DTEND;VALUE=DATE:" + endDate.Format("20060102") + "\r\n")
-		summary := "On call (" + member.Name + ")"
+		summary := "HAT day (" + member.Name + ")"
 		if a.IsCover {
 			summary += " (COVER)"
 		}

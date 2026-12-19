@@ -114,7 +114,7 @@ var CLI struct {
 			All   bool   `help:"Reconcile every accepted swap in the database. Default: dry-run only."`
 			Apply bool   `help:"Commit the reconciliation. Without this flag the command runs in dry-run mode and prints what WOULD change."`
 		} `cmd:"" help:"Repair drift between accepted hat_swaps and rota_assignments (historical-only — future swaps use the new v0.32.5 captured-pair semantics)"`
-	} `cmd:"" help:"On-call day swap inspection and repair"`
+	} `cmd:"" help:"HAT swap inspection and repair"`
 
 	WFH struct {
 		Purge struct {

@@ -3,7 +3,7 @@
 The Support Rota now enforces a **seat cap** on the office. When more
 people are scheduled to be on-site than the office has seats, the system
 assigns extra people to **work from home** that day. Any assigned WFH
-can be **swapped** with an on-site teammate, the same way on-call day swaps work
+can be **swapped** with an on-site teammate, the same way HAT swaps work
 today.
 
 This document describes what changes for users. The implementation plan
@@ -146,9 +146,9 @@ When the on-site headcount would exceed the cap, the picker picks the
 
 - **Swap events fire emails.** When a WFH-swap is created, accepted,
   rejected, or cancelled, the requester / target receives an email via
-  the same swap-notification pipeline on-call swaps use. The email
-  templates are shared between on-call and WFH swaps; the default body
-  text reads generically ("swap days", not "on-call days") so a single
+  the same swap-notification pipeline HAT swaps use. The email
+  templates are shared between HAT and WFH swaps; the default body
+  text reads generically ("swap days", not "HAT days") so a single
   template set covers both. Per-member email opt-out via
   `notification_preferences` is honoured.
 - **A second swap on the same assigned row is refused with 409.** If

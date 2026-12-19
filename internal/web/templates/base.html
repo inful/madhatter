@@ -235,6 +235,28 @@
             margin-right: 0.3rem;
         }
 
+        /* The group headings in the Quick Actions menu: "Admin" and
+           "You". Bulma has no class for them, so they get one here —
+           small, spaced, and quiet enough to read as a heading
+           rather than as another entry. The indent lines the label
+           up with the text of the entries it heads. */
+        .dropdown-label {
+            padding: 0.75rem 1rem 0.25rem 2.75rem;
+            font-size: 0.7rem;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: #7a7a7a;
+        }
+
+        /* The link for the page you are on. Bulma paints an active
+           dropdown item the same way, so the current page reads like
+           the pressed one. */
+        .dropdown-item[aria-current="page"] {
+            background-color: #485fc7;
+            color: #fff;
+        }
+
         /* Build-identity footer. Rendered on every page so users
            can see exactly which build they are looking at when
            filing a bug. Rendered as a small, low-contrast line so
@@ -761,61 +783,79 @@
             <div class="column is-narrow menu-actions">
                 <div class="dropdown is-right quick-actions-dropdown" id="quickActionsDropdown">
                     <div class="dropdown-trigger">
+                        {{/*
+                            A disclosure, not a menu: aria-expanded says
+                            whether the panel is open, and the panel holds
+                            ordinary navigation links, so no
+                            aria-haspopup — that would announce a menu
+                            and the keyboard behaviour that goes with it.
+                        */}}
                         <button class="button is-primary action-btn" id="quickActionsTrigger"
-                                aria-haspopup="true" aria-controls="quickActionsMenu" aria-expanded="false">
+                                aria-controls="quickActionsMenu" aria-expanded="false">
                             <span class="icon"><i class="fas fa-bolt"></i></span>
                             <span>Quick Actions</span>
                             <span class="icon"><i class="fas fa-angle-down"></i></span>
                         </button>
                     </div>
-                    <div class="dropdown-menu" id="quickActionsMenu" role="menu">
+                    {{/*
+                        The navigation itself. It is a <nav> landmark
+                        with plain links — no role="menu", which took
+                        the links out of the Tab order and added
+                        arrow-key behaviour they did not need. The
+                        link for the page you are on carries
+                        aria-current="page".
+                    */}}
+                    <nav aria-label="Quick actions">
+                    <div class="dropdown-menu" id="quickActionsMenu">
                         <div class="dropdown-content">
                             {{if .IsAdmin}}
-                                <a href="/team" class="dropdown-item">
+                                <p class="dropdown-label">Admin</p>
+                                <a href="/team" class="dropdown-item"{{navCurrent "/team"}}>
                                     <i class="fas fa-users mr-2"></i> Team
                                 </a>
-                                <a href="/schedule/generate" class="dropdown-item">
+                                <a href="/schedule/generate" class="dropdown-item"{{navCurrent "/schedule/generate"}}>
                                     <i class="fas fa-calendar-plus mr-2"></i> Schedule
                                 </a>
-                                <a href="/admin/wfh" class="dropdown-item">
+                                <a href="/admin/wfh" class="dropdown-item"{{navCurrent "/admin/wfh"}}>
                                     <i class="fas fa-home mr-2"></i> Manage WFH
                                 </a>
-                                <a href="/admin/leave/queue" class="dropdown-item">
+                                <a href="/admin/leave/queue" class="dropdown-item"{{navCurrent "/admin/leave/queue"}}>
                                     <i class="fas fa-inbox mr-2"></i> Approve Leave
                                 </a>
-                                <a href="/calendar/subscriptions" class="dropdown-item">
+                                <a href="/calendar/subscriptions" class="dropdown-item"{{navCurrent "/calendar/subscriptions"}}>
                                     <i class="fas fa-rss mr-2"></i> Subscriptions
                                 </a>
-                                <a href="/admin/database/backup" class="dropdown-item">
+                                <a href="/admin/database/backup" class="dropdown-item"{{navCurrent "/admin/database/backup"}}>
                                     <i class="fas fa-database mr-2"></i> Backup DB
                                 </a>
-                                <a href="/admin/database/restore" class="dropdown-item">
+                                <a href="/admin/database/restore" class="dropdown-item"{{navCurrent "/admin/database/restore"}}>
                                     <i class="fas fa-upload mr-2"></i> Validate Restore
                                 </a>
                                 <hr class="dropdown-divider">
                             {{end}}
-                            <a href="/leave/report" class="dropdown-item">
+                            <p class="dropdown-label">You</p>
+                            <a href="/leave/report" class="dropdown-item"{{navCurrent "/leave/report"}}>
                                 <i class="fas fa-plane-departure mr-2"></i> Leave
                             </a>
-                            <a href="/leave/report-sick" class="dropdown-item">
+                            <a href="/leave/report-sick" class="dropdown-item"{{navCurrent "/leave/report-sick"}}>
                                 <i class="fas fa-thermometer-half mr-2"></i> Someone Called In Sick
                             </a>
-                            <a href="/leave/manage" class="dropdown-item">
+                            <a href="/leave/manage" class="dropdown-item"{{navCurrent "/leave/manage"}}>
                                 <i class="fas fa-calendar-times mr-2"></i> Manage Leave
                             </a>
-                            <a href="/leave/requests" class="dropdown-item">
+                            <a href="/leave/requests" class="dropdown-item"{{navCurrent "/leave/requests"}}>
                                 <i class="fas fa-list-check mr-2"></i> Leave Requests
                             </a>
-                            <a href="/leave/planning" class="dropdown-item">
+                            <a href="/leave/planning" class="dropdown-item"{{navCurrent "/leave/planning"}}>
                                 <i class="fas fa-calendar-days mr-2"></i> Leave Planning
                             </a>
-                            <a href="/swaps" class="dropdown-item">
+                            <a href="/swaps" class="dropdown-item"{{navCurrent "/swaps"}}>
                                 <i class="fas fa-exchange-alt mr-2"></i> Swap HAT Day
                                 {{if .PendingSwapCount}}
                                     <span class="tag is-danger is-small ml-2">{{.PendingSwapCount}}</span>
                                 {{end}}
                             </a>
-                            <a href="/wfh" class="dropdown-item"
+                            <a href="/wfh" class="dropdown-item"{{navCurrent "/wfh"}}
                                 {{if .CurrentUserWFHQuotaExhausted}}title="WFH quota is used. Visit the WFH page to withdraw an approved request and free a slot."{{end}}>
                                 <i class="fas fa-home mr-2"></i> WFH
                             </a>
@@ -842,14 +882,15 @@
                                 </button>
                             </form>
                             {{end}}
-                            <a href="/calendar" class="dropdown-item">
+                            <a href="/calendar" class="dropdown-item"{{navCurrent "/calendar"}}>
                                 <i class="fas fa-calendar-star mr-2"></i> Calendar
                             </a>
-                            <a href="/help" class="dropdown-item">
+                            <a href="/help" class="dropdown-item"{{navCurrent "/help"}}>
                                 <i class="fas fa-book mr-2"></i> Help
                             </a>
                         </div>
                     </div>
+                    </nav>
                 </div>
                 <a href="/help" class="button is-small is-info is-light">
                     <i class="fas fa-book mr-1"></i> Help

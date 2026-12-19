@@ -90,6 +90,11 @@ func parseTemplates() (*template.Template, error) {
 		// fails the CSRF POST check rather than passing it
 		// with a default value.
 		"csrfToken": csrfToken,
+		// navCurrent returns the aria-current attribute for a
+		// navigation link when it points at the page being rendered,
+		// and the empty string otherwise. The menu uses it to mark
+		// where the reader is.
+		"navCurrent": navCurrent,
 		"dict": func(values ...any) map[string]any {
 			if len(values)%dictKeyValuePairs != 0 {
 				panic("dict requires an even number of arguments")

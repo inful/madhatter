@@ -41,8 +41,16 @@
                             <div class="leave-gantt-column{{if .BelowFloor}} below-floor{{end}}{{if .Today}} is-today{{end}}" id="{{.Anchor}}"
                                  title="{{.Title}} — {{.OnSite}} on site{{if .Pending}}, {{.Pending}} waiting for an admin{{if .BelowFloor}}; approving them takes it under the floor of {{$.Floor}}{{end}}{{end}}">
                                 {{if .Href}}<a class="leave-gantt-column-label" href="{{.Href}}" aria-label="{{.Short}} — {{.Level}} view">{{.Short}}</a>{{else}}<span class="leave-gantt-column-label">{{.Short}}</span>{{end}}
-                                <span class="leave-gantt-column-count">{{.OnSite}}</span>
-                                {{if .Pending}}<span class="leave-gantt-column-pending" title="{{.Pending}} request{{if ne .Pending 1}}s{{end}} waiting for an admin">{{.Pending}}</span>{{end}}
+                                {{/*
+                                    The two numbers in the column head.
+                                    They are bare digits on a narrow
+                                    column, so each carries its name:
+                                    visibly in the tooltip, and for a
+                                    screen reader in text only the eye
+                                    does not see.
+                                */}}
+                                <span class="leave-gantt-column-count" title="{{.OnSite}} on site">{{.OnSite}}<span class="is-sr-only"> on site</span></span>
+                                {{if .Pending}}<span class="leave-gantt-column-pending" title="{{.Pending}} request{{if ne .Pending 1}}s{{end}} waiting for an admin">{{.Pending}}<span class="is-sr-only"> waiting for an admin</span></span>{{end}}
                             </div>
                             {{end}}
                         </div>
@@ -79,7 +87,8 @@
         </div>
 
         <p class="help mt-2">
-            The number in each {{.Unit}}'s header is the smallest on-site headcount over the days it covers; the floor is
+            Each {{.Unit}}'s header carries two numbers: the smallest on-site headcount over the days it covers, and how many
+            requests are waiting for an admin. The floor is
             {{.Floor}}. A red {{.Unit}} is one the requests waiting for an admin would take under the floor.
             The chart covers the working days from {{.From}} to {{.To}}. For the day-by-day view of one month, see the
             <a href="/leave/planning">planning board</a>.

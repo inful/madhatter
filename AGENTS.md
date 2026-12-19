@@ -16,7 +16,7 @@ This file provides guidance to agents when working with code in this repository.
 - **Authentication**: OAuth2 (Forgejo, GitLab)
 - **Calendar Format**: ICS (iCalendar)
 - **SQL Generation**: sqlc for type-safe SQL
-- **Linter**: golangci-lint version v2.8.0
+- **Linter**: golangci-lint version v2.12.2 (the version CI pins in `.github/workflows/ci.yml` — a local run with a different version can report findings CI does not)
 
 ## Non-Obvious Project-Specific Information
 

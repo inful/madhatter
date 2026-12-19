@@ -66,6 +66,13 @@ linters:
       allow-no-explanation: [ funlen, gocognit, golines ]
       require-explanation: true
       require-specific: true
+      # A directive that suppresses nothing must not fail the build.
+      # gosec's findings shift with unrelated changes elsewhere in the
+      # package (issue #120), so the same suppression is needed on one
+      # commit and "unused" on the next. The directive carries an
+      # explanation either way, which is what require-explanation
+      # asks for.
+      allow-unused: true
     dupl:
       threshold: 40
     tagalign:

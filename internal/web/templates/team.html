@@ -206,8 +206,10 @@
                                             <label class="checkbox"><input type="checkbox" name="recurring_wfh_wednesday" value="1" {{if .RecurringWFHWednesday}}checked{{end}}> Wed</label>
                                             <label class="checkbox"><input type="checkbox" name="recurring_wfh_thursday" value="1" {{if .RecurringWFHThursday}}checked{{end}}> Thu</label>
                                             <label class="checkbox"><input type="checkbox" name="recurring_wfh_friday" value="1" {{if .RecurringWFHFriday}}checked{{end}}> Fri</label>
-                                            <button type="submit" class="button is-small is-link is-light" title="Save recurring contractual WFH weekdays">
-                                                <i class="fas fa-save mr-1"></i> Save WFH Days
+                                            <button type="submit" class="button is-small is-link is-light"
+                                                    title="Save recurring WFH days for {{.Name}}"
+                                                    aria-label="Save recurring WFH days for {{.Name}}">
+                                                <i class="fas fa-save mr-1"></i> Save recurring WFH days
                                             </button>
                                         </fieldset>
                                     </form>
@@ -227,18 +229,20 @@
                                             <input type="checkbox" name="is_exempt_from_assignment" value="1" {{if .IsExemptFromAssignment}}checked{{end}}>
                                             Exempt from picker
                                         </label>
-                                        <button type="submit" class="button is-small is-link is-light" title="Save exemption from seat-cap picker">
-                                            <i class="fas fa-save mr-1"></i> Save
+                                        <button type="submit" class="button is-small is-link is-light"
+                                                title="Save exemption from seat-cap picker for {{.Name}}"
+                                                aria-label="Save exemption from seat-cap picker for {{.Name}}">
+                                            <i class="fas fa-save mr-1"></i> Save exemption
                                         </button>
                                     </form>
 
                                     <div class="member-actions">
-                                        <button class="button is-small is-info is-light" data-edit-team data-id="{{.ID}}" data-name="{{.Name}}" data-email="{{.Email}}" data-birthdate="{{if .Birthdate}}{{.Birthdate.Format "2006-01-02"}}{{end}}" aria-label="Edit team member">
+                                        <button class="button is-small is-info is-light" data-edit-team data-id="{{.ID}}" data-name="{{.Name}}" data-email="{{.Email}}" data-birthdate="{{if .Birthdate}}{{.Birthdate.Format "2006-01-02"}}{{end}}" title="Edit {{.Name}}" aria-label="Edit {{.Name}}">
                                             <i class="fas fa-edit"></i>
                                         </button>
                                         <form method="POST" action="/team/{{.ID}}/delete" data-confirm="Are you sure you want to delete {{.Name}}? This will also remove all associated assignments.">
                                         <input type="hidden" name="csrf_token" value="{{ csrfToken }}">
-                                            <button type="submit" class="button is-small is-danger is-light" aria-label="Delete team member">
+                                            <button type="submit" class="button is-small is-danger is-light" title="Delete {{.Name}}" aria-label="Delete {{.Name}}">
                                                 <i class="fas fa-trash"></i>
                                             </button>
                                         </form>

@@ -170,8 +170,8 @@ func swapValidationErrorMessage(err error) string {
 		{database.ErrTargetAssignmentNotFound, "Target assignment was not found."},
 		{database.ErrSwapNotOwner, "You can only swap your own assignments."},
 		{database.ErrSwapTargetSelf, "You can only request swaps with another member."},
-		{database.ErrSwapRequesterDatePassed, "Your on-call day has already passed and cannot be swapped."},
-		{database.ErrSwapTargetDatePassed, "The target on-call day has already passed and cannot be swapped."},
+		{database.ErrSwapRequesterDatePassed, "Your HAT day has already passed and cannot be swapped."},
+		{database.ErrSwapTargetDatePassed, "The target HAT day has already passed and cannot be swapped."},
 		{database.ErrSwapRequesterDateInvalid, "Your assignment date is invalid."},
 		{database.ErrSwapTargetDateInvalid, "The target assignment date is invalid."},
 	}

@@ -168,8 +168,8 @@ func TestSwapValidationErrorMessage_KnownErrors(t *testing.T) {
 		{database.ErrTargetAssignmentNotFound, "not found"},
 		{database.ErrSwapNotOwner, "your own"},
 		{database.ErrSwapTargetSelf, "another member"},
-		{database.ErrSwapRequesterDatePassed, "on-call day"},
-		{database.ErrSwapTargetDatePassed, "target on-call day"},
+		{database.ErrSwapRequesterDatePassed, "HAT day"},
+		{database.ErrSwapTargetDatePassed, "target HAT day"},
 		{database.ErrSwapRequesterDateInvalid, "invalid"},
 		{database.ErrSwapTargetDateInvalid, "invalid"},
 	}

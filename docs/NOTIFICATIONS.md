@@ -10,10 +10,10 @@ to `internal/notify/channels/`.
 
 | Event | Source | Recipient | When it fires |
 |---|---|---|---|
-| On-call day swap requested | swap handler | target member | After a swap is created |
-| On-call day swap accepted | swap handler | requester + target | After a swap is accepted |
-| On-call day swap rejected | swap handler | requester | After a swap is rejected |
-| On-call day swap cancelled | swap handler | target | After a swap is cancelled by the requester |
+| HAT swap requested | swap handler | target member | After a swap is created |
+| HAT swap accepted | swap handler | requester + target | After a swap is accepted |
+| HAT swap rejected | swap handler | requester | After a swap is rejected |
+| HAT swap cancelled | swap handler | target | After a swap is cancelled by the requester |
 | WFH swap requested | wfh swap handler | target member | After a WFH-swap is created (assigned / swap-origin rows only) |
 | WFH swap accepted | wfh swap handler | requester | After the target accepts a WFH-swap |
 | WFH swap rejected | wfh swap handler | requester | After the target rejects a WFH-swap |

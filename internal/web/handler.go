@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"html/template"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -41,7 +40,7 @@ const (
 type Handler struct {
 	db             *database.DB
 	maintenance    *rota.ScheduleMaintenance
-	tmpl           *template.Template
+	tmpl           *pageTemplates
 	router         *chi.Mux
 	authManager    *auth.AuthManager
 	authMiddleware *auth.Middleware

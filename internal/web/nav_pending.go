@@ -39,22 +39,21 @@ func pendingLeaveCountMiddleware(db *database.DB) func(http.Handler) http.Handle
 			}
 			ctx = context.WithValue(ctx, pendingLeaveCountKey{}, len(proposals))
 			r = r.WithContext(ctx)
-			// The template helpers read the request the middleware
-			// kept in flight, so the count has to travel on the
-			// request they will read.
-			setCurrentRequest(r)
+			// The template layer reads the count from the writer the
+			// middleware carries, so the count has to travel there.
+			if rw, ok := w.(*requestWriter); ok {
+				rw.pendingLeaveCount = len(proposals)
+			}
 			next.ServeHTTP(w, r)
 		})
 	}
 }
 
 // pendingLeaveCount returns the number of leave requests waiting for
-// a decision, or zero when the count is not known.
-func pendingLeaveCount() int {
-	r := currentRequest.Load()
-	if r == nil {
-		return 0
-	}
-	count, _ := r.Context().Value(pendingLeaveCountKey{}).(int)
+// a decision, or zero when the count is not known. The count is in
+// the page's data map, which the template layer fills with the values
+// of the request being rendered.
+func pendingLeaveCount(data map[string]any) int {
+	count, _ := data["PendingLeaveCount"].(int)
 	return count
 }

@@ -1,8 +1,6 @@
 package web
 
 import (
-	"context"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -21,15 +19,16 @@ func TestGlobalUserMenu_MarksTheCurrentPage(t *testing.T) {
 	handler, err := NewHandler(&database.DB{}, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
 	require.NoError(t, err)
 
+	// The page's data map carries the path being rendered: the
+	// template layer reads it from the request the middleware carries
+	// on the writer, and a template rendered outside a request has
+	// no path at all.
 	render := func(path string, isAdmin bool) string {
-		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil)
-		setCurrentRequest(req)
-		defer clearCurrentRequest()
-
 		data := map[string]any{
-			"User":     map[string]any{"Email": "alice@example.com", "Name": "Alice"},
-			"IsAdmin":  isAdmin,
-			"Template": "dashboard",
+			"User":        map[string]any{"Email": "alice@example.com", "Name": "Alice"},
+			"IsAdmin":     isAdmin,
+			"Template":    "dashboard",
+			"CurrentPath": path,
 		}
 		w := httptest.NewRecorder()
 		require.NoError(t, handler.tmpl.ExecuteTemplate(w, "global_user_menu", data))

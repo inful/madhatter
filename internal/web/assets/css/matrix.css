@@ -406,6 +406,25 @@ td.status-cell[data-leave-type="conference"] .status-chip,
     padding-right: 1.5rem;
 }
 
+/* On a phone the header does not fit side by side: the title wraps
+   to three lines and the zoom buttons run out of the card. The title
+   takes its own line and the buttons wrap under it. */
+@media screen and (max-width: 768px) {
+    .leave-gantt > .card-header {
+        flex-wrap: wrap;
+        row-gap: 0.5rem;
+    }
+
+    .leave-gantt > .card-header > .card-header-title {
+        flex: 1 0 100%;
+    }
+
+    .leave-gantt-zoom {
+        padding-right: 0;
+        flex-wrap: wrap;
+    }
+}
+
 /* The first column: today, or the next working day when today is not one. */
 .leave-gantt-column.is-today {
     background: #f0f9ff;

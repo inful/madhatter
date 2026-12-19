@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/url"
 	"slices"
 	"sort"
@@ -100,6 +101,48 @@ func parseGanttZoom(value string) ganttZoom {
 		}
 	}
 	return ganttZoomDefault
+}
+
+// ganttZoomCookieName is the cookie that remembers the zoom level the
+// reader last chose.
+const ganttZoomCookieName = "gantt_zoom"
+
+// ganttZoomCookieMaxAge is how long the remembered level lasts. A
+// year: the zoom is a reading preference, not a setting.
+const ganttZoomCookieMaxAge = 365 * 24 * 60 * 60
+
+// ganttZoomFor returns the zoom level for a request: the one in the
+// query string if there is one, otherwise the one the reader last
+// chose, otherwise the default.
+//
+// The two pages that show the chart — the requests page and the
+// approval queue — read the same parameter name, so a zoom click
+// carries the level in the URL; the cookie is what the other page
+// reads, so a reader who zooms to "month" on one page arrives at the
+// other on "month" too.
+func ganttZoomFor(r *http.Request) ganttZoom {
+	if value := r.URL.Query().Get("zoom"); value != "" {
+		return parseGanttZoom(value)
+	}
+	cookie, err := r.Cookie(ganttZoomCookieName)
+	if err != nil {
+		return ganttZoomDefault
+	}
+	return parseGanttZoom(cookie.Value)
+}
+
+// rememberGanttZoom stores the zoom level, so the other page that
+// shows the same chart starts at the level the reader chose here.
+func rememberGanttZoom(w http.ResponseWriter, r *http.Request, zoom ganttZoom) {
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124 false positive: the cookie carries Secure / HttpOnly / SameSite
+		Name:     ganttZoomCookieName,
+		Value:    string(zoom),
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   r.TLS != nil || isForwardedHTTPS(r),
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   ganttZoomCookieMaxAge,
+	})
 }
 
 // ganttZoomLink is one button of the zoom control.

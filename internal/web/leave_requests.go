@@ -57,7 +57,8 @@ func (h *Handler) handleLeaveRequests(w http.ResponseWriter, r *http.Request) {
 	for i := range rows {
 		shown = append(shown, rows[i].Request)
 	}
-	zoom := parseGanttZoom(r.URL.Query().Get("zoom"))
+	zoom := ganttZoomFor(r)
+	rememberGanttZoom(w, r, zoom)
 	gantt, err := h.buildLeaveGantt(ctx, shown, "request-", zoom)
 	if err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)

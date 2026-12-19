@@ -4,6 +4,79 @@
 
 {{define "leave_requests_title"}}Leave Requests{{end}}
 
+{{/*
+    The table of requests. It is rendered twice on the page: once for
+    the reader's own requests and once for everyone else's, so the
+    markup lives in one place. The caller passes the label and the
+    rows.
+*/}}
+{{define "leave_requests_table"}}
+<div class="table-overflow">
+<div class="table-container" tabindex="0" role="region" aria-label="{{.Label}}">
+    <table class="table is-fullwidth is-hoverable leave-requests-table">
+        <caption class="is-sr-only">
+            {{.Label}} — who asked, which days, the status, who decided it and when.
+        </caption>
+        <thead>
+            <tr>
+                <th scope="col">Member</th>
+                <th scope="col">Start Date</th>
+                <th scope="col">End Date</th>
+                <th scope="col">Status</th>
+                <th scope="col">Decided by</th>
+                <th scope="col">Reason</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .Rows}}
+            <tr id="request-{{.Request.ID}}">
+                <th scope="row">
+                    <strong>{{.MemberName}}</strong>
+                </th>
+                <td class="leave-request-date">{{.Request.StartDate}}</td>
+                <td class="leave-request-date">{{.Request.EndDate}}</td>
+                <td>
+                    {{if eq .Request.LeaveType "conference"}}
+                        <i class="fas fa-people-group mr-1 has-text-link" title="Conference" aria-label="Conference"></i>
+                    {{end}}
+                    {{if eq .Request.Status "proposed"}}
+                        <span class="tag is-warning is-light">Waiting for an admin</span>
+                    {{else if eq .Request.Status "approved"}}
+                        <span class="tag is-success is-light">Approved</span>
+                    {{else if eq .Request.Status "denied"}}
+                        <span class="tag is-danger is-light">Declined</span>
+                    {{else}}
+                        <span class="tag is-light">Withdrawn</span>
+                    {{end}}
+                </td>
+                <td>
+                    {{if .DecidedByName}}
+                        {{.DecidedByName}}
+                    {{else if .DecidedAt}}
+                        <span class="has-text-grey">unknown</span>
+                    {{else}}
+                        <span class="has-text-grey">&mdash;</span>
+                    {{end}}
+                </td>
+                <td class="leave-request-reason">
+                    {{if .Request.DenialReason}}
+                        {{if .CanSeeDetails}}
+                            <span title="{{.Request.DenialReason}}">{{.Request.DenialReason}}</span>
+                        {{else}}
+                            <span class="is-size-7 has-text-grey">not shown</span>
+                        {{end}}
+                    {{else}}
+                        <span class="has-text-grey">&mdash;</span>
+                    {{end}}
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+</div>
+</div>
+{{end}}
+
 {{define "leave_requests_content"}}
 {{template "user_card" .}}
 {{template "page_header" (dict "Title" "Leave Requests" "Icon" "fas fa-list-check" "BackHref" "/" "BackLabel" "Dashboard")}}
@@ -45,72 +118,15 @@
             </div>
         </form>
 
-        {{if .Rows}}
-        <div class="table-overflow">
-        <div class="table-container" tabindex="0" role="region" aria-label="Leave requests">
-            <table class="table is-fullwidth is-hoverable leave-requests-table">
-                <caption class="is-sr-only">
-                    Every leave request — who asked, which days, the status, who decided it and when.
-                </caption>
-                <thead>
-                    <tr>
-                        <th scope="col">Member</th>
-                        <th scope="col">Start Date</th>
-                        <th scope="col">End Date</th>
-                        <th scope="col">Status</th>
-                        <th scope="col">Decided by</th>
-                        <th scope="col">Reason</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {{range .Rows}}
-                    <tr id="request-{{.Request.ID}}">
-                        <th scope="row">
-                            <strong>{{.MemberName}}</strong>
-                        </th>
-                        <td class="leave-request-date">{{.Request.StartDate}}</td>
-                        <td class="leave-request-date">{{.Request.EndDate}}</td>
-                        <td>
-                            {{if eq .Request.LeaveType "conference"}}
-                                <i class="fas fa-people-group mr-1 has-text-link" title="Conference" aria-label="Conference"></i>
-                            {{end}}
-                            {{if eq .Request.Status "proposed"}}
-                                <span class="tag is-warning is-light">Waiting for an admin</span>
-                            {{else if eq .Request.Status "approved"}}
-                                <span class="tag is-success is-light">Approved</span>
-                            {{else if eq .Request.Status "denied"}}
-                                <span class="tag is-danger is-light">Declined</span>
-                            {{else}}
-                                <span class="tag is-light">Withdrawn</span>
-                            {{end}}
-                        </td>
-                        <td>
-                            {{if .DecidedByName}}
-                                {{.DecidedByName}}
-                            {{else if .DecidedAt}}
-                                <span class="has-text-grey">unknown</span>
-                            {{else}}
-                                <span class="has-text-grey">&mdash;</span>
-                            {{end}}
-                        </td>
-                        <td class="leave-request-reason">
-                            {{if .Request.DenialReason}}
-                                {{if .CanSeeDetails}}
-                                    <span title="{{.Request.DenialReason}}">{{.Request.DenialReason}}</span>
-                                {{else}}
-                                    <span class="is-size-7 has-text-grey">not shown</span>
-                                {{end}}
-                            {{else}}
-                                <span class="has-text-grey">&mdash;</span>
-                            {{end}}
-                        </td>
-                    </tr>
-                    {{end}}
-                </tbody>
-            </table>
-        </div>
-        </div>
-        {{else}}
+        {{if .MyRows}}
+        <h3 class="title is-6 mb-2">Your requests</h3>
+        {{template "leave_requests_table" (dict "Label" "Your leave requests" "Rows" .MyRows)}}
+        {{end}}
+        {{if .OtherRows}}
+        <h3 class="title is-6 mb-2 mt-5">Everyone else's requests</h3>
+        {{template "leave_requests_table" (dict "Label" "Everyone else's leave requests" "Rows" .OtherRows)}}
+        {{end}}
+        {{if not .Rows}}
         <div class="empty-state">
             <p class="has-text-grey mb-3">No leave requests yet</p>
             <a href="/leave/report" class="button is-primary">

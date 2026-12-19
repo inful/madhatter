@@ -7,18 +7,20 @@ package sqlc
 
 import (
 	"context"
+	"database/sql"
 	"time"
 )
 
 const getR1RotationState = `-- name: GetR1RotationState :one
-SELECT last_date, last_index
+SELECT last_date, last_index, last_member_id
 FROM r1_rotation_state
 WHERE id = 1
 `
 
 type GetR1RotationStateRow struct {
-	LastDate  time.Time `json:"last_date"`
-	LastIndex int64     `json:"last_index"`
+	LastDate     time.Time      `json:"last_date"`
+	LastIndex    int64          `json:"last_index"`
+	LastMemberID sql.NullString `json:"last_member_id"`
 }
 
 // Returns the R1 (original-HAT) rotation state, or sql.ErrNoRows
@@ -35,28 +37,32 @@ type GetR1RotationStateRow struct {
 func (q *Queries) GetR1RotationState(ctx context.Context) (GetR1RotationStateRow, error) {
 	row := q.db.QueryRowContext(ctx, getR1RotationState)
 	var i GetR1RotationStateRow
-	err := row.Scan(&i.LastDate, &i.LastIndex)
+	err := row.Scan(&i.LastDate, &i.LastIndex, &i.LastMemberID)
 	return i, err
 }
 
 const upsertR1RotationState = `-- name: UpsertR1RotationState :exec
-INSERT INTO r1_rotation_state (id, last_date, last_index)
-VALUES (1, ?, ?)
+INSERT INTO r1_rotation_state (id, last_date, last_index, last_member_id)
+VALUES (1, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
     last_date = excluded.last_date,
-    last_index = excluded.last_index
+    last_index = excluded.last_index,
+    last_member_id = excluded.last_member_id
 `
 
 type UpsertR1RotationStateParams struct {
-	LastDate  time.Time `json:"last_date"`
-	LastIndex int64     `json:"last_index"`
+	LastDate     time.Time      `json:"last_date"`
+	LastIndex    int64          `json:"last_index"`
+	LastMemberID sql.NullString `json:"last_member_id"`
 }
 
 // Writes the R1 rotation state. The table holds at most one
 // row (CHECK (id = 1)), so this either inserts the first row or
-// updates the existing one. R1 is keyed by the (date, index) pair
-// of the most recently written original assignment.
+// updates the existing one. R1 is keyed by the (date, index, member)
+// of the most recently written original assignment: the member is what
+// the rotation follows, the index is the fallback for an anchor member
+// who has left the team.
 func (q *Queries) UpsertR1RotationState(ctx context.Context, arg UpsertR1RotationStateParams) error {
-	_, err := q.db.ExecContext(ctx, upsertR1RotationState, arg.LastDate, arg.LastIndex)
+	_, err := q.db.ExecContext(ctx, upsertR1RotationState, arg.LastDate, arg.LastIndex, arg.LastMemberID)
 	return err
 }

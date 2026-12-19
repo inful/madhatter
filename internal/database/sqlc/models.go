@@ -111,9 +111,10 @@ type OauthToken struct {
 }
 
 type R1RotationState struct {
-	ID        int64     `json:"id"`
-	LastDate  time.Time `json:"last_date"`
-	LastIndex int64     `json:"last_index"`
+	ID           int64          `json:"id"`
+	LastDate     time.Time      `json:"last_date"`
+	LastIndex    int64          `json:"last_index"`
+	LastMemberID sql.NullString `json:"last_member_id"`
 }
 
 type RotaAssignment struct {

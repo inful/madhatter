@@ -180,27 +180,29 @@ func (db *DB) WriteReassignmentAnchor(ctx context.Context, reassignDate time.Tim
 	})
 }
 
-// GetR1RotationState returns the R1 (original-HAT) rotation state
-// (last_date, last_index). Returns sql.ErrNoRows if no R1
+// GetR1RotationState returns the R1 (original-HAT) rotation state:
+// the date of the last written original assignment, the slot it used,
+// and the member who held it. Returns sql.ErrNoRows if no R1
 // assignment has been written yet. The R1 state lives in its own
 // table (r1_rotation_state) so its write rules don't collide with
 // the cover rotation's. The table holds a single row (id = 1), so
 // this is either that row or no rows at all.
-func (db *DB) GetR1RotationState(ctx context.Context) (time.Time, int, error) {
+func (db *DB) GetR1RotationState(ctx context.Context) (time.Time, int, string, error) {
 	row, err := db.queries.GetR1RotationState(ctx)
 	if err != nil {
-		return time.Time{}, 0, err
+		return time.Time{}, 0, "", err
 	}
-	return row.LastDate, int(row.LastIndex), nil
+	return row.LastDate, int(row.LastIndex), row.LastMemberID.String, nil
 }
 
 // UpsertR1RotationState writes the R1 rotation state. The table
 // holds a single row (id = 1), so this either inserts the first row
 // or updates the existing one.
-func (db *DB) UpsertR1RotationState(ctx context.Context, date time.Time, index int) error {
+func (db *DB) UpsertR1RotationState(ctx context.Context, date time.Time, index int, memberID string) error {
 	return db.queries.UpsertR1RotationState(ctx, sqlc.UpsertR1RotationStateParams{
-		LastDate:  date,
-		LastIndex: int64(index),
+		LastDate:     date,
+		LastIndex:    int64(index),
+		LastMemberID: sql.NullString{String: memberID, Valid: memberID != ""},
 	})
 }
 

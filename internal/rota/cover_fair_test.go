@@ -18,15 +18,17 @@ func TestEngine_MultipleSeparateLeaves(t *testing.T) {
 	ctx := context.Background()
 
 	// Add 5 team members
-	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	// Alice never covers here: the cover skips the people who are on
+	// duty the day before or the day after.
+	_, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
 	charlieID, err := db.AddTeamMember(ctx, "Charlie", "charlie@example.com", nil)
 	require.NoError(t, err)
-	_, err = db.AddTeamMember(ctx, "Dave", "dave@example.com", nil)
+	daveID, err := db.AddTeamMember(ctx, "Dave", "dave@example.com", nil)
 	require.NoError(t, err)
-	_, err = db.AddTeamMember(ctx, "Eve", "eve@example.com", nil)
+	eveID, err := db.AddTeamMember(ctx, "Eve", "eve@example.com", nil)
 	require.NoError(t, err)
 
 	engine := NewEngine(db)
@@ -102,17 +104,22 @@ func TestEngine_MultipleSeparateLeaves(t *testing.T) {
 	// Expected covers. The cover rotation is a persisted state
 	// (last_date, last_index) that records the slot of the person
 	// who actually covered. The state advances by one slot per
-	// working day relative to its last value:
-	//   Jan 16 → candidate 0 → Alice covers (not on leave) → state committed at (Jan 16, 0)
-	//   Jan 17 → candidate 0 + 1 = 1 → Bob covers (not on leave) → state committed at (Jan 17, 1)
-	//   Jan 23 → candidate 1 + 4 = 5 mod 5 = 0 → Alice covers (not on leave)
+	// working day relative to its last value, and the cover skips the
+	// people who are on duty on the day before or the day after — a
+	// cover next to somebody's own day is two days on duty running:
+	//   Jan 16 → candidate 0 → Alice is on duty on Jan 15 → skipped
+	//     → Bob is on leave → skipped → Dave covers
+	//     → state committed at (Jan 16, 3)
+	//   Jan 17 → candidate 3 + 1 = 4 → Eve (only Charlie is on leave) covers
+	//     → state committed at (Jan 17, 4)
+	//   Jan 23 → candidate 4 + 4 = 8 mod 5 = 3 → Dave covers
 	// The rotation wraps after a full team cycle (5 working days), so
 	// the same person may legitimately cover two non-consecutive leaves.
 	// The key property the test guards is that the rotation *advances*
 	// across leaves — it does not always return the same person.
-	require.Equal(t, aliceID, cover1, "First cover (Jan 16) should be Alice (candidate slot 0)")
-	require.Equal(t, bobID, cover2, "Second cover (Jan 17) should be Bob (state advanced to slot 1)")
-	require.Equal(t, aliceID, cover3, "Third cover (Jan 23) should be Alice (rotation wrapped after 5 working days)")
+	require.Equal(t, daveID, cover1, "First cover (Jan 16, Bob out) should be Dave: Alice is on duty the day before")
+	require.Equal(t, eveID, cover2, "Second cover (Jan 17, Charlie out) should be Eve (state advanced to slot 4)")
+	require.Equal(t, daveID, cover3, "Third cover (Jan 23, Bob out again) should be Dave (rotation wrapped after 5 working days)")
 
 	// Test would fail if the same person is always chosen for cover
 	// on every new leave (the old DB-anchored bug).
@@ -199,16 +206,20 @@ func TestEngine_CoverRotationAcrossMultipleMembers(t *testing.T) {
 	// Expected covers. The cover rotation is a persisted state
 	// (last_date, last_index) that records the slot of the person
 	// who actually covered. The state advances by one slot per
-	// working day relative to its last committed value:
-	//   Jan 15 → candidate 0 (fresh state) → Alice on leave → Bob covers
-	//     → state committed at (Jan 15, 1)
-	//   Jan 16 → candidate 1 + 1 = 2 → Charlie (only Bob is on leave) covers
-	//     → state committed at (Jan 16, 2)
-	//   Jan 17 → candidate 2 + 1 = 3 → Dave (only Charlie is on leave) covers
-	//     → state committed at (Jan 17, 3)
+	// working day relative to its last committed value, and the cover
+	// skips the people who are on duty on the day before or the day
+	// after — a cover next to somebody's own day is two days on duty
+	// running:
+	//   Jan 15 → candidate 0 (fresh state) → Alice on leave → Bob is
+	//     on the rota on Jan 16 → skipped → Charlie covers
+	//     → state committed at (Jan 15, 2)
+	//   Jan 16 → candidate 2 + 1 = 3 → Dave (only Bob is on leave) covers
+	//     → state committed at (Jan 16, 3)
+	//   Jan 17 → candidate 3 + 1 = 4 mod 4 = 0 → Alice (only Charlie is
+	//     on leave) covers → state committed at (Jan 17, 0)
 	//   Jan 22 → Alice on leave, but R1 is Bob (not on leave), so no cover.
-	require.Equal(t, bobID, covers["2024-01-15"], "Bob should cover (candidate slot 0, Alice on leave → next)")
-	require.Equal(t, charlieID, covers["2024-01-16"], "Charlie should cover (candidate slot 2 from Jan 15 state + 1 working day)")
-	require.Equal(t, daveID, covers["2024-01-17"], "Dave should cover (candidate slot 3 from Jan 16 state + 1 working day)")
+	require.Equal(t, charlieID, covers["2024-01-15"], "Charlie should cover: Bob is on the rota the next day")
+	require.Equal(t, daveID, covers["2024-01-16"], "Dave should cover (candidate slot 3 from the Jan 15 state + 1 working day)")
+	require.Equal(t, aliceID, covers["2024-01-17"], "Alice should cover (candidate slot 0 from the Jan 16 state + 1 working day)")
 	require.NotContains(t, covers, "2024-01-22", "No cover should be created when leave member was not scheduled")
 }

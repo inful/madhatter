@@ -62,7 +62,10 @@ func TestEngine_CoverReplacement(t *testing.T) {
 	require.NotNil(t, original)
 	require.NotNil(t, cover)
 	require.Equal(t, aliceID, *original, "Alice should still be the original assignment")
-	require.Equal(t, bobID, *cover, "Bob should be covering")
+	// Charlie covers rather than Bob: Bob is on the rota the next
+	// day, and a cover next to somebody's own day means two days on
+	// duty running.
+	require.Equal(t, charlieID, *cover, "Charlie should cover: Bob is on the rota the next day")
 
 	// Now Bob takes leave -> Charlie should replace Bob as cover
 	bobLeaveID, err := db.CreateLeaveRecord(ctx, bobID, "2024-01-15", "2024-01-15", database.LeaveTypeLeave)

@@ -36,10 +36,12 @@ func TestR1RotationState_AdvancesWithTheSchedule(t *testing.T) {
 	endDate := time.Date(2024, 1, 19, 0, 0, 0, 0, time.UTC)
 	require.NoError(t, engine.GenerateSchedule(ctx, startDate, endDate))
 
-	date, _, err := db.GetR1RotationState(ctx)
+	date, _, memberID, err := db.GetR1RotationState(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, time.Date(2024, 1, 19, 0, 0, 0, 0, time.UTC), date.UTC(),
 		"the R1 anchor must be the last date written, not the first")
+	require.NotEmpty(t, memberID,
+		"the anchor must remember who was on duty, not only their slot")
 
 	rows, err := db.QueryContext(ctx, "SELECT COUNT(*) FROM r1_rotation_state")
 	require.NoError(t, err)

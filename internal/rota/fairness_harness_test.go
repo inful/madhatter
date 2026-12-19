@@ -202,6 +202,13 @@ func fairnessScenarios(teamSize int) []fairnessScenario {
 	// The covers of a long leave all land on one person, so the duty
 	// spread grows as the team shrinks.
 	frozenCovers := 2 * ((leaveDays + teamSize - 1) / teamSize)
+	// A team of three or two has no alternative for a cover: every
+	// other member is on duty the day before or the day after, so a
+	// run of two days is the best the picker can do.
+	coverRun := 1
+	if teamSize < 4 {
+		coverRun = 2
+	}
 
 	return []fairnessScenario{
 		{
@@ -240,10 +247,10 @@ func fairnessScenarios(teamSize int) []fairnessScenario {
 				{On: mid, Join: []string{"Aaron"}},
 			},
 			MaxSpread: 1,
-			// The member who was on duty the day before the join can
-			// be on duty again the day after it.
+			// The rota follows the member, not the slot, so a join
+			// does not hand anybody a second day in a row.
 			MaxDutySpread: 1,
-			MaxRun:        2,
+			MaxRun:        1,
 			MaxSkipped:    spacing + 1,
 		},
 		{
@@ -281,7 +288,7 @@ func fairnessScenarios(teamSize int) []fairnessScenario {
 			Leaves:        staggeredLeaves(year(time.March, 4), team),
 			MaxSpread:     1,
 			MaxDutySpread: 3,
-			MaxRun:        2,
+			MaxRun:        coverRun,
 			MaxSkipped:    2*spacing + 2,
 			MinSize:       3,
 		},
@@ -304,7 +311,7 @@ func fairnessScenarios(teamSize int) []fairnessScenario {
 			// each. The duty is not: the covers all land on one
 			// person, so one member carries the whole absence.
 			MaxDutySpread: frozenCovers,
-			MaxRun:        2,
+			MaxRun:        coverRun,
 			MaxSkipped:    spacing - 1,
 			MinSize:       3,
 		},

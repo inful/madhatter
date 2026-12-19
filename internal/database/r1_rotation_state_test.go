@@ -27,13 +27,14 @@ func TestUpsertR1RotationState_ReplacesTheRow(t *testing.T) {
 	first := time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC)
 	second := time.Date(2024, 1, 16, 0, 0, 0, 0, time.UTC)
 
-	require.NoError(t, db.UpsertR1RotationState(ctx, first, 3))
-	require.NoError(t, db.UpsertR1RotationState(ctx, second, 4))
+	require.NoError(t, db.UpsertR1RotationState(ctx, first, 3, "member-3"))
+	require.NoError(t, db.UpsertR1RotationState(ctx, second, 4, "member-4"))
 
-	date, index, err := db.GetR1RotationState(ctx)
+	date, index, memberID, err := db.GetR1RotationState(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, second, date.UTC(), "the read must return the newest state, not the oldest")
 	assert.Equal(t, 4, index)
+	assert.Equal(t, "member-4", memberID, "the state must remember who was on duty, not only their slot")
 
 	rows, err := db.QueryContext(ctx, "SELECT COUNT(*) FROM r1_rotation_state")
 	require.NoError(t, err)
@@ -51,6 +52,6 @@ func TestGetR1RotationState_NoRows(t *testing.T) {
 	db, cleanup := setupTestDB(t)
 	defer cleanup()
 
-	_, _, err := db.GetR1RotationState(context.Background())
+	_, _, _, err := db.GetR1RotationState(context.Background()) //nolint:dogsled // the row does not exist
 	require.ErrorIs(t, err, sql.ErrNoRows, "a fresh database has no R1 state yet")
 }

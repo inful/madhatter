@@ -126,7 +126,7 @@ checkpoint and nothing else (`internal/rota/reassign.go:51-57`).
 | A departing member does not leave anybody waiting longer than their share | **Yes, since v0.46.3** | the anchor is the member, not the slot; measured: every member waits exactly their fair spacing | — |
 | Regenerating the schedule reproduces the same rota | **Yes** | `internal/rota/regenerate_test.go:13-73`; measured: identical rota, whole range and sub-range | The roster or the holiday calendar changed since the original generation |
 | A re-deploy (the startup `ReassignCovers`) does not move the HAT | **Yes** | `internal/rota/engine.go:944-951`, `internal/rota/reassign_keeps_cover_test.go:59-98`; measured over three consecutive runs | The cover's member can no longer serve (left the team, or is on leave that day) |
-| Covers are shared fairly over a long run | **No** | `internal/rota/engine.go:518-525`: the step is the number of working days *between two covers*, modulo the team size; measured: one colleague covered every one of 4 days | The gap between two covers is a multiple of the team size |
+| Covers are shared fairly over a long run | **Yes, since v0.46.5** | the rotation advances one slot per cover (`internal/rota/engine.go:610-621`); measured: the covers of a month-long leave spread across the team | — |
 | The R1 anchor always points at the last day written | **No** | `internal/rota/engine.go:240`, `internal/rota/engine.go:253` write `currentDate` with no ordering check; measured: the anchor moved from 2024-02-09 back to 2024-02-06 when a hole in the middle was refilled | A hole in the middle of the schedule is refilled (see *Re-generation and re-deployment*) |
 
 ---
@@ -147,6 +147,12 @@ so they are on duty two days running. The picker now skips the members who are o
 before or the day after, and falls back to the first one who is free when the team is too small to
 have an alternative.
 
+**The cover rotation advances one slot per cover.** It used to advance by the number of working
+days between two covers, which froze it: with a team of N and covers N working days apart — which
+is what a long leave produces — the advance was N, which is N mod N, and the same colleague covered
+every day of the absence. The rotation now moves one slot per cover, so the next candidate is the
+member after the one who covered last.
+
 Measured by the fairness harness, over nine team sizes (2, 3, 4, 5, 6, 8, 10, 12, 13):
 
 | Scenario | Before | After |
@@ -156,6 +162,7 @@ Measured by the fairness harness, over nine team sizes (2, 3, 4, 5, 6, 8, 10, 12
 | Churn (one in, one out every two months) | wait up to 2× the fair spacing | wait the fair spacing |
 | Leave week by week | longest run 2 | longest run **1** (2 in a team of three, where there is no alternative) |
 | A month-long leave | longest run 2 | longest run **1** (2 in a team of three) |
+| A month-long leave — the *duty* spread (the covers) | 8 at five members, 4 at twelve | 6 at five members, 3 at twelve |
 
 The rota's own distribution is unchanged: the spread inside every stretch with a constant roster is
 1 at every size, before and after. The duty spread is the same or smaller.
@@ -600,20 +607,21 @@ rostered during the leave, and the cover's rises by exactly the same amount.
 
 Ordered by how much damage they do.
 
-### 1. One person covers every day of a colleague's long leave
+### 1. One person covers every day of a colleague's long leave — **fixed in v0.46.5**
 
-**Mechanism.** The R2 candidate advances by the number of working days between two covers, modulo
-the team size (`internal/rota/engine.go:518-525`). A long leave produces covers exactly `N` working
-days apart, and `N mod N = 0`, so the candidate never moves and `findCover` returns the same
-person every time (`internal/rota/engine.go:275-295`).
+**Mechanism (before).** The R2 candidate advanced by the number of working days between two covers,
+modulo the team size. A long leave produces covers exactly `N` working days apart, and `N mod N =
+0`, so the candidate never moved and `findCover` returned the same person every time.
 
-**Cost.** One colleague does all the cover work for the whole leave, and nobody else gets a single
-extra day. Measured: Bob covered all 4 of Alice's March days in a five-person team, and all 6 in a
-four-person team.
+**Cost (before).** One colleague did all the cover work for the whole leave, and nobody else got a
+single extra day. Measured: Bob covered all 4 of Alice's March days in a five-person team, and all
+6 in a four-person team.
 
-**Fix shape.** Make the R2 step one slot per cover rather than one slot per working day between
-covers — i.e. count *covers*, not days. The anchor would need to remember the number of covers
-issued, not the calendar distance between them.
+**Fix.** The rotation advances one slot per cover (`internal/rota/engine.go:610-621`), so the next
+candidate is the member after the one who covered last. Measured: the duty spread of a month-long
+leave drops from 8 to 6 at five members and from 4 to 3 at twelve; the covers go to different
+people. In a team of three or four there is nobody else to give the days to, and the spread stays
+where it was.
 
 ### 2. A joining member makes the last person on duty work two days in a row — **fixed in v0.46.3**
 

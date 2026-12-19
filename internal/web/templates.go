@@ -95,6 +95,11 @@ func parseTemplates() (*template.Template, error) {
 		// and the empty string otherwise. The menu uses it to mark
 		// where the reader is.
 		"navCurrent": navCurrent,
+		// pendingLeaveCount returns the number of leave requests
+		// waiting for an admin's decision, so the menu can show the
+		// count next to the "Approve Leave" entry. Zero when the
+		// count is not known.
+		"pendingLeaveCount": pendingLeaveCount,
 		"dict": func(values ...any) map[string]any {
 			if len(values)%dictKeyValuePairs != 0 {
 				panic("dict requires an even number of arguments")

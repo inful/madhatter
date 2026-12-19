@@ -235,7 +235,7 @@ Mirrors the web UI's `/admin/database/backup` and `/admin/database/restore` so s
 - **Dashboard** (`/`) - Current schedule and quick actions
 - **Team Management** (`/team`) - Add/list team members
 - **Leave Request** (`/leave/report`) - Request leave for yourself (or any member's, admin only) — arbitrary date range, up to `LEAVE_PLANNING_MONTHS` ahead. The form previews the on-site impact of the requested dates.
-- **Leave Planning Board** (`/leave/planning`) - The shared board: one lane per team member, one column per business day, showing who is on site, away, working from home, or has a request waiting for an admin.
+- **Leave Planning Board** (`/leave/planning`) - The shared board: one lane per team member, one column per business day, showing who is on site, away, working from home, or has a request waiting for a decision.
 - **Leave Queue** (`/admin/leave/queue`) - The pending leave requests with the on-site guidance for each requested day, the approve / decline actions, and the leave Gantt chart. The Gantt's resolution is chosen by the reader, from a day to a quarter (admin only).
 - **Leave Impact** (`/leave/impact`) - The on-site impact strip for a proposed date range (used by the request form).
 - **Leave Requests** (`/leave/requests`) - Every leave request at once, whoever asked for it and whatever became of it, with a status filter and the leave Gantt chart. The Gantt's resolution is chosen by the reader, from a day to a quarter. Open to everyone.

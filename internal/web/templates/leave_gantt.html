@@ -39,7 +39,7 @@
                         <div class="leave-gantt-columns">
                             {{range .Columns}}
                             <div class="leave-gantt-column{{if .BelowFloor}} below-floor{{end}}{{if .Today}} is-today{{end}}" id="{{.Anchor}}"
-                                 title="{{.Title}} — {{.OnSite}} on site{{if .Pending}}, {{.Pending}} waiting for an admin{{if .BelowFloor}}; approving them takes it under the floor of {{$.Floor}}{{end}}{{end}}">
+                                 title="{{.Title}} — {{.OnSite}} on site{{if .Pending}}, {{.Pending}} waiting for a decision{{if .BelowFloor}}; approving them takes it under the floor of {{$.Floor}}{{end}}{{end}}">
                                 {{if .Href}}<a class="leave-gantt-column-label" href="{{.Href}}" aria-label="{{.Short}} — {{.Level}} view">{{.Short}}</a>{{else}}<span class="leave-gantt-column-label">{{.Short}}</span>{{end}}
                                 {{/*
                                     The two numbers in the column head.
@@ -50,7 +50,7 @@
                                     does not see.
                                 */}}
                                 <span class="leave-gantt-column-count" title="{{.OnSite}} on site">{{.OnSite}}<span class="is-sr-only"> on site</span></span>
-                                {{if .Pending}}<span class="leave-gantt-column-pending" title="{{.Pending}} request{{if ne .Pending 1}}s{{end}} waiting for an admin">{{.Pending}}<span class="is-sr-only"> waiting for an admin</span></span>{{end}}
+                                {{if .Pending}}<span class="leave-gantt-column-pending" title="{{.Pending}} request{{if ne .Pending 1}}s{{end}} waiting for a decision">{{.Pending}}<span class="is-sr-only"> waiting for a decision</span></span>{{end}}
                             </div>
                             {{end}}
                         </div>
@@ -77,10 +77,10 @@
         </div>
 
         <div class="leave-gantt-legend mt-3">
-            <span class="leave-gantt-bar leave-gantt-leave" aria-hidden="true"></span> On leave
-            <span class="leave-gantt-bar leave-gantt-conference" aria-hidden="true"></span> At a conference
+            <span class="leave-gantt-bar leave-gantt-leave" aria-hidden="true"></span> Away
+            <span class="leave-gantt-bar leave-gantt-conference" aria-hidden="true"></span> Conference
             <span class="leave-gantt-bar leave-gantt-wfh" aria-hidden="true"></span> Working from home
-            <span class="leave-gantt-bar leave-gantt-proposed" aria-hidden="true"></span> Requested, waiting for an admin
+            <span class="leave-gantt-bar leave-gantt-proposed" aria-hidden="true"></span> Requested, waiting for a decision
             <span class="leave-gantt-bar leave-gantt-approved" aria-hidden="true"></span> Approved
             <span class="leave-gantt-bar leave-gantt-denied" aria-hidden="true"></span> Declined
             <span class="leave-gantt-bar leave-gantt-cancelled" aria-hidden="true"></span> Withdrawn
@@ -88,8 +88,8 @@
 
         <p class="help mt-2">
             Each {{.Unit}}'s header carries two numbers: the smallest on-site headcount over the days it covers, and how many
-            requests are waiting for an admin. The floor is
-            {{.Floor}}. A red {{.Unit}} is one the requests waiting for an admin would take under the floor.
+            requests are waiting for a decision. The floor is
+            {{.Floor}}. A red {{.Unit}} is one the requests waiting for a decision would take under the floor.
             The chart covers the working days from {{.From}} to {{.To}}. For the day-by-day view of one month, see the
             <a href="/leave/planning">planning board</a>.
         </p>

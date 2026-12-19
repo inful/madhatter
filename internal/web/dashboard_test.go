@@ -830,7 +830,7 @@ func TestDashboard_StatusLegendRendersAllSixStates(t *testing.T) {
 			"legend must include a chip for %s", status)
 	}
 	// Each chip also carries a human-readable label.
-	for _, label := range []string{"On-site", "WFH", "Admin WFH", "On leave", "Conference", "No data"} {
+	for _, label := range []string{"On-site", "Working from home", "Working from home (admin)", "Away", "Conference", "No data"} {
 		assert.Contains(t, body, label,
 			"legend must include the %q label", label)
 	}

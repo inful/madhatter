@@ -17,9 +17,9 @@ import (
 // is implemented) rather than in handler.go so the loader file is
 // self-contained — adding a new state touches one file.
 const (
-	currentUserStatusOnLeave    = "On leave"
-	currentUserStatusConference = "@conference"
-	currentUserStatusWFH        = "WFH"
+	currentUserStatusOnLeave    = "Away"
+	currentUserStatusConference = "Conference"
+	currentUserStatusWFH        = "Working from home"
 	currentUserStatusOnSite     = "On-site"
 
 	// signalOnSiteFutureWindowDays bounds the forward-dated

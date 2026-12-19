@@ -101,7 +101,7 @@ func (h *Handler) registerRoutes() {
 		r.HandleFunc("/leave/impact", h.handleLeaveImpact)
 		r.HandleFunc("/leave/manage", h.handleLeaveManagement)
 		// The shared planning board: every member sees who is away
-		// and which leave requests are still waiting for an admin.
+		// and which leave requests are still waiting for a decision.
 		r.HandleFunc("/leave/planning", h.handleLeavePlanning)
 		// Every leave request at once, whoever asked for it and
 		// whatever became of it. Everyone can read it.

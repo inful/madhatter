@@ -9,7 +9,7 @@ import (
 )
 
 // pendingLeaveCountKey is the context key for the number of leave
-// requests waiting for an admin's decision.
+// requests waiting for a decision.
 type pendingLeaveCountKey struct{}
 
 // pendingLeaveCountMiddleware counts the leave requests that are

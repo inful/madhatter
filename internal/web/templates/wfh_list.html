@@ -121,7 +121,7 @@
                         </th>
                         <td>
                             {{if eq .Status "pending"}}
-                            <span class="tag is-warning is-light"><i class="fas fa-clock mr-1"></i> Pending</span>
+                            <span class="tag is-warning is-light"><i class="fas fa-clock mr-1"></i> Waiting for a decision</span>
                             {{else if eq .Status "approved"}}
                             {{if .IsAdminMarked}}
                             <span class="tag is-link is-light" title="Marked by admin as WFH"><i class="fas fa-check mr-1"></i> Approved</span>
@@ -129,7 +129,7 @@
                             <span class="tag is-success is-light"><i class="fas fa-check mr-1"></i> Approved</span>
                             {{end}}
                             {{else if eq .Status "denied"}}
-                            <span class="tag is-danger is-light"><i class="fas fa-times mr-1"></i> Denied</span>
+                            <span class="tag is-danger is-light"><i class="fas fa-times mr-1"></i> Declined</span>
                             {{if .DenialReason}}
                             <p class="has-text-grey is-size-7 mt-1 mb-0" style="max-width: 28rem;">
                                 <i class="fas fa-info-circle mr-1"></i>{{.DenialReason}}

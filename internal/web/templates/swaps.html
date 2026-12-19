@@ -208,13 +208,13 @@
                             <td><span class="tag is-info is-light">{{.TargetDate}}</span></td>
                             <td>
                                 {{if eq .Status "pending"}}
-                                    <span class="tag is-warning">pending</span>
+                                    <span class="tag is-warning">Waiting for a decision</span>
                                 {{else if eq .Status "accepted"}}
-                                    <span class="tag is-success">accepted</span>
+                                    <span class="tag is-success">Approved</span>
                                 {{else if eq .Status "rejected"}}
-                                    <span class="tag is-danger is-light">rejected</span>
+                                    <span class="tag is-danger is-light">Declined</span>
                                 {{else if eq .Status "cancelled"}}
-                                    <span class="tag is-light">cancelled</span>
+                                    <span class="tag is-light">Withdrawn</span>
                                 {{end}}
                             </td>
                             <td><small class="has-text-grey">{{.CreatedAt.Format "Jan 2, 2006"}}</small></td>

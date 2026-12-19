@@ -695,7 +695,7 @@ migration manually, then clear the flag with:
 ## Development
 
 ### Code Quality Standards
-- **Linter**: golangci-lint v2 with 0 issues allowed
+- **Linter**: golangci-lint v2 with 0 issues allowed (CI pins v2.12.2 — a local run with a different version can report findings CI does not)
 - **Cyclomatic Complexity**: Maximum 10 per function
 - **Formatting**: gofumpt compliant
 - **Comments**: All comments end with periods (godot)

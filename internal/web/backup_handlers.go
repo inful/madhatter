@@ -64,6 +64,7 @@ func (h *Handler) handleDatabaseRestore(w http.ResponseWriter, r *http.Request) 
 
 func (h *Handler) handleDatabaseRestorePost(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxRestoreUploadBytes)
+	//nolint:gosec // G120: the body is bounded by the MaxBytesReader above
 	if err := r.ParseMultipartForm(maxMultipartMemoryLimit); err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid restore upload.", err)
 		return

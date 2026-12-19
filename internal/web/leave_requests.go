@@ -51,6 +51,7 @@ func (h *Handler) handleLeaveRequests(w http.ResponseWriter, r *http.Request) {
 
 	status := r.URL.Query().Get("status")
 	rows := h.leaveRequestRows(ctx, requests, status, selfMemberID, isAdmin)
+	myRows, otherRows := splitOwnLeaveRequests(rows, selfMemberID)
 
 	// The chart shows the same requests the list below it shows.
 	shown := make([]database.LeaveProposal, 0, len(rows))
@@ -79,6 +80,8 @@ func (h *Handler) handleLeaveRequests(w http.ResponseWriter, r *http.Request) {
 		"User":          user,
 		"IsAdmin":       isAdmin,
 		"Rows":          rows,
+		"MyRows":        myRows,
+		"OtherRows":     otherRows,
 		"Status":        status,
 		"PendingCount":  countRequestsByStatus(rows, database.LeaveProposalStatusProposed),
 		"ApprovedCount": countRequestsByStatus(rows, database.LeaveProposalStatusApproved),
@@ -87,6 +90,22 @@ func (h *Handler) handleLeaveRequests(w http.ResponseWriter, r *http.Request) {
 	if err := h.tmpl.ExecuteTemplate(w, "leave_requests.html", data); err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 	}
+}
+
+// splitOwnLeaveRequests splits the rows into the reader's own and
+// everyone else's. Most visits to the page are about the reader's own
+// leave, so their requests come first.
+func splitOwnLeaveRequests(rows []leaveRequestRow, selfMemberID string) (mine, others []leaveRequestRow) {
+	mine = make([]leaveRequestRow, 0, len(rows))
+	others = make([]leaveRequestRow, 0, len(rows))
+	for i := range rows {
+		if selfMemberID != "" && rows[i].Request.MemberID == selfMemberID {
+			mine = append(mine, rows[i])
+			continue
+		}
+		others = append(others, rows[i])
+	}
+	return mine, others
 }
 
 // leaveRequestRows turns the requests into the rows the page shows.

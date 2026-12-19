@@ -46,6 +46,9 @@ func (h *Handler) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		data["NoTeamMessage"] = "No team members found. Please add team members to get started."
 	}
 
+	// The "set up your team" card, shown while the team is new.
+	h.loadOnboarding(ctx, data)
+
 	if _, err = h.maintenance.EnsureSchedule(ctx); err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return

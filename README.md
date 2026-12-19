@@ -21,6 +21,7 @@ A comprehensive support duty management system with automatic scheduling, leave 
 
 ### User Interface
 - **Web dashboard**: HTMX-based responsive server-side-rendered UI (no SPA framework).
+- **Onboarding card**: While a team has recorded nothing yet — no leave request, no WFH day, no rota history — the dashboard shows a "Get started" card with the three first steps and a link to each: add the team members (admins only), request the first leave, and subscribe to the calendar. It disappears once the team has got going.
 - **REST API**: HUMA-based, with auto-generated OpenAPI at `GET /docs`.
 - **CLI tools**: Kong-based command-line interface for all operations.
 

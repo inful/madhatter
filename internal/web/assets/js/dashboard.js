@@ -1,13 +1,15 @@
-// Quick Actions dropdown — toggles Bulma's `is-active` class on the
-// wrapper to show/hide the .dropdown-menu. The menu ships closed (SSR)
-// so the page loads with the actions collapsed; the user opens it
-// on demand by clicking the trigger.
+// The navigation — a bar on a wide screen, a popover on a narrow one,
+// plus the Admin popover inside it.
 //
-// Loaded from base.html so the Quick Actions affordance is available
-// on every authenticated page (the dropdown trigger and menu live in
-// base.html's global_user_menu template). Despite the file name, this
-// is no longer dashboard-specific — it's the global Quick Actions
-// component.
+// Each disclosure is a button that toggles its panel and reports its
+// state with aria-expanded. The panels hold ordinary navigation links,
+// so this is a disclosure, not a menu: no aria-haspopup, no
+// role="menu".
+//
+// Loaded from base.html so the navigation is available on every
+// authenticated page (the bar lives in base.html's global_user_menu
+// template). Despite the file name, this is no longer
+// dashboard-specific — it is the global navigation component.
 //
 // Why an external file: the page's strict CSP (`script-src 'self'`)
 // blocks inline <script> blocks. Vendoring the script under /static/
@@ -16,16 +18,16 @@
 // security_headers.go.
 //
 // Behaviour:
-//   - Click the trigger → toggle open/closed. stopPropagation keeps the
-//     document-level close handler from immediately closing the menu the
+//   - Click a trigger → toggle open/closed. stopPropagation keeps the
+//     document-level close handler from immediately closing the panel the
 //     click just opened.
-//   - Click anywhere outside the dropdown wrapper → close.
+//   - Click anywhere outside the panel → close.
 //   - Press Escape → close. The window-scoped flag matches the pattern
 //     used by leave-management.js's modal Esc listener so duplicate Esc
 //     handlers don't stack if the page is ever re-rendered via HTMX.
 (function () {
     // The script is loaded from base.html <head>, so when this IIFE
-    // runs the body hasn't been parsed yet and the dropdown elements
+    // runs the body hasn't been parsed yet and the navigation elements
     // don't exist. Wrap the lookup in DOMContentLoaded so the IIFE
     // bails cleanly on pages that have no user card (login screen)
     // and runs after the DOM is ready on every authenticated page.
@@ -33,35 +35,55 @@
     // listeners pattern works — that one happens to work in head
     // because it uses delegation and never touches a specific element.
     function init() {
-        var dropdown = document.getElementById('quickActionsDropdown');
-        var trigger = document.getElementById('quickActionsTrigger');
-        if (!dropdown || !trigger) {
+        var groups = [];
+
+        function wire(wrapperId, toggleId) {
+            var wrapper = document.getElementById(wrapperId);
+            var toggle = document.getElementById(toggleId);
+            if (!wrapper || !toggle) {
+                return;
+            }
+            groups.push({ wrapper: wrapper, toggle: toggle });
+        }
+
+        // The bar itself (the popover on a narrow screen).
+        wire('appNav', 'appNavToggle');
+        // The admin section inside it.
+        wire('appNavAdmin', 'appNavAdminToggle');
+
+        if (!groups.length) {
             return;
         }
 
-        function setOpen(open) {
-            dropdown.classList.toggle('is-active', open);
-            trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+        function setOpen(group, open) {
+            group.wrapper.classList.toggle('is-active', open);
+            group.toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
         }
 
-        trigger.addEventListener('click', function (event) {
-            event.stopPropagation();
-            setOpen(!dropdown.classList.contains('is-active'));
+        groups.forEach(function (group) {
+            group.toggle.addEventListener('click', function (event) {
+                event.stopPropagation();
+                setOpen(group, !group.wrapper.classList.contains('is-active'));
+            });
         });
 
         document.addEventListener('click', function (event) {
-            if (!dropdown.contains(event.target)) {
-                setOpen(false);
-            }
+            groups.forEach(function (group) {
+                if (!group.wrapper.contains(event.target)) {
+                    setOpen(group, false);
+                }
+            });
         });
 
-        if (!window._quickActionsDropdownEscListener) {
-            window._quickActionsDropdownEscListener = function (event) {
+        if (!window._appNavEscListener) {
+            window._appNavEscListener = function (event) {
                 if (event.key === 'Escape') {
-                    setOpen(false);
+                    groups.forEach(function (group) {
+                        setOpen(group, false);
+                    });
                 }
             };
-            document.addEventListener('keydown', window._quickActionsDropdownEscListener);
+            document.addEventListener('keydown', window._appNavEscListener);
         }
     }
 

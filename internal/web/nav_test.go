@@ -37,24 +37,22 @@ func TestGlobalUserMenu_MarksTheCurrentPage(t *testing.T) {
 	}
 
 	body := render("/leave/requests", true)
-	assert.Contains(t, body, `href="/leave/requests" class="dropdown-item" aria-current="page"`,
+	assert.Contains(t, body, `href="/leave/requests" class="app-nav-item" aria-current="page"`,
 		"the link for the page being rendered must be marked")
-	assert.NotContains(t, body, `href="/team" class="dropdown-item" aria-current="page"`,
+	assert.NotContains(t, body, `href="/team" class="app-nav-item" aria-current="page"`,
 		"only the current page may be marked")
 	assert.Equal(t, 1, strings.Count(body, `aria-current="page"`),
 		"exactly one link may carry the mark")
 
-	// The admin entries carry their own label, so the two lists no
-	// longer share one.
-	assert.Contains(t, body, `<p class="dropdown-label">Admin</p>`,
-		"the admin entries must carry their own label")
-	assert.Contains(t, body, `<p class="dropdown-label">You</p>`,
-		"the member entries must carry their own label")
+	// The admin section is its own group, so the two lists no longer
+	// share one.
+	assert.Contains(t, body, `id="appNavAdmin"`,
+		"an admin must see the admin section")
 
-	// A member gets no admin list at all.
+	// A member gets no admin section at all.
 	member := render("/leave/requests", false)
-	assert.NotContains(t, member, `<p class="dropdown-label">Admin</p>`,
-		"a member must not see the admin label")
+	assert.NotContains(t, member, `id="appNavAdmin"`,
+		"a member must not see the admin section")
 	assert.NotContains(t, member, `href="/team"`,
 		"a member must not see the admin entries")
 }

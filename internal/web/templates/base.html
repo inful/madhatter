@@ -104,28 +104,109 @@
         .submit-btn:hover,
         .quick-action-btn:hover { transform: translateY(-2px); }
 
-        /* Form-as-dropdown-item so the WFH today entry inside the
-           Quick Actions menu POSTs to /wfh/report-today instead of
-           being a dead link. Bulma's .dropdown-item styling applies
-           to the wrapper form (the indent, hover background, font,
-           and cursor); the inner button is reset so it inherits
-           colour/font and doesn't look like a default browser button.
-           We zero the form's margin only — Bulma owns the padding,
-           which is what keeps the icon and label aligned with the
-           other dropdown items. */
-        .quick-action-form {
-            margin: 0;
+        /* The navigation bar. A row of plain links on a wide screen;
+           on a narrow screen the bar collapses into a popover behind
+           the Menu button. The entries are navigation, not menu
+           items: no role=menu, so they keep their place in the Tab
+           order and carry no arrow-key behaviour they do not need. */
+        .app-nav {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.2rem;
+            margin-top: 0.75rem;
+            padding-top: 0.75rem;
+            border-top: 1px solid #eef0f5;
         }
-        .quick-action-form-btn {
-            display: block;
-            width: 100%;
-            background: none;
-            border: none;
-            color: inherit;
-            font: inherit;
-            padding: 0;
-            cursor: pointer;
-            text-align: left;
+
+        .app-nav-toggle {
+            display: none;
+        }
+
+        .app-nav-menu {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.15rem;
+            flex: 1;
+        }
+
+        .app-nav-item {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.4rem 0.65rem;
+            border-radius: 6px;
+            color: #2d3748;
+            font-size: 0.88rem;
+            white-space: nowrap;
+        }
+
+        .app-nav-item:hover {
+            background-color: #f0f2fa;
+        }
+
+        /* The link for the page you are on. */
+        .app-nav-item[aria-current="page"] {
+            background-color: #485fc7;
+            color: #fff;
+        }
+
+        /* The admin section: a popover inside the bar. There are many
+           admin pages and they are rarely opened, so they sit behind
+           one button instead of filling the bar. */
+        .app-nav-admin {
+            position: relative;
+        }
+
+        .app-nav-admin-menu {
+            display: none;
+            position: absolute;
+            top: 100%;
+            right: 0;
+            z-index: 30;
+            min-width: 14rem;
+            padding: 0.35rem;
+            background: #fff;
+            border-radius: 8px;
+            box-shadow: 0 8px 24px rgba(26, 32, 56, 0.18);
+            flex-direction: column;
+            align-items: stretch;
+        }
+
+        .app-nav-admin.is-active .app-nav-admin-menu {
+            display: flex;
+        }
+
+        @media (max-width: 768px) {
+            .app-nav-toggle {
+                display: inline-flex;
+            }
+
+            .app-nav-menu {
+                display: none;
+                flex-basis: 100%;
+                flex-direction: column;
+                align-items: stretch;
+                margin-top: 0.5rem;
+            }
+
+            .app-nav.is-active .app-nav-menu {
+                display: flex;
+            }
+
+            /* On a narrow screen the admin pages open in place: a
+               second click to open a popover inside a popover is one
+               step too many. */
+            .app-nav-admin-toggle {
+                display: none;
+            }
+
+            .app-nav-admin-menu {
+                display: flex;
+                position: static;
+                box-shadow: none;
+                padding-left: 0.75rem;
+            }
         }
 
         .empty-state {
@@ -258,28 +339,6 @@
             color: #fff;
         }
 
-        /* The group headings in the Quick Actions menu: "Admin" and
-           "You". Bulma has no class for them, so they get one here —
-           small, spaced, and quiet enough to read as a heading
-           rather than as another entry. The indent lines the label
-           up with the text of the entries it heads. */
-        .dropdown-label {
-            padding: 0.75rem 1rem 0.25rem 2.75rem;
-            font-size: 0.7rem;
-            font-weight: 700;
-            letter-spacing: 0.06em;
-            text-transform: uppercase;
-            color: #7a7a7a;
-        }
-
-        /* The link for the page you are on. Bulma paints an active
-           dropdown item the same way, so the current page reads like
-           the pressed one. */
-        .dropdown-item[aria-current="page"] {
-            background-color: #485fc7;
-            color: #fff;
-        }
-
         /* Build-identity footer. Rendered on every page so users
            can see exactly which build they are looking at when
            filing a bug. Rendered as a small, low-contrast line so
@@ -379,26 +438,11 @@
                 gap: 0.4rem;
             }
 
-            /* Full-width primary action (Quick Actions dropdown) on
-               mobile. It's the most likely tap target — leave Help
-               and Logout as inline-sized secondary buttons beside
-               it. On a 390px viewport, the dropdown + Help used
-               to share a row with a lot of empty space; full-width
-               it now reads as a single, obvious primary action. */
-            .global-user-menu .menu-actions .dropdown {
-                flex: 1 1 100%;
-            }
-            .global-user-menu .menu-actions .dropdown .button {
-                width: 100%;
-                justify-content: center;
-            }
-
-            /* Drop the Logout button's icon-only presentation on
-               mobile — there's room for the word, and a bare
-               arrow icon next to a word-only "Help" reads as an
-               afterthought. Keep Help / Logout as compact inline
-               buttons on the row below the Quick Actions
-               dropdown. */
+            /* The user card's actions are compact inline buttons on
+               mobile. The Logout button keeps its icon-only
+               presentation — a bare arrow icon next to a word-only
+               label reads as an afterthought, but on a narrow
+               screen there is no room for both. */
             .global-user-menu .menu-actions>a.button {
                 flex: 0 0 auto;
             }
@@ -806,124 +850,93 @@
                 {{end}}
             </div>
             <div class="column is-narrow menu-actions">
-                <div class="dropdown is-right quick-actions-dropdown" id="quickActionsDropdown">
-                    <div class="dropdown-trigger">
-                        {{/*
-                            A disclosure, not a menu: aria-expanded says
-                            whether the panel is open, and the panel holds
-                            ordinary navigation links, so no
-                            aria-haspopup — that would announce a menu
-                            and the keyboard behaviour that goes with it.
-                        */}}
-                        <button class="button is-primary action-btn" id="quickActionsTrigger"
-                                aria-controls="quickActionsMenu" aria-expanded="false">
-                            <span class="icon"><i class="fas fa-bolt"></i></span>
-                            <span>Quick Actions</span>
-                            <span class="icon"><i class="fas fa-angle-down"></i></span>
-                        </button>
-                    </div>
-                    {{/*
-                        The navigation itself. It is a <nav> landmark
-                        with plain links — no role="menu", which took
-                        the links out of the Tab order and added
-                        arrow-key behaviour they did not need. The
-                        link for the page you are on carries
-                        aria-current="page".
-                    */}}
-                    <nav aria-label="Quick actions">
-                    <div class="dropdown-menu" id="quickActionsMenu">
-                        <div class="dropdown-content">
-                            {{if .IsAdmin}}
-                                <p class="dropdown-label">Admin</p>
-                                <a href="/team" class="dropdown-item"{{navCurrent "/team"}}>
-                                    <i class="fas fa-users mr-2"></i> Team
-                                </a>
-                                <a href="/schedule/generate" class="dropdown-item"{{navCurrent "/schedule/generate"}}>
-                                    <i class="fas fa-calendar-plus mr-2"></i> Schedule
-                                </a>
-                                <a href="/admin/wfh" class="dropdown-item"{{navCurrent "/admin/wfh"}}>
-                                    <i class="fas fa-home mr-2"></i> Manage WFH
-                                </a>
-                                <a href="/admin/leave/queue" class="dropdown-item"{{navCurrent "/admin/leave/queue"}}>
-                                    <i class="fas fa-inbox mr-2"></i> Approve Leave
-                                    {{with pendingLeaveCount}}<span class="tag is-danger is-small ml-2">{{.}}</span>{{end}}
-                                </a>
-                                <a href="/calendar/subscriptions" class="dropdown-item"{{navCurrent "/calendar/subscriptions"}}>
-                                    <i class="fas fa-rss mr-2"></i> Subscriptions
-                                </a>
-                                <a href="/admin/database/backup" class="dropdown-item"{{navCurrent "/admin/database/backup"}}>
-                                    <i class="fas fa-database mr-2"></i> Backup DB
-                                </a>
-                                <a href="/admin/database/restore" class="dropdown-item"{{navCurrent "/admin/database/restore"}}>
-                                    <i class="fas fa-upload mr-2"></i> Validate Restore
-                                </a>
-                                <hr class="dropdown-divider">
-                            {{end}}
-                            <p class="dropdown-label">You</p>
-                            <a href="/leave/report" class="dropdown-item"{{navCurrent "/leave/report"}}>
-                                <i class="fas fa-plane-departure mr-2"></i> Leave
-                            </a>
-                            <a href="/leave/report-sick" class="dropdown-item"{{navCurrent "/leave/report-sick"}}>
-                                <i class="fas fa-thermometer-half mr-2"></i> Someone Called In Sick
-                            </a>
-                            <a href="/leave/manage" class="dropdown-item"{{navCurrent "/leave/manage"}}>
-                                <i class="fas fa-calendar-times mr-2"></i> Manage Leave
-                            </a>
-                            <a href="/leave/requests" class="dropdown-item"{{navCurrent "/leave/requests"}}>
-                                <i class="fas fa-list-check mr-2"></i> Leave Requests
-                            </a>
-                            <a href="/leave/planning" class="dropdown-item"{{navCurrent "/leave/planning"}}>
-                                <i class="fas fa-calendar-days mr-2"></i> Leave Planning
-                            </a>
-                            <a href="/swaps" class="dropdown-item"{{navCurrent "/swaps"}}>
-                                <i class="fas fa-exchange-alt mr-2"></i> Swap HAT Day
-                                {{if .PendingSwapCount}}
-                                    <span class="tag is-danger is-small ml-2">{{.PendingSwapCount}}</span>
-                                {{end}}
-                            </a>
-                            <a href="/wfh" class="dropdown-item"{{navCurrent "/wfh"}}
-                                {{if .CurrentUserWFHQuotaExhausted}}title="WFH quota is used. Visit the WFH page to withdraw an approved request and free a slot."{{end}}>
-                                <i class="fas fa-home mr-2"></i> WFH
-                            </a>
-                            {{/*
-                                Same-day "WFH today" entry. Renders as a
-                                dropdown item that POSTs to the same
-                                /wfh/report-today endpoint the old
-                                dashboard button used. The click semantics
-                                are identical (state-changing POST, not a
-                                GET link). The entry is gated on the same
-                                conditions as the dashboard button: WFH
-                                feature enabled, today is a business day,
-                                and the user is currently On-site. The
-                                .CurrentUserPresenceStatus key is set by
-                                the dashboard handler only, so the entry
-                                does not appear on other pages where the
-                                gating data is absent.
-                            */}}
-                            {{if and .CanReportWFHToday (eq .CurrentUserPresenceStatus "On-site")}}
-                            <form method="post" action="/wfh/report-today" class="dropdown-item quick-action-form">
-                            <input type="hidden" name="csrf_token" value="{{ csrfToken }}">
-                                <button type="submit" class="quick-action-form-btn">
-                                    <i class="fas fa-home mr-2"></i> WFH today
-                                </button>
-                            </form>
-                            {{end}}
-                            <a href="/calendar" class="dropdown-item"{{navCurrent "/calendar"}}>
-                                <i class="fas fa-calendar-star mr-2"></i> Calendar
-                            </a>
-                            <a href="/help" class="dropdown-item"{{navCurrent "/help"}}>
-                                <i class="fas fa-book mr-2"></i> Help
-                            </a>
-                        </div>
-                    </div>
-                    </nav>
-                </div>
-                <a href="/help" class="button is-small is-info is-light">
-                    <i class="fas fa-book mr-1"></i> Help
-                </a>
                 <a href="/auth/logout" class="button is-small is-danger is-light">
                     <i class="fas fa-sign-out-alt mr-1"></i> Logout
                 </a>
+            </div>
+        </div>
+
+        {{/*
+            The navigation. A <nav> landmark with plain links, so the
+            application's shape is visible on the first screen: the
+            pages a reader comes back for, and an Admin section for
+            the ones only an admin may open. The link for the page you
+            are on carries aria-current="page".
+
+            On a narrow screen the bar collapses into a popover behind
+            the Menu button — the same links, one column.
+        */}}
+        <nav class="app-nav" id="appNav" aria-label="Main">
+            <button class="button is-primary app-nav-toggle" id="appNavToggle"
+                    aria-controls="appNavMenu" aria-expanded="false">
+                <span class="icon"><i class="fas fa-bars"></i></span>
+                <span>Menu</span>
+            </button>
+            <div class="app-nav-menu" id="appNavMenu">
+                <a href="/" class="app-nav-item"{{navCurrent "/"}}>
+                    <i class="fas fa-calendar-check mr-2"></i> Dashboard
+                </a>
+                <a href="/leave/manage" class="app-nav-item"{{navCurrent "/leave/manage"}}>
+                    <i class="fas fa-plane-departure mr-2"></i> My leave
+                </a>
+                <a href="/leave/requests" class="app-nav-item"{{navCurrent "/leave/requests"}}>
+                    <i class="fas fa-list-check mr-2"></i> Requests
+                </a>
+                <a href="/swaps" class="app-nav-item"{{navCurrent "/swaps"}}>
+                    <i class="fas fa-exchange-alt mr-2"></i> Swaps
+                    {{if .PendingSwapCount}}
+                        <span class="tag is-danger is-small ml-2">{{.PendingSwapCount}}</span>
+                    {{end}}
+                </a>
+                <a href="/wfh" class="app-nav-item"{{navCurrent "/wfh"}}
+                    {{if .CurrentUserWFHQuotaExhausted}}title="WFH quota is used. Visit the WFH page to withdraw an approved request and free a slot."{{end}}>
+                    <i class="fas fa-house-laptop mr-2"></i> WFH
+                </a>
+                <a href="/calendar" class="app-nav-item"{{navCurrent "/calendar"}}>
+                    <i class="fas fa-calendar-alt mr-2"></i> Calendar
+                </a>
+                <a href="/help" class="app-nav-item"{{navCurrent "/help"}}>
+                    <i class="fas fa-book mr-2"></i> Help
+                </a>
+                {{if .IsAdmin}}
+                    {{/*
+                        The admin section: a popover inside the bar.
+                        The admin pages are many and rarely opened, so
+                        they sit behind one button.
+                    */}}
+                    <div class="app-nav-admin" id="appNavAdmin">
+                        <button class="app-nav-item app-nav-admin-toggle" id="appNavAdminToggle"
+                                aria-controls="appNavAdminMenu" aria-expanded="false">
+                            <i class="fas fa-shield-alt mr-2"></i> Admin
+                        </button>
+                        <div class="app-nav-admin-menu" id="appNavAdminMenu">
+                            <a href="/team" class="app-nav-item"{{navCurrent "/team"}}>
+                                <i class="fas fa-users mr-2"></i> Team
+                            </a>
+                            <a href="/schedule/generate" class="app-nav-item"{{navCurrent "/schedule/generate"}}>
+                                <i class="fas fa-calendar-plus mr-2"></i> Schedule
+                            </a>
+                            <a href="/admin/leave/queue" class="app-nav-item"{{navCurrent "/admin/leave/queue"}}>
+                                <i class="fas fa-inbox mr-2"></i> Approve Leave
+                                {{with pendingLeaveCount}}<span class="tag is-danger is-small ml-2">{{.}}</span>{{end}}
+                            </a>
+                            <a href="/admin/wfh" class="app-nav-item"{{navCurrent "/admin/wfh"}}>
+                                <i class="fas fa-house-laptop mr-2"></i> Manage WFH
+                            </a>
+                            <a href="/calendar/subscriptions" class="app-nav-item"{{navCurrent "/calendar/subscriptions"}}>
+                                <i class="fas fa-rss mr-2"></i> Subscriptions
+                            </a>
+                            <a href="/admin/database/backup" class="app-nav-item"{{navCurrent "/admin/database/backup"}}>
+                                <i class="fas fa-database mr-2"></i> Backup DB
+                            </a>
+                            <a href="/admin/database/restore" class="app-nav-item"{{navCurrent "/admin/database/restore"}}>
+                                <i class="fas fa-upload mr-2"></i> Validate Restore
+                            </a>
+                        </div>
+                    </div>
+                {{end}}
+            </div>
+        </nav>
             </div>
         </div>
     </div>

@@ -20,6 +20,10 @@ go.work
 # SQLite database files
 *.db
 *.db-journal
+# Write-ahead log and shared-memory files, left beside the database
+# when it runs in WAL mode.
+*.db-wal
+*.db-shm
 
 # IDE
 .vscode/

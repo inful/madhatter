@@ -136,7 +136,7 @@ func (e *Engine) processDate(ctx context.Context, currentDate time.Time, members
 		return err
 	}
 
-	r1Index, err := e.r1RotationIndex(ctx, currentDate, len(members))
+	r1Index, err := e.r1RotationIndex(ctx, currentDate, members)
 	if err != nil {
 		return err
 	}
@@ -178,7 +178,16 @@ func (e *Engine) determineCoveringMember(ctx context.Context, originalMember dat
 	if err != nil {
 		return database.TeamMember{}, err
 	}
-	cover, coverErr := e.findCover(members, leaves, candidate)
+
+	// The people who are on duty on the days either side of this
+	// one. A cover must not land next to somebody's own day: they
+	// would be on duty two days running.
+	busy, err := e.onDutyAround(ctx, currentDate, members)
+	if err != nil {
+		return database.TeamMember{}, err
+	}
+
+	cover, coverErr := e.findCover(members, leaves, candidate, busy)
 	if coverErr != nil {
 		// No available cover (e.g. every other member is on leave)
 		// falls through to the original member: the original
@@ -237,7 +246,7 @@ func (e *Engine) createAssignment(
 		// pass will re-create it, and the R1 state is already
 		// correct (the original was written, so advancing was
 		// correct).
-		if advanceErr := e.advanceR1RotationState(ctx, currentDate, r1Index); advanceErr != nil {
+		if advanceErr := e.advanceR1RotationState(ctx, currentDate, r1Index, originalMember.ID); advanceErr != nil {
 			return advanceErr
 		}
 
@@ -250,7 +259,7 @@ func (e *Engine) createAssignment(
 	if _, err := e.db.CreateRotaAssignment(ctx, dateStr, coveringMember.ID, false, nil); err != nil {
 		return err
 	}
-	return e.advanceR1RotationState(ctx, currentDate, r1Index)
+	return e.advanceR1RotationState(ctx, currentDate, r1Index, originalMember.ID)
 }
 
 // advanceR1RotationState persists the R1 (last_date, last_index)
@@ -261,9 +270,9 @@ func (e *Engine) createAssignment(
 // by the R2 path or by an earlier R1 write) but a concurrent
 // first-call from the R2 path is fine — the second writer just
 // overwrites with the same pair.
-func (e *Engine) advanceR1RotationState(ctx context.Context, currentDate time.Time, index int) error {
+func (e *Engine) advanceR1RotationState(ctx context.Context, currentDate time.Time, index int, memberID string) error {
 	truncated := currentDate.UTC().Truncate(hoursPerDay * time.Hour)
-	return e.db.UpsertR1RotationState(ctx, truncated, index)
+	return e.db.UpsertR1RotationState(ctx, truncated, index, memberID)
 }
 
 // findCover returns members[startIndex] if they are not on leave, or the
@@ -272,7 +281,14 @@ func (e *Engine) advanceR1RotationState(ctx context.Context, currentDate time.Ti
 // starts at startIndex (not startIndex+1) — the old "start after the R1"
 // behavior is no longer needed because the rotation index is independent
 // of who's on leave as the R1.
-func (e *Engine) findCover(members []database.TeamMember, leaves []database.LeaveRecord, startIndex int) (database.TeamMember, error) {
+//
+// The people who are on duty on the days either side are skipped
+// first: a cover next to somebody's own day means two days on duty
+// running. When every member who is not on leave is already on duty
+// next door, the search falls back to the first one — a run of two
+// days is better than nobody covering at all.
+func (e *Engine) findCover(members []database.TeamMember, leaves []database.LeaveRecord, startIndex int, busy map[string]struct{}) (database.TeamMember, error) {
+	fallback := database.TeamMember{}
 	for i := range members {
 		candidateIndex := (startIndex + i) % len(members)
 		candidate := members[candidateIndex]
@@ -286,12 +302,88 @@ func (e *Engine) findCover(members []database.TeamMember, leaves []database.Leav
 			}
 		}
 
-		if !onLeave {
-			return candidate, nil
+		if onLeave {
+			continue
 		}
+		if _, isBusy := busy[candidate.ID]; isBusy {
+			if fallback.ID == "" {
+				fallback = candidate
+			}
+			continue
+		}
+		return candidate, nil
+	}
+
+	if fallback.ID != "" {
+		return fallback, nil
 	}
 
 	return database.TeamMember{}, errors.New("no available cover found")
+}
+
+// onDutyAround is the set of members who are on duty on the day
+// before or the day after the given date.
+//
+// The day before is read from the assignments. The day after is the
+// member the rota will pick — the rota is generated a day at a time,
+// so tomorrow's cover is not known yet, and the rostered member is
+// the closest thing to it.
+func (e *Engine) onDutyAround(ctx context.Context, d time.Time, members []database.TeamMember) (map[string]struct{}, error) {
+	busy := map[string]struct{}{}
+	if err := e.markOnDutyBefore(ctx, d, busy); err != nil {
+		return nil, err
+	}
+	if err := e.markOnDutyAfter(ctx, d, members, busy); err != nil {
+		return nil, err
+	}
+	return busy, nil
+}
+
+// markOnDutyBefore marks whoever was on duty the day before.
+func (e *Engine) markOnDutyBefore(ctx context.Context, d time.Time, busy map[string]struct{}) error {
+	previous := d.AddDate(0, 0, -1)
+	for e.shouldSkipDate(previous) {
+		previous = previous.AddDate(0, 0, -1)
+	}
+	assignments, err := e.db.GetAssignmentsByDate(ctx, previous.Format("2006-01-02"))
+	if err != nil {
+		return err
+	}
+	for i := range assignments {
+		busy[assignments[i].MemberID] = struct{}{}
+	}
+	return nil
+}
+
+// markOnDutyAfter marks whoever the rota will pick the day after. The
+// rota is generated ahead of time, so the assignment usually exists;
+// when it does not, the rotation says who it will be.
+func (e *Engine) markOnDutyAfter(ctx context.Context, d time.Time, members []database.TeamMember, busy map[string]struct{}) error {
+	next := d.AddDate(0, 0, 1)
+	for e.shouldSkipDate(next) {
+		next = next.AddDate(0, 0, 1)
+	}
+	nextAssignments, err := e.db.GetAssignmentsByDate(ctx, next.Format("2006-01-02"))
+	if err != nil {
+		return err
+	}
+	if len(nextAssignments) > 0 {
+		for i := range nextAssignments {
+			if !nextAssignments[i].IsCover {
+				busy[nextAssignments[i].MemberID] = struct{}{}
+			}
+		}
+		return nil
+	}
+
+	index, err := e.r1RotationIndex(ctx, next, members)
+	if err != nil {
+		return err
+	}
+	if index >= 0 && index < len(members) {
+		busy[members[index].ID] = struct{}{}
+	}
+	return nil
 }
 
 // findMemberIndex returns the position of memberID in the members
@@ -644,13 +736,14 @@ func (e *Engine) commitReassignRotationState(ctx context.Context, currentDate ti
 // If a caller ever queries for a date before the stored state (which
 // should not happen — the engine only looks forward), we walk
 // backward from the stored state without updating it.
-func (e *Engine) r1RotationIndex(ctx context.Context, currentDate time.Time, teamSize int) (int, error) {
+func (e *Engine) r1RotationIndex(ctx context.Context, currentDate time.Time, members []database.TeamMember) (int, error) {
+	teamSize := len(members)
 	if teamSize <= 0 {
 		return 0, nil
 	}
 	currentDate = currentDate.UTC().Truncate(hoursPerDay * time.Hour)
 
-	lastDate, lastIndex, err := e.db.GetR1RotationState(ctx)
+	lastDate, lastIndex, lastMemberID, err := e.db.GetR1RotationState(ctx)
 	if err != nil {
 		// sql.ErrNoRows is expected on the very first call: the
 		// R1 sub-state hasn't been seeded yet. Return index 0
@@ -664,18 +757,50 @@ func (e *Engine) r1RotationIndex(ctx context.Context, currentDate time.Time, tea
 
 	lastDate = lastDate.UTC().Truncate(hoursPerDay * time.Hour)
 
+	// The anchor: the slot of the member who was on duty last. The
+	// rotation follows the member, not the slot number — the member
+	// list is alphabetical, so a roster change shifts what every
+	// slot means, and a slot anchor then hands the day after a
+	// colleague joins back to the person who was on duty the day
+	// before. The stored slot is the fallback for an anchor member
+	// who has left the team.
+	anchor := -1
+	if lastMemberID != "" {
+		anchor = memberSlot(members, lastMemberID)
+	}
+
 	switch {
 	case currentDate.Equal(lastDate):
-		return modNonNegative(lastIndex, teamSize), nil
+		return anchorIndex(anchor, lastIndex, 0, teamSize), nil
 
 	case currentDate.After(lastDate):
 		delta := e.workingDaysBetween(lastDate, currentDate)
-		return modNonNegative(lastIndex+delta, teamSize), nil
+		return anchorIndex(anchor, lastIndex, delta, teamSize), nil
 
 	default:
 		delta := e.workingDaysBetween(currentDate, lastDate)
-		return modNonNegative(lastIndex-delta, teamSize), nil
+		return anchorIndex(anchor, lastIndex, -delta, teamSize), nil
 	}
+}
+
+// anchorIndex is the slot for a date: from the anchor member when the
+// rotation has one, and from the stored slot when it does not.
+func anchorIndex(anchor, lastIndex, delta, teamSize int) int {
+	if anchor >= 0 {
+		return modNonNegative(anchor+delta, teamSize)
+	}
+	return modNonNegative(lastIndex+delta, teamSize)
+}
+
+// memberSlot is the position of a member in the list, or -1 when they
+// are not in it.
+func memberSlot(members []database.TeamMember, memberID string) int {
+	for i := range members {
+		if members[i].ID == memberID {
+			return i
+		}
+	}
+	return -1
 }
 
 // workingDaysBetween counts working days in [from, to). Both arguments
@@ -755,7 +880,16 @@ func (e *Engine) processLeaveDate(ctx context.Context, d time.Time, members []da
 	if err != nil {
 		return "", err
 	}
-	cover, err := e.findCover(members, allLeaves, candidate)
+
+	// The people who are on duty on the days either side of this
+	// one: a cover next to somebody's own day is two days on duty
+	// running.
+	busy, err := e.onDutyAround(ctx, d, members)
+	if err != nil {
+		return "", err
+	}
+
+	cover, err := e.findCover(members, allLeaves, candidate, busy)
 	if err != nil {
 		// Skip if no cover available - this is intentional
 		return "", nil //nolint:nilerr // no cover available is a valid outcome, not an error

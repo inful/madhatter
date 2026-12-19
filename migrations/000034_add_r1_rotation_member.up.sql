@@ -1,0 +1,16 @@
+-- The R1 anchor now remembers *who* was on duty, not only their slot
+-- in the alphabetical list.
+--
+-- The rotation is a slot index into the member list, so a roster
+-- change shifts what every slot means: the stored index keeps its
+-- number and changes its person. Two things follow from that. The
+-- person on duty the day before a colleague joins can be the person
+-- on duty the day after, and the member whose slot the change passes
+-- over waits twice their fair spacing.
+--
+-- Anchoring on the member makes a roster change a no-op for the
+-- rotation: the next person on duty is the one after the anchor
+-- member in the *current* list, so the turn continues where it left
+-- off. The slot index is kept as a fallback for an anchor member who
+-- has left the team.
+ALTER TABLE r1_rotation_state ADD COLUMN last_member_id TEXT;

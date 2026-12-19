@@ -306,9 +306,13 @@ CREATE TABLE IF NOT EXISTS cover_rotation_state (
 -- row — which froze the R1 anchor at the first state ever
 -- written. See migrations/000030_fix_r1_rotation_state.up.sql.
 CREATE TABLE IF NOT EXISTS r1_rotation_state (
-    id         INTEGER PRIMARY KEY CHECK (id = 1),
-    last_date  DATE NOT NULL,
-    last_index INTEGER NOT NULL
+    id              INTEGER PRIMARY KEY CHECK (id = 1),
+    last_date       DATE NOT NULL,
+    last_index      INTEGER NOT NULL,
+    -- The member who was on duty on last_date. The rotation is keyed
+    -- by the person rather than by their slot in the alphabetical
+    -- list, so a roster change does not shift the rotation.
+    last_member_id  TEXT
 );
 -- Co-presence history for the seat-cap picker tiebreaker. Records
 -- unordered pairs (member_id_a < member_id_b) of members who were

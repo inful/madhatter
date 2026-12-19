@@ -678,7 +678,7 @@ func TestEngine_findCover_SkipsOnLeave(t *testing.T) {
 	// the cover. (The old "start at startIndex+1" behavior would have
 	// returned Charlie, but the new rotation index points directly at
 	// the person who should cover, so we start at startIndex.)
-	cover, err := engine.findCover(members, leaves, 0)
+	cover, err := engine.findCover(members, leaves, 0, nil)
 	require.NoError(t, err)
 	require.Equal(t, aliceID, cover.ID)
 }
@@ -707,7 +707,7 @@ func TestEngine_findCover_WrapsAround(t *testing.T) {
 	// Start from Bob (index 1). The new rotation index points directly
 	// at the cover, so starting at index 1 returns Bob (the old
 	// "start at startIndex+1" behavior would have wrapped to Alice).
-	cover, err := engine.findCover(members, leaves, 1)
+	cover, err := engine.findCover(members, leaves, 1, nil)
 	require.NoError(t, err)
 	require.Equal(t, bobID, cover.ID)
 }
@@ -790,9 +790,9 @@ func TestEngine_CoverRotationDeterministic(t *testing.T) {
 	// Add team members
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
-	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	_, err = db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
-	_, err = db.AddTeamMember(ctx, "Charlie", "charlie@example.com", nil)
+	charlieID, err := db.AddTeamMember(ctx, "Charlie", "charlie@example.com", nil)
 	require.NoError(t, err)
 	_, err = db.AddTeamMember(ctx, "Dave", "dave@example.com", nil)
 	require.NoError(t, err)
@@ -855,18 +855,20 @@ func TestEngine_CoverRotationDeterministic(t *testing.T) {
 	// state (last_date, last_index) that advances by one slot per
 	// working day. The first call commits the slot of the person
 	// who actually covered (not the candidate slot). Alice is on
-	// leave, so the candidate at slot 0 is skipped and Bob (slot 1)
-	// covers; the state is seeded at (Jan 15, 1):
-	//   Jan 15 → candidate 0, findCover walks to Bob → state committed at (Jan 15, 1)
-	//   Jan 19 → candidate 1 + 4 working days = 5 mod 4 = 1 → Alice on leave → Bob
+	// leave, so the candidate at slot 0 is skipped; Bob is skipped
+	// too, because he is on the rota the next day — a cover next to
+	// somebody's own day is two days on duty running — so Charlie
+	// covers:
+	//   Jan 15 → candidate 0, findCover walks to Charlie → state committed at (Jan 15, 2)
+	//   Jan 19 → candidate 2 + 4 working days = 6 mod 4 = 2 → Charlie again
 	// The delta from Jan 15 to Jan 19 is exactly one full team cycle
 	// of 4 working days, so the second call's candidate lands on the
-	// same slot Bob occupies. This is the expected behavior of the
+	// same slot Charlie occupies. This is the expected behavior of the
 	// state-based rotation: it is fully deterministic and
 	// reproducible, even if it doesn't guarantee distinct covers for
 	// every pair of dates.
-	require.Equal(t, bobID, cover1, "First cover (Jan 15) should be Bob (candidate slot 0, Alice on leave → next)")
-	require.Equal(t, bobID, cover2, "Second cover (Jan 19) should be Bob (state wrapped after 4 working days)")
+	require.Equal(t, charlieID, cover1, "First cover (Jan 15) should be Charlie: Bob is on the rota the next day")
+	require.Equal(t, charlieID, cover2, "Second cover (Jan 19) should be Charlie (state wrapped after 4 working days)")
 }
 
 // recordingCoverNotifier is an Engine.CoverNotifier that captures

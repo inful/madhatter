@@ -131,14 +131,16 @@ func TestRegenerateScheduleWithLeave(t *testing.T) {
 
 	// Expected covers. The cover rotation is a persisted state
 	// (last_date, last_index) that advances by one slot per working
-	// day. The first call seeds the state at the call's date with
-	// index 0, so:
+	// day, and the cover skips the people who are on duty on the day
+	// before or the day after — a cover next to somebody's own day is
+	// two days on duty running. The first call seeds the state at the
+	// call's date with index 0, so:
 	//   Jan 15 → state seeded at (Jan 15, 0) → Alice on leave → Bob
-	//   Jan 16 → state advances to (Jan 16, 1) → Bob on leave → Charlie
-	//   Jan 17 → state advances to (Jan 17, 2) → Charlie on leave → Dave
+	//   Jan 16 → state advances to (Jan 16, 1) → Bob on leave → Dave
+	//   Jan 17 → state advances to (Jan 17, 2) → Charlie on leave → Alice
 	require.Equal(t, bobID, covers["2024-01-15"], "Bob should cover (state seeded at index 0, Alice on leave → next)")
-	require.Equal(t, charlieID, covers["2024-01-16"], "Charlie should cover (state advanced to index 1, Bob on leave → next)")
-	require.Equal(t, daveID, covers["2024-01-17"], "Dave should cover (state advanced to index 2, Charlie on leave → next)")
+	require.Equal(t, daveID, covers["2024-01-16"], "Dave should cover (Bob and Charlie are on duty either side)")
+	require.Equal(t, aliceID, covers["2024-01-17"], "Alice should cover (state advanced to index 2, Charlie on leave → next)")
 }
 
 // TestRegenerateWithMultipleLeaves tests R2 rotation wrapping.
@@ -205,20 +207,20 @@ func TestRegenerateWithMultipleLeaves(t *testing.T) {
 
 	// Expected covers. The cover rotation is a persisted state
 	// (last_date, last_index) that advances by one slot per working
-	// day. The first call seeds the state at the call's date with
-	// index 0, so:
+	// day, and the cover skips the people who are on duty on the day
+	// before or the day after. The first call seeds the state at the
+	// call's date with index 0, so:
 	//   Jan 15 → state seeded at (Jan 15, 0) → index 0 → Alice on leave → Bob
-	//   Jan 16 → state advances to (Jan 16, 1) → Bob on leave → Charlie
-	//   Jan 17 → state advances to (Jan 17, 2) → Charlie on leave → Dave
-	//   Jan 18 → state advances to (Jan 18, 3) → Dave on leave → Alice
-	//   Jan 19 → state advances to (Jan 19, 0) → Alice on leave → Bob
-	// This is the wrap-around behavior: every team member covers
-	// exactly once across the five consecutive leaves, then the
-	// rotation resets at Jan 19.
-
+	//   Jan 16 → state advances to (Jan 16, 1) → Bob on leave → Dave
+	//   Jan 17 → state advances to (Jan 17, 2) → Charlie on leave → Alice
+	//   Jan 18 → state advances to (Jan 18, 3) → Dave on leave → Bob
+	//   Jan 19 → state advances to (Jan 19, 0) → Alice on leave → Charlie
+	// This is the wrap-around behavior: the rotation comes back
+	// round, and the covers skip the people who are on duty next
+	// door rather than always landing on the same one.
 	require.Equal(t, bobID, covers["2024-01-15"], "Bob covers Jan 15")
-	require.Equal(t, charlieID, covers["2024-01-16"], "Charlie covers Jan 16")
-	require.Equal(t, daveID, covers["2024-01-17"], "Dave covers Jan 17")
-	require.Equal(t, aliceID, covers["2024-01-18"], "Alice covers Jan 18")
-	require.Equal(t, bobID, covers["2024-01-19"], "Bob covers Jan 19 (rotation wraps)")
+	require.Equal(t, daveID, covers["2024-01-16"], "Dave covers Jan 16")
+	require.Equal(t, aliceID, covers["2024-01-17"], "Alice covers Jan 17")
+	require.Equal(t, bobID, covers["2024-01-18"], "Bob covers Jan 18")
+	require.Equal(t, charlieID, covers["2024-01-19"], "Charlie covers Jan 19 (rotation wraps)")
 }

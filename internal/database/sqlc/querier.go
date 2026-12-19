@@ -320,8 +320,10 @@ type Querier interface {
 	UpsertCoverRotationState(ctx context.Context, arg UpsertCoverRotationStateParams) error
 	// Writes the R1 rotation state. The table holds at most one
 	// row (CHECK (id = 1)), so this either inserts the first row or
-	// updates the existing one. R1 is keyed by the (date, index) pair
-	// of the most recently written original assignment.
+	// updates the existing one. R1 is keyed by the (date, index, member)
+	// of the most recently written original assignment: the member is what
+	// the rotation follows, the index is the fallback for an anchor member
+	// who has left the team.
 	UpsertR1RotationState(ctx context.Context, arg UpsertR1RotationStateParams) error
 }
 

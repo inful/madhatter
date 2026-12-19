@@ -149,7 +149,7 @@ func (h *Handler) handleWFHSwapCreate(w http.ResponseWriter, r *http.Request) {
 		// matched route /wfh/{id}/swap and we redirect back to
 		// the same form for that same request. Host and scheme
 		// are server-controlled (relative URL).
-		http.Redirect(w, r, "/wfh/"+id+"/swap", http.StatusSeeOther) //nolint:gosec // closed back-redirect to the same route segment
+		http.Redirect(w, r, "/wfh/"+id+"/swap", http.StatusSeeOther)
 		return
 	}
 

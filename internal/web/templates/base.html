@@ -821,6 +821,7 @@
                                 </a>
                                 <a href="/admin/leave/queue" class="dropdown-item"{{navCurrent "/admin/leave/queue"}}>
                                     <i class="fas fa-inbox mr-2"></i> Approve Leave
+                                    {{with pendingLeaveCount}}<span class="tag is-danger is-small ml-2">{{.}}</span>{{end}}
                                 </a>
                                 <a href="/calendar/subscriptions" class="dropdown-item"{{navCurrent "/calendar/subscriptions"}}>
                                     <i class="fas fa-rss mr-2"></i> Subscriptions

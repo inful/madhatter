@@ -27,6 +27,13 @@ import (
 // template). The same goroutine reads the pointer that the same
 // goroutine wrote, so the relaxed atomic semantics of
 // atomic.Pointer are sufficient.
+//
+// Two requests in flight at the same time can still overwrite each
+// other: the pointer is global, so a helper may read the other
+// request's path, count or CSRF cookie. The effect is cosmetic for
+// the path and the count, and a CSRF mismatch (a rejected form
+// submit) for the token — it never weakens the check, which compares
+// the form value against the submitting browser's own cookie.
 var currentRequest atomic.Pointer[http.Request]
 
 // setCurrentRequest stores r for the duration of the current

@@ -47,11 +47,13 @@ func (h *Handler) registerRoutes() {
 		// When auth is configured, hide the schedule until the user has authenticated.
 		h.router.Group(func(r chi.Router) {
 			r.Use(h.safeRequireAuth)
+			r.Use(pendingLeaveCountMiddleware(h.db))
 			r.HandleFunc("/", h.handleDashboard)
 		})
 	} else {
 		h.router.Group(func(r chi.Router) {
 			r.Use(h.safeAuthMiddleware)
+			r.Use(pendingLeaveCountMiddleware(h.db))
 			r.HandleFunc("/", h.handleDashboard)
 		})
 	}
@@ -75,7 +77,7 @@ func (h *Handler) registerRoutes() {
 		HandleFunc("/calendar/{token}/meetings.ics", h.handleMeetingsCalendarICS)
 	h.router.With(ratelimit.MiddlewareFactoryWithKey(feedLimiter, feedKey)).
 		HandleFunc("/calendar/{token}/meetings/{date}.html", h.handleMeetingsDayHTML)
-	h.router.With(h.safeAuthMiddleware).HandleFunc("/help", h.handleHelp)
+	h.router.With(h.safeAuthMiddleware, pendingLeaveCountMiddleware(h.db)).HandleFunc("/help", h.handleHelp)
 
 	// Public one-click unsubscribe endpoints. The token in the
 	// query string is the only auth — there is no session — so
@@ -87,6 +89,9 @@ func (h *Handler) registerRoutes() {
 	// Protected routes (require authentication).
 	h.router.Group(func(r chi.Router) {
 		r.Use(h.safeRequireAuth)
+		// The menu counts the leave requests waiting for a decision,
+		// so an admin can see the queue is not empty from any page.
+		r.Use(pendingLeaveCountMiddleware(h.db))
 
 		r.HandleFunc("/leave/report", h.handleLeaveReport)
 		r.HandleFunc("/leave/report-sick", h.handleLeaveReportSick)
@@ -158,6 +163,7 @@ func (h *Handler) registerRoutes() {
 	h.router.Group(func(r chi.Router) {
 		r.Use(h.safeRequireAuth)
 		r.Use(h.safeRequireAdmin)
+		r.Use(pendingLeaveCountMiddleware(h.db))
 
 		// /team is GET (list members) + POST (create new member).
 		// The two methods are split into separate r.HandleFunc

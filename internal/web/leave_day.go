@@ -15,6 +15,14 @@ const (
 	PlanningStateProposed   = "proposed"
 )
 
+// PlanningCell is one member's state on one day.
+type PlanningCell struct {
+	// State is one of the PlanningState constants.
+	State string
+	// ProposalID is set when the cell is a pending proposal.
+	ProposalID string
+}
+
 // leaveDayStates is who is where on one day.
 type leaveDayStates struct {
 	// states is every member's state that day, keyed by member id.

@@ -4,9 +4,9 @@ Leave used to be a fact: you reported a range, the rota engine assigned a cover,
 was gone. Planning a holiday months ahead meant editing a Gantt chart in a GitLab issue.
 
 Now a reported range is a **request**. It waits for an admin, who decides it with the
-on-site numbers in front of them, and everyone can see every request on a shared board.
+on-site numbers in front of them, and everyone can see every request on one shared page.
 
-- Users: how to ask for leave, and what the board means.
+- Users: how to ask for leave, and what the chart means.
 - Admins: what the guidance says, and what happens when you approve.
 - Operators: the schema, the config, and the queries that answer "what is still undecided?".
 
@@ -23,7 +23,7 @@ request ──► queue ──approve──► leave + cover
    ahead (default 12 months). The form shows the on-site impact of the requested days
    before you send it.
 2. **Visible to everyone.** Every request — pending ones included — appears on the planning
-   board `/leave/planning`, so the team can coordinate without a spreadsheet.
+   requests page `/leave/requests`, so the team can coordinate without a spreadsheet.
 3. **Decision.** An admin works through `/admin/leave/queue`. Each request carries the
    on-site guidance for its days. Nothing is auto-approved: every request waits for a
    human, including one that starts tomorrow.
@@ -111,7 +111,7 @@ The on-site floor is the WFH one: `WFH_MIN_ONSITE_PERCENTAGE` (default 50) and
 
 | Method | Path | Who | What |
 |---|---|---|---|
-| `GET` | `/leave/planning` | any member | The shared planning board (`?month=YYYY-MM`) |
+| `GET` | `/leave/planning` | any member | Retired: redirects to `/leave/requests` (a `?month=` link lands on the month view) |
 | `GET` | `/leave/requests` | any member | Every request at once — pending, approved, declined and withdrawn — with a status filter (`?status=`) and the leave Gantt chart (`?zoom=day\|week\|month\|quarter`, default `week`; an unrecognised value shows the week view) |
 | `GET` | `/leave/impact` | any member | The on-site impact strip for a range |
 | `GET` | `/leave/report` | any member | The request form |
@@ -125,7 +125,7 @@ The on-site floor is the WFH one: `WFH_MIN_ONSITE_PERCENTAGE` (default 50) and
 ## The requests page
 
 `/leave/requests` lists every request the team has made, newest first, with a status filter.
-It is open to everyone, because the planning board already shows the whole team's requests.
+It is open to everyone, because the requests page already shows the whole team's requests.
 
 One thing is deliberately not shown to everyone: the admin's reason for a decline. It was
 written for the requester, so a colleague sees the shape of the request — who, which days,
@@ -134,7 +134,7 @@ what status, who decided it — and not the wording.
 ## The leave Gantt
 
 Above the list — and above the approval queue — is a chart of the whole planning horizon.
-It is the planning board's data drawn wider: the same team, the same leave, the same day
+It is the same data drawn wider: the same team, the same leave, the same day
 states and the same on-site floor, seen across the whole horizon instead of one month at a
 time.
 

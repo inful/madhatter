@@ -949,18 +949,19 @@
 
 {{/*
     The three views of the leave domain, side by side. They answer the
-    same question from different angles — the board for the month, the
-    requests page for the whole horizon, the queue for what waits for a
-    decision — and until now none of them could reach the others: every
-    page linked back to the dashboard and nowhere else.
+    same question from different angles — the requests page for the
+    whole horizon, the queue for what waits for a decision — and until
+    now none of them could reach the others: every page linked back to
+    the dashboard and nowhere else.
+
+    The planning board was the third view. It is gone: the requests
+    page's chart answers the same question over the whole horizon, and
+    its month zoom is the board's view.
 
     The approval queue is admin-only, so it is offered to admins only.
 */}}
 {{define "leave_pages_nav"}}
 <nav class="leave-pages-nav mb-3" aria-label="Leave views">
-    <a class="button is-small is-light" href="/leave/planning"{{navCurrent $ "/leave/planning"}}>
-        <i class="fas fa-calendar-days mr-1"></i> Planning board
-    </a>
     <a class="button is-small is-light" href="/leave/requests"{{navCurrent $ "/leave/requests"}}>
         <i class="fas fa-list-check mr-1"></i> All requests
     </a>

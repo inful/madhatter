@@ -84,6 +84,39 @@ func TestLeaveGantt_RendersOnTheRequestsPage(t *testing.T) {
 	require.Contains(t, body, "leave-gantt-proposed", "the request is drawn as a bar")
 }
 
+// TestLeaveGantt_NamesTheColumnNumbers checks that the two numbers
+// in a column's head say what they are. The column is narrow, so
+// the names live in the tooltip and in text only a screen reader
+// sees — but a reader must never have to guess which number is the
+// headcount and which is the queue.
+func TestLeaveGantt_NamesTheColumnNumbers(t *testing.T) {
+	// Arrange
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+
+	aliceID := addGuidanceMember(t, db, "Alice")
+	createTestProposal(t, db, aliceID, "2027-03-01", "2027-03-02")
+
+	// Act
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/admin/leave/queue", nil)
+	req = withUser(req, "admin@example.com", "Admin", true)
+	rr := httptest.NewRecorder()
+	h.handleLeaveProposalQueue(rr, req)
+
+	// Assert
+	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+	body := rr.Body.String()
+	require.Contains(t, body, `class="leave-gantt-column-count" title="`,
+		"the headcount carries a tooltip naming it")
+	require.Contains(t, body, "on site</span>",
+		"the headcount says what it is for a screen reader")
+	require.Contains(t, body, "waiting for an admin</span>",
+		"the queue says what it is for a screen reader")
+	require.Contains(t, body, "header carries two numbers",
+		"the help must name both numbers")
+}
+
 // TestLeaveGantt_RendersTheZoomControl checks the chart draws the
 // zoom buttons, the columns and the grid template they share with the
 // lanes' gridlines.

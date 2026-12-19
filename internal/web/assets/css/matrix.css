@@ -449,12 +449,18 @@ td.status-cell[data-leave-type="conference"] .status-chip,
 }
 
 /* The requests waiting for an admin in that column — the ones that
-   could take it under the floor. */
+   could take it under the floor. A badge rather than a bare digit:
+   the column carries two numbers, and this one has to read as a
+   count of something waiting rather than as another figure to
+   guess at. */
 .leave-gantt-column-pending {
-    display: block;
+    display: inline-block;
+    padding: 0 0.3rem;
+    border-radius: 999px;
     font-size: 0.66rem;
     font-weight: 700;
     color: #92400e;
+    background: #fef3c7;
 }
 
 .leave-gantt-lane {

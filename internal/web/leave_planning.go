@@ -81,7 +81,8 @@ type planningInputs struct {
 func (h *Handler) handleLeavePlanning(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	if _, ok := auth.GetUserFromContext(ctx); !ok {
+	user, ok := auth.GetUserFromContext(ctx)
+	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -93,7 +94,13 @@ func (h *Handler) handleLeavePlanning(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := map[string]any{
-		"Template":     "leave_planning",
+		"Template": "leave_planning",
+		// The user card — and with it the site's navigation — is
+		// rendered only for a signed-in reader. The board is the one
+		// page that left it out, so it had no way to reach the rest
+		// of the app.
+		"User":         user,
+		"IsAdmin":      auth.IsAdminSession(user),
 		"Month":        month,
 		"PrevMonth":    h.planningMonthHref(month.Month, -1),
 		"NextMonth":    h.planningMonthHref(month.Month, 1),

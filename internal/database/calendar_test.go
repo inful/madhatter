@@ -176,7 +176,7 @@ func TestGetUpcomingAssignments_BeyondRange(t *testing.T) {
 // issue #54's calendar cover-suppression. The query returns the
 // set of original (is_cover=0) assignment IDs that have at least
 // one cover row in the given date range. Used by the calendar
-// generators to suppress the redundant "HAT day (original)" event
+// generators to suppress the redundant "On call (original)" event
 // from the rendered feed on a day the original was covered.
 func TestGetCoveredOriginalIDsInRange(t *testing.T) {
 	db, cleanup := setupTestDB(t)

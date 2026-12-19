@@ -268,10 +268,10 @@
                 {{if .CurrentUserHasHATDay}}
                     {{if .HatLinkURL}}
                         <a class="tag is-link is-light" href="{{.HatLinkURL}}" target="_blank" rel="noopener">
-                            <i class="fas fa-hat-wizard mr-1"></i> HAT day
+                            <i class="fas fa-hat-wizard mr-1"></i> On call
                         </a>
                     {{else}}
-                        <span class="tag is-link is-light"><i class="fas fa-hat-wizard mr-1"></i> HAT day</span>
+                        <span class="tag is-link is-light"><i class="fas fa-hat-wizard mr-1"></i> On call</span>
                     {{end}}
                 {{end}}
                 {{/*
@@ -317,7 +317,7 @@
                 <i class="fas fa-clock mr-1"></i> Coming up
             </span>
             {{if .CurrentUserNextHATDay}}
-                <span class="tag is-link is-light"><i class="fas fa-hat-wizard mr-1"></i> Next HAT: {{.CurrentUserNextHATDay}}</span>
+                <span class="tag is-link is-light"><i class="fas fa-hat-wizard mr-1"></i> Next on call: {{.CurrentUserNextHATDay}}</span>
             {{end}}
             {{if .CurrentUserNextWFHDay}}
                 <span class="tag is-info is-light"><i class="fas fa-home mr-1"></i> Next WFH: {{.CurrentUserNextWFHDay}}</span>
@@ -449,7 +449,7 @@
         <div class="hat-banner-header-content">
             <i class="fas fa-hat-wizard hat-banner-header-icon"></i>
             <div class="hat-banner-header-info">
-                <span class="hat-banner-header-label">HAT today</span>
+                <span class="hat-banner-header-label">On call today</span>
                 <span class="hat-banner-header-name">{{.CurrentHATName}}</span>
                 {{if .CurrentHATIsOnLeave}}
                     <span class="hat-banner-header-status">
@@ -525,7 +525,7 @@
                                         {{if $cell.Assigned}}
                                             <span class="assignment-chip{{if $cell.Swapped}} swapped-assignment-tag{{end}}"{{if $cell.Swapped}} title="{{if $cell.SwapInfo}}{{$cell.SwapInfo}}{{else}}This assignment was swapped.{{end}}"{{end}}>
                                                 <i class="fas fa-hat-wizard mr-1"></i>
-                                                HAT
+                                                On call
                                                 {{if $cell.Swapped}}<i class="fas fa-exchange-alt ml-1 swap-icon"></i>{{end}}
                                             </span>
                                         {{end}}
@@ -541,7 +541,7 @@
             <div class="table-container schedule-matrix-wrap">
                 <table class="table is-fullwidth is-bordered is-hoverable schedule-matrix-table">
                     <caption class="is-sr-only">
-                        Team schedule for the next two weeks. Rows are team members, columns are business days. Each cell shows the member's status for that day: on-site, working from home, away, or no data. A HAT assignment marker indicates the team member is on call that day.
+                        Team schedule for the next two weeks. Rows are team members, columns are business days. Each cell shows the member's status for that day: on-site, working from home, away, or no data. An on-call marker shows who is on call that day.
                     </caption>
                     <thead>
                         <tr>
@@ -605,7 +605,7 @@
                                         {{if .Assigned}}
                                             <span class="assignment-chip{{if .Swapped}} swapped-assignment-tag{{end}}"{{if .Swapped}} title="{{if .SwapInfo}}{{.SwapInfo}}{{else}}This assignment was swapped.{{end}}"{{end}}>
                                                 <i class="fas fa-hat-wizard mr-1"></i>
-                                                HAT
+                                                On call
                                                 {{if .Swapped}}<i class="fas fa-exchange-alt ml-1 swap-icon"></i>{{end}}
                                             </span>
                                         {{end}}

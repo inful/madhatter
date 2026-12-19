@@ -395,7 +395,7 @@ func shuffleOrderLines(order []database.TeamMember, supportName string) []string
 	for _, m := range order {
 		name := m.Name
 		if supportName != "" && strings.EqualFold(m.Name, supportName) {
-			name += " (HAT)"
+			name += " (on call)"
 		}
 		out = append(out, name)
 	}

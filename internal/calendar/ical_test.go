@@ -40,7 +40,7 @@ func TestICalGenerator_AddAssignment(t *testing.T) {
 	icalStr, err := generator.Serialize()
 	require.NoError(t, err)
 
-	assert.Contains(t, icalStr, "HAT day (John Doe)")
+	assert.Contains(t, icalStr, "On call (John Doe)")
 	assert.Contains(t, icalStr, "DTSTART;VALUE=DATE:20260115")
 	assert.Contains(t, icalStr, "DTEND;VALUE=DATE:20260116")
 	assert.Contains(t, icalStr, "TRANSP:TRANSPARENT")
@@ -66,8 +66,8 @@ func TestICalGenerator_AddAssignment_UncoveredDay(t *testing.T) {
 
 	icalStr, err := generator.Serialize()
 	require.NoError(t, err)
-	assert.Contains(t, icalStr, "HAT day (nobody")
-	assert.NotContains(t, icalStr, "HAT day (John Doe)")
+	assert.Contains(t, icalStr, "On call (nobody")
+	assert.NotContains(t, icalStr, "On call (John Doe)")
 	assert.Contains(t, icalStr, "no cover was found")
 }
 
@@ -110,7 +110,7 @@ func TestICalGenerator_AddCoverAssignment(t *testing.T) {
 	require.NoError(t, err)
 
 	// Verify cover indicator in summary
-	assert.Contains(t, icalStr, "HAT day (Jane Smith) (COVER)")
+	assert.Contains(t, icalStr, "On call (Jane Smith) (COVER)")
 	assert.Contains(t, icalStr, "DTSTART;VALUE=DATE:20260115")
 	assert.Contains(t, icalStr, "DTEND;VALUE=DATE:20260116")
 	assert.Contains(t, icalStr, "TRANSP:TRANSPARENT")
@@ -310,8 +310,8 @@ func TestGenerateOthersICalForToken_ExcludesTokenOwnerAssignments(t *testing.T) 
 
 	icsStr, err := GenerateOthersICalForToken(ctx, db, token, 7)
 	require.NoError(t, err)
-	assert.Contains(t, icsStr, "HAT day (Bob)")
-	assert.NotContains(t, icsStr, "HAT day (Alice)")
+	assert.Contains(t, icsStr, "On call (Bob)")
+	assert.NotContains(t, icsStr, "On call (Alice)")
 }
 
 func TestICalGenerator_MultipleEvents(t *testing.T) {
@@ -431,7 +431,7 @@ func TestICalGenerator_ComplexScenario(t *testing.T) {
 	assert.Contains(t, icalStr, "Alice")
 	assert.Contains(t, icalStr, "Bob")
 	assert.Contains(t, icalStr, "Charlie")
-	assert.Contains(t, icalStr, "HAT day")
+	assert.Contains(t, icalStr, "On call")
 	assert.Contains(t, icalStr, "Sick")
 	assert.Contains(t, icalStr, "Company Holiday")
 	assert.Contains(t, icalStr, "CANCELLED")
@@ -573,7 +573,7 @@ func TestAddAssignment_DefaultTemplateMatchesExistingOutput(t *testing.T) {
 	require.NoError(t, g.AddAssignment(a, "Alice"))
 	out, err := g.Serialize()
 	require.NoError(t, err)
-	assert.Contains(t, out, "HAT day (Alice)")
+	assert.Contains(t, out, "On call (Alice)")
 	assert.Contains(t, out, "Support duty")
 }
 
@@ -596,7 +596,7 @@ func TestAddAssignment_TemplateOverride_AppliesToDescription(t *testing.T) {
 
 	out, err := g.Serialize()
 	require.NoError(t, err)
-	assert.Contains(t, out, "CUSTOM SUPPORT: HAT day (Alice) on 2026-06-10")
+	assert.Contains(t, out, "CUSTOM SUPPORT: On call (Alice) on 2026-06-10")
 }
 
 func TestAddAssignment_TemplateOverride_InvalidPath_ReturnsError(t *testing.T) {

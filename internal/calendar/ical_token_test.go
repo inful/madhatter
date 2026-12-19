@@ -64,7 +64,7 @@ func TestGenerateICalForTokenWithOptions_NoUpcomingAssignments(t *testing.T) {
 	// closing tag; verify the document is structurally well-formed.
 	assert.Contains(t, icsStr, "BEGIN:VCALENDAR")
 	assert.Contains(t, icsStr, "END:VCALENDAR")
-	assert.NotContains(t, icsStr, "HAT day (Alice)")
+	assert.NotContains(t, icsStr, "On call (Alice)")
 }
 
 // TestGenerateICalForTokenWithOptions_IncludesUpcomingAssignments covers
@@ -101,7 +101,7 @@ func TestGenerateICalForTokenWithOptions_IncludesUpcomingAssignments(t *testing.
 
 	icsStr, err := GenerateICalForTokenWithOptions(ctx, db, token, 14, SupportCalendarOptions{})
 	require.NoError(t, err)
-	assert.Contains(t, icsStr, "HAT day (Alice)", "the subscriber's own assignment must appear in their calendar feed")
+	assert.Contains(t, icsStr, "On call (Alice)", "the subscriber's own assignment must appear in their calendar feed")
 	// ICS dates use the compact YYYYMMDD form per RFC 5545; compare
 	// against the same form so this doesn't break on the date format.
 	compactDate := date.Format("20060102")
@@ -219,11 +219,11 @@ func TestGenerateICalForTokenWithOptions_ExcludesPendingWFH(t *testing.T) {
 // row owned by Alice. The cover row has member_id = Bob so it
 // doesn't appear in Alice's query at all. But Alice's original
 // row is STILL THERE with is_cover=0, so the generator renders a
-// "HAT day (Alice)" VEVENT on the day Bob covered for her.
+// "On call (Alice)" VEVENT on the day Bob covered for her.
 //
 // Expected: the covered original must NOT render on Alice's feed.
 // Only the cover (which lives on Bob's feed) should surface the
-// "HAT day (Bob) (COVER)" event. The dashboard already handles
+// "On call (Bob) (COVER)" event. The dashboard already handles
 // this via the presence snapshot's cover-prioritization; the
 // calendar generator needs the same treatment.
 //
@@ -269,7 +269,7 @@ func TestGenerateICalForTokenWithTokenWithOptions_SuppressesCoveredOriginal(t *t
 	require.NoError(t, err)
 
 	// The bug: Alice's feed renders the covered original.
-	assert.NotContains(t, aliceICS, "HAT day (Alice)",
+	assert.NotContains(t, aliceICS, "On call (Alice)",
 		"a HAT day that has been covered by Bob must not render on Alice's calendar feed")
 	// Specifically, no VEVENT dated compactDate should name Alice.
 	// We assert at the level of "the covered day has no Alice-named
@@ -277,7 +277,7 @@ func TestGenerateICalForTokenWithTokenWithOptions_SuppressesCoveredOriginal(t *t
 	// would still pass if we accidentally dropped ALL events for the
 	// day (a different bug).
 	assert.NotContains(t, aliceICS,
-		"SUMMARY:HAT day (Alice)",
+		"SUMMARY:On call (Alice)",
 		"Alice's covered HAT day must not appear in her feed as a HAT event")
 	_ = date.Format("20060102") // retained for the docstring's reference
 
@@ -287,7 +287,7 @@ func TestGenerateICalForTokenWithTokenWithOptions_SuppressesCoveredOriginal(t *t
 	require.NoError(t, err)
 	bobICS, err := GenerateICalForTokenWithOptions(ctx, db, bobToken, 14, SupportCalendarOptions{})
 	require.NoError(t, err)
-	assert.Contains(t, bobICS, "HAT day (Bob)",
+	assert.Contains(t, bobICS, "On call (Bob)",
 		"Bob's cover should still render on his own feed — covers must surface, not vanish")
 }
 
@@ -342,8 +342,8 @@ func TestGenerateOthersICalForToken_SuppressesCoveredOriginal(t *testing.T) {
 	// Carol's "others" feed even though Alice is a different member
 	// from Carol. The cover by Bob is the only assignment that
 	// matters — it carries the actual "who is on HAT" information.
-	assert.NotContains(t, carolOthersICS, "HAT day (Alice)",
+	assert.NotContains(t, carolOthersICS, "On call (Alice)",
 		"a covered original must not render on any 'others' feed; only the cover should")
-	assert.Contains(t, carolOthersICS, "HAT day (Bob)",
+	assert.Contains(t, carolOthersICS, "On call (Bob)",
 		"Bob's cover should render on Carol's 'others' feed — covers must surface, not vanish")
 }

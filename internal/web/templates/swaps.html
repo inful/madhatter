@@ -2,11 +2,11 @@
 {{template "base" .}}
 {{end}}
 
-{{define "swaps_title"}}HAT Day Swaps{{end}}
+{{define "swaps_title"}}On-call day swaps{{end}}
 
 {{define "swaps_content"}}
 {{template "user_card" .}}
-{{template "page_header" (dict "Title" "HAT Day Swaps" "Icon" "fas fa-exchange-alt" "BackHref" "/" "BackLabel" "Dashboard")}}
+{{template "page_header" (dict "Title" "On-call day swaps" "Icon" "fas fa-exchange-alt" "BackHref" "/" "BackLabel" "Dashboard")}}
 
 {{if .Error}}
 <div class="notification is-danger is-light mb-4">
@@ -33,13 +33,13 @@
             <div class="table-container">
                 <table class="table is-fullwidth is-striped is-hoverable">
                     <caption class="is-sr-only">
-                        Incoming HAT-day swap requests — from, their HAT day, your HAT day, when requested, and available actions.
+                        Incoming on-call day swap requests — from, their on-call day, your on-call day, when requested, and available actions.
                     </caption>
                     <thead>
                         <tr>
                             <th scope="col">From</th>
-                            <th scope="col">Their HAT Day</th>
-                            <th scope="col">Your HAT Day</th>
+                            <th scope="col">Their on-call day</th>
+                            <th scope="col">Your on-call day</th>
                             <th scope="col">Requested</th>
                             <th scope="col">Actions</th>
                         </tr>
@@ -88,7 +88,7 @@
             <div class="empty-state">
                 <i class="fas fa-inbox fa-2x has-text-grey mb-3"></i>
                 <p class="has-text-grey">No incoming swap requests.</p>
-                <p class="is-size-7 has-text-grey">When someone proposes a HAT-day swap with you, it will appear here.</p>
+                <p class="is-size-7 has-text-grey">When someone proposes an on-call day swap with you, it will appear here.</p>
             </div>
         {{end}}
     </div>
@@ -108,11 +108,11 @@
             <div class="columns">
                 <div class="column">
                     <div class="field">
-                        <label class="label">Your HAT Day to offer</label>
+                        <label class="label">Your on-call day to offer</label>
                         <div class="control has-icons-left">
                             <div class="select is-fullwidth">
                                 <select name="requester_assignment_id" required>
-                                    <option value="">Select your HAT day</option>
+                                    <option value="">Select your on-call day</option>
                                     {{range .MyAssignments}}
                                         <option value="{{.ID}}">{{.Date}}{{if .IsCover}} (cover){{end}}</option>
                                     {{end}}
@@ -126,11 +126,11 @@
                 </div>
                 <div class="column">
                     <div class="field">
-                        <label class="label">HAT Day you want</label>
+                        <label class="label">On-call day you want</label>
                         <div class="control has-icons-left">
                             <div class="select is-fullwidth">
                                 <select name="target_assignment_id" required>
-                                    <option value="">Select target HAT day</option>
+                                    <option value="">Select target on-call day</option>
                                     {{range .TargetAssignments}}
                                         <option value="{{.ID}}">{{.Date}} — {{.MemberName}}{{if .IsCover}} (cover){{end}}</option>
                                     {{end}}
@@ -162,7 +162,7 @@
     <div class="card-content">
         <div class="empty-state">
             <i class="fas fa-calendar-times fa-2x has-text-grey mb-3"></i>
-            <p class="has-text-grey">No upcoming HAT days available to swap.</p>
+            <p class="has-text-grey">No upcoming on-call days available to swap.</p>
         </div>
     </div>
 </div>
@@ -186,14 +186,14 @@
             <div class="table-container">
                 <table class="table is-fullwidth is-striped is-hoverable">
                     <caption class="is-sr-only">
-                        Other HAT-day swap requests — from, their HAT day, target member, target's HAT day, status, date, and admin actions.
+                        Other on-call day swap requests — from, their on-call day, target member, target's on-call day, status, date, and admin actions.
                     </caption>
                     <thead>
                         <tr>
                             <th scope="col">From</th>
-                            <th scope="col">Their HAT Day</th>
+                            <th scope="col">Their on-call day</th>
                             <th scope="col">Target</th>
-                            <th scope="col">Their HAT Day</th>
+                            <th scope="col">Their on-call day</th>
                             <th scope="col">Status</th>
                             <th scope="col">Date</th>
                             <th scope="col"></th>

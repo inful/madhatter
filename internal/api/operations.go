@@ -237,7 +237,7 @@ func (s *Server) registerOperations(development bool) {
 		OperationID: "create-swap",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/swaps",
-		Summary:     "Request a HAT day swap with another team member",
+		Summary:     "Request an on-call day swap with another team member",
 		Tags:        []string{"Swaps"},
 		Security: []map[string][]string{
 			{"sessionAuth": {}},
@@ -261,7 +261,7 @@ func (s *Server) registerOperations(development bool) {
 		OperationID: "accept-swap",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/swaps/{id}/accept",
-		Summary:     "Accept an incoming HAT day swap request",
+		Summary:     "Accept an incoming on-call day swap request",
 		Tags:        []string{"Swaps"},
 		Security: []map[string][]string{
 			{"sessionAuth": {}},
@@ -273,7 +273,7 @@ func (s *Server) registerOperations(development bool) {
 		OperationID: "reject-swap",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/swaps/{id}/reject",
-		Summary:     "Reject an incoming HAT day swap request",
+		Summary:     "Reject an incoming on-call day swap request",
 		Tags:        []string{"Swaps"},
 		Security: []map[string][]string{
 			{"sessionAuth": {}},
@@ -285,7 +285,7 @@ func (s *Server) registerOperations(development bool) {
 		OperationID: "cancel-swap",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/swaps/{id}/cancel",
-		Summary:     "Cancel a pending HAT day swap request",
+		Summary:     "Cancel a pending on-call day swap request",
 		Tags:        []string{"Swaps"},
 		Security: []map[string][]string{
 			{"sessionAuth": {}},

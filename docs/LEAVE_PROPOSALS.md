@@ -156,13 +156,13 @@ time.
   headcount of those days.
 * A bar per request — dashed amber while nobody has decided, green once approved, grey for
   a declined or withdrawn request — and a bar per approved leave, conference and WFH day.
-* A column marked in red is one the requests waiting for an admin would take under the floor.
+* A column marked in red is one the requests waiting for a decision would take under the floor.
   The guidance is still advisory; the chart only says what approving them would do.
 
 On `/leave/requests` a bar links to the request's row in the list below it. On
 `/admin/leave/queue` it links to the request's card, where the approve and decline actions
 are. The bars follow the status filter: with `?status=proposed` the chart shows the requests
-waiting for an admin and the absences around them, and nothing else. The chosen resolution
+waiting for a decision and the absences around them, and nothing else. The chosen resolution
 stays in the URL, so filtering and approving or declining a request return to the same view.
 
 ## Ops queries

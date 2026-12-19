@@ -266,7 +266,7 @@ type ganttColumn struct {
 	Today bool
 	// OnSite is the smallest on-site headcount of the column's days.
 	OnSite int
-	// Pending is the most requests that were waiting for an admin on
+	// Pending is the most requests that were waiting for a decision on
 	// any one day of the column.
 	Pending int
 	// BelowFloor is true when approving the requests waiting in the
@@ -564,7 +564,7 @@ func ganttRequestWhat(state string) string {
 	case ganttStateApproved:
 		return "Leave approved"
 	case ganttStateProposed:
-		return "Leave requested — waiting for an admin"
+		return "Leave requested — waiting for a decision"
 	case ganttStateDenied:
 		return "Leave declined"
 	default:

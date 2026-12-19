@@ -111,7 +111,7 @@ func TestLeaveGantt_NamesTheColumnNumbers(t *testing.T) {
 		"the headcount carries a tooltip naming it")
 	require.Contains(t, body, "on site</span>",
 		"the headcount says what it is for a screen reader")
-	require.Contains(t, body, "waiting for an admin</span>",
+	require.Contains(t, body, "waiting for a decision</span>",
 		"the queue says what it is for a screen reader")
 	require.Contains(t, body, "header carries two numbers",
 		"the help must name both numbers")

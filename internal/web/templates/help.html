@@ -34,9 +34,9 @@
             <p>Your status badge tells you where you are today:</p>
             <ul>
                 <li><strong>On-site</strong> &mdash; you're in the office.</li>
-                <li><strong>WFH</strong> &mdash; you're working from home.</li>
-                <li><strong>On leave</strong> &mdash; you reported leave for today.</li>
-                <li><strong>@conference</strong> &mdash; you're away for a conference (a leave variant).</li>
+                <li><strong>Working from home</strong> &mdash; you're working from home.</li>
+                <li><strong>Away</strong> &mdash; you reported leave for today.</li>
+                <li><strong>Conference</strong> &mdash; you're away for a conference (a leave variant).</li>
             </ul>
 
             <h4 class="title is-6 mb-2 mt-4">Weekends and holidays</h4>
@@ -47,7 +47,7 @@
             <p>If you know you'll be in the office on a future WFH day, use the "I'll be in on [date]" picker below. It only lists dates you actually have a row for, so submitting the form always withdraws the right row.</p>
 
             <h4 class="title is-6 mb-2 mt-4">"WFH today" for unforeseen circumstances</h4>
-            <p>If you need to report WFH for today (you're sick but working from home, for example), the "WFH today" entry point in the Quick Actions menu creates and settles the request inline. You'll see the outcome immediately &mdash; no waiting for the next tick. If today's on-site count has already hit the floor, the report is denied rather than auto-approved.</p>
+            <p>If you need to report WFH for today (you're sick but working from home, for example), the "WFH today" entry point in the Quick Actions menu creates and settles the request inline. You'll see the outcome immediately &mdash; no waiting for the next tick. If today's on-site count has already hit the floor, the report is declined rather than auto-approved.</p>
         </div>
     </div>
 </div>
@@ -60,23 +60,23 @@
     </header>
     <div class="card-content">
         <div class="content">
-            <p>Use WFH to submit work-from-home requests. The settlement scheduler approves or denies each request against the on-site coverage floor.</p>
+            <p>Use WFH to submit work-from-home requests. The settlement scheduler approves or declines each request against the on-site coverage floor.</p>
 
             <h4 class="title is-6 mb-2 mt-4">Your quota</h4>
             <p>Each member has a cap on WFH days per period. Ad-hoc requests and recurring weekdays count together. When your quota is full, the form blocks new requests until you withdraw an approved one.</p>
             <p>The Request WFH form shows your quota for the period containing the date you pick &mdash; not always today's period. If you've used 2 of 2 this month, you still see 2 remaining when picking a date next month.</p>
 
-            <h4 class="title is-6 mb-2 mt-4">When a request gets denied</h4>
-            <p>A request is denied only when approving it would drop the on-site headcount below the minimum. Every denial carries a human-readable reason &mdash; visible under the Denied tag on your WFH list, on the admin manage page, and in the email notification. You never see a bare "Denied" without context.</p>
+            <h4 class="title is-6 mb-2 mt-4">When a request gets declined</h4>
+            <p>A request is declined only when approving it would drop the on-site headcount below the minimum. Every decline carries a human-readable reason &mdash; visible under the Declined tag on your WFH list, on the admin manage page, and in the email notification. You never see a bare "Declined" without context.</p>
 
             <h4 class="title is-6 mb-2 mt-4">Recurring weekdays</h4>
             <p>If you have a weekday set as recurring WFH, every upcoming occurrence in the current period is treated as an approved request. Withdrawing a single occurrence frees one quota slot; the next period reverts to the configured schedule.</p>
-            <p>If you self-withdraw a recurring occurrence and then re-request the same date, the new request is treated as ad-hoc and goes through normal settlement &mdash; so it may be denied if on-site coverage is at the floor.</p>
+            <p>If you self-withdraw a recurring occurrence and then re-request the same date, the new request is treated as ad-hoc and goes through normal settlement &mdash; so it may be declined if on-site coverage is at the floor.</p>
             <p>When every weekday is set as recurring WFH, you never come on site, and your WFH days are never withdrawn automatically &mdash; not when you take leave, and not when an approved leave leaves the team short. You are not in the office to begin with, so your day would not free a seat.</p>
 
             <h4 class="title is-6 mb-2 mt-4">Withdrawing</h4>
             <p>You can withdraw an approved request any time before the WFH day itself. The button is labelled "Coming in instead" for recurring rows and "Withdraw" for ad-hoc rows &mdash; the action is the same.</p>
-            <p>You can also cancel a pending request (before settlement) from your WFH list. If you change your mind afterwards you can re-request the same date.</p>
+            <p>You can also cancel a request waiting for a decision (before settlement) from your WFH list. If you change your mind afterwards you can re-request the same date.</p>
         </div>
     </div>
 </div>
@@ -93,11 +93,11 @@
             <p>You can request any date up to the planning horizon ahead (12 months by default, set by <code>LEAVE_PLANNING_MONTHS</code>). While you pick the dates, the form shows what your request would do to the number of people on site each day, so you can pick days that do not hurt the team.</p>
             <p>Every request is visible to the whole team on the planning board, and the admin decides each one in the leave queue with the same numbers in front of them. The guidance is advice, not a rule: an admin can approve a request that leaves the team below the usual minimum, and can decline one with a reason you will see by email.</p>
             <p>You can withdraw a request that has not been decided yet, from Manage Leave.</p>
-            <p>Leave Requests lists every request the team has ever made &mdash; waiting for an admin, approved, declined or withdrawn &mdash; so you can see who is away and why at a glance. It is open to everyone, like the planning board.</p>
-            <p>Above the list is a chart of the whole planning horizon: one lane per team member, one column per day, week, month or quarter on the days the team works, the number of people on site in each column's header, and every request as a bar you can click to jump to it. A column marked in red is one the requests waiting for an admin would take under the usual minimum &mdash; the same advisory guidance the approval queue shows, column by column instead of one day at a time.</p>
+            <p>Leave Requests lists every request the team has ever made &mdash; waiting for a decision, approved, declined or withdrawn &mdash; so you can see who is away and why at a glance. It is open to everyone, like the planning board.</p>
+            <p>Above the list is a chart of the whole planning horizon: one lane per team member, one column per day, week, month or quarter on the days the team works, the number of people on site in each column's header, and every request as a bar you can click to jump to it. A column marked in red is one the requests waiting for a decision would take under the usual minimum &mdash; the same advisory guidance the approval queue shows, column by column instead of one day at a time.</p>
             <p>The chart's column header has two lines: the top line names the period above each column, and the lower line is the column's own label with the on-site and waiting counts. The labels link to another level where there is one, changing the chart's resolution and keeping your place in it. The resolution is yours to pick, from a day to a quarter, using the buttons above the chart. The whole planning horizon is always shown, whatever the resolution. The choice is remembered in the link, so you can share or bookmark the view you are looking at.</p>
             <p>If a colleague calls in sick, any authenticated user can register that absence on their behalf via the "Someone Called In Sick" form (in the user menu under Leave). The date is pinned to today; duplicates for the same person on the same day are refused. That path does not wait for approval &mdash; the person is away, and the day is already short.</p>
-            <p>Each leave record carries a type tag (Leave or Conference). Conference leave is the same as Leave except for the dashboard badge &mdash; it shows "@conference" instead of "On leave" and uses a different icon. The tag is purely cosmetic.</p>
+            <p>Each leave record carries a type tag (Leave or Conference). Conference leave is the same as Leave except for the dashboard badge &mdash; it shows "Conference" instead of "Away" and uses a different icon. The tag is purely cosmetic.</p>
         </div>
     </div>
 </div>
@@ -126,7 +126,7 @@
         <div class="content">
             <p>Use Swaps to request exchanging your HAT day with another teammate.</p>
             <p>Incoming requests can be accepted or rejected. Expired requests are automatically cleaned up and cannot be accepted.</p>
-            <p>You can cancel your own pending requests before they are accepted.</p>
+            <p>You can cancel your own requests before they are accepted.</p>
         </div>
     </div>
 </div>

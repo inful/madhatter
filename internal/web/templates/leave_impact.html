@@ -26,7 +26,7 @@
                 {{if eq .Verdict "below-floor"}}
                     <span class="tag is-danger">below floor</span>
                 {{else if eq .Verdict "warn"}}
-                    <span class="tag is-warning">{{.PendingOthers}} more pending</span>
+                    <span class="tag is-warning">{{.PendingOthers}} more waiting for a decision</span>
                 {{else}}
                     <span class="tag is-success">ok</span>
                 {{end}}

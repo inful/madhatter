@@ -665,14 +665,14 @@ func TestQuickActions_WFHTodayEntry_HiddenWhenNotEligible(t *testing.T) {
 			name: "user is currently WFH",
 			data: map[string]any{
 				"CanReportWFHToday":         true,
-				"CurrentUserPresenceStatus": "WFH",
+				"CurrentUserPresenceStatus": "Working from home",
 			},
 		},
 		{
 			name: "user is on leave",
 			data: map[string]any{
 				"CanReportWFHToday":         true,
-				"CurrentUserPresenceStatus": "On leave",
+				"CurrentUserPresenceStatus": "Away",
 			},
 		},
 		{
@@ -1147,8 +1147,8 @@ func TestDashboard_HATBanner(t *testing.T) {
 		body := w.Body.String()
 		assert.Contains(t, body, `<span class="hat-banner-header-name">Bob</span>`,
 			"header must show the cover's name as the on-call person")
-		assert.Contains(t, body, "Alice on leave",
-			"header must show the primary's name in the on-leave status note")
+		assert.Contains(t, body, "Alice is away",
+			"header must show the primary's name in the away status note")
 	})
 
 	t.Run("says nobody is covering when the rota has no cover", func(t *testing.T) {
@@ -1511,7 +1511,7 @@ func TestDashboard_AdminMarkedWFHChip_RendersIsLinkClass(t *testing.T) {
 			"User":                      map[string]any{"Email": "alice@example.com", "Name": "Alice"},
 			"IsAdmin":                   false,
 			"Template":                  "dashboard",
-			"CurrentUserPresenceStatus": "WFH",
+			"CurrentUserPresenceStatus": "Working from home",
 			"IsAdminMarkedWFH":          true,
 		}
 
@@ -1520,10 +1520,10 @@ func TestDashboard_AdminMarkedWFHChip_RendersIsLinkClass(t *testing.T) {
 
 		body := w.Body.String()
 		assert.Contains(t, body,
-			`<span class="tag is-link is-light" title="Marked by admin as WFH"><i class="fas fa-home mr-1"></i> WFH</span>`,
+			`<span class="tag is-link is-light" title="Marked by admin as WFH"><i class="fas fa-home mr-1"></i> Working from home</span>`,
 			"admin-marked WFH chip must render with is-link class and the hover tooltip")
 		assert.NotContains(t, body,
-			`<span class="tag is-info is-light"><i class="fas fa-home mr-1"></i> WFH</span>`,
+			`<span class="tag is-info is-light"><i class="fas fa-home mr-1"></i> Working from home</span>`,
 			"the regular is-info span form must not render when the chip is admin-marked")
 	})
 
@@ -1532,7 +1532,7 @@ func TestDashboard_AdminMarkedWFHChip_RendersIsLinkClass(t *testing.T) {
 			"User":                      map[string]any{"Email": "alice@example.com", "Name": "Alice"},
 			"IsAdmin":                   false,
 			"Template":                  "dashboard",
-			"CurrentUserPresenceStatus": "WFH",
+			"CurrentUserPresenceStatus": "Working from home",
 			"IsAdminMarkedWFH":          false,
 		}
 
@@ -1541,7 +1541,7 @@ func TestDashboard_AdminMarkedWFHChip_RendersIsLinkClass(t *testing.T) {
 
 		body := w.Body.String()
 		assert.Contains(t, body,
-			`<span class="tag is-info is-light"><i class="fas fa-home mr-1"></i> WFH</span>`,
+			`<span class="tag is-info is-light"><i class="fas fa-home mr-1"></i> Working from home</span>`,
 			"user-requested WFH chip must render with is-info class (the original behavior)")
 		assert.NotContains(t, body,
 			`is-link is-light" title="Marked by admin as WFH"`,
@@ -1624,10 +1624,10 @@ func TestWFHListPage_DenialReason_RendersUnderStatus(t *testing.T) {
 
 	body := w.Body.String()
 	assert.Contains(t, body,
-		`<span class="tag is-danger is-light"><i class="fas fa-times mr-1"></i> Denied</span>`,
-		"the Denied status tag must render in the danger (red) style")
+		`<span class="tag is-danger is-light"><i class="fas fa-times mr-1"></i> Declined</span>`,
+		"the Declined status tag must render in the danger (red) style")
 	assert.Contains(t, body, reason,
-		"the denial reason must render verbatim under the Denied tag so the user can read it")
+		"the denial reason must render verbatim under the Declined tag so the user can read it")
 	// The reason is rendered as a small grey block under the
 	// status tag (not inside the <td>'s preceding content), so
 	// assert it appears within the same <td> as the Denied tag.

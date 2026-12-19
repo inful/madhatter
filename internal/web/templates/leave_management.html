@@ -20,7 +20,7 @@
     <header class="card-header">
         <p class="card-header-title">
             <i class="fas fa-hourglass-half mr-2"></i>
-            {{if .IsAdmin}}Pending Leave Requests{{else}}My Leave Requests{{end}}
+            {{if .IsAdmin}}Leave Requests Waiting for a Decision{{else}}My Leave Requests{{end}}
         </p>
     </header>
     <div class="card-content">
@@ -118,11 +118,11 @@
                             <td>
                                 {{if eq .Leave.Status "pending"}}
                                     <span class="tag is-warning">
-                                        <i class="fas fa-clock mr-1"></i> Pending
+                                        <i class="fas fa-clock mr-1"></i> Awaiting cover
                                     </span>
                                 {{else if eq .Leave.Status "assigned"}}
                                     <span class="tag is-success">
-                                        <i class="fas fa-check mr-1"></i> Assigned
+                                        <i class="fas fa-check mr-1"></i> Cover assigned
                                     </span>
                                 {{else}}
                                     <span class="tag is-info">{{.Leave.Status}}</span>

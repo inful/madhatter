@@ -40,7 +40,7 @@
                         <i class="fas fa-people-group mr-1 has-text-link" title="Conference" aria-label="Conference"></i>
                     {{end}}
                     {{if eq .Request.Status "proposed"}}
-                        <span class="tag is-warning is-light">Waiting for an admin</span>
+                        <span class="tag is-warning is-light">Waiting for a decision</span>
                     {{else if eq .Request.Status "approved"}}
                         <span class="tag is-success is-light">Approved</span>
                     {{else if eq .Request.Status "denied"}}
@@ -84,7 +84,7 @@
 
 <div class="notification is-info is-light mb-4">
     <i class="fas fa-info-circle mr-2"></i>
-    Every leave request, whoever asked for it and whatever became of it. {{.PendingCount}} waiting for an admin, {{.ApprovedCount}} approved, {{.DeniedCount}} declined.
+    Every leave request, whoever asked for it and whatever became of it. {{.PendingCount}} waiting for a decision, {{.ApprovedCount}} approved, {{.DeniedCount}} declined.
 </div>
 
 {{template "leave_gantt" .Gantt}}
@@ -105,7 +105,7 @@
                 <div class="select">
                     <select id="request-status" name="status" data-auto-submit>
                         <option value="" {{if eq .Status ""}}selected{{end}}>All</option>
-                        <option value="proposed" {{if eq .Status "proposed"}}selected{{end}}>Waiting for an admin</option>
+                        <option value="proposed" {{if eq .Status "proposed"}}selected{{end}}>Waiting for a decision</option>
                         <option value="approved" {{if eq .Status "approved"}}selected{{end}}>Approved</option>
                         <option value="denied" {{if eq .Status "denied"}}selected{{end}}>Declined</option>
                         <option value="cancelled" {{if eq .Status "cancelled"}}selected{{end}}>Withdrawn</option>

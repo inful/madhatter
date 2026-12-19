@@ -25,21 +25,24 @@ index is the only thing that is persisted.
 
 ### R1 — the original (rostered) HAT
 
-The state is one row in `r1_rotation_state`: `(last_date, last_index)`, the date of the last
-original assignment written and the slot of the member on it
+The state is one row in `r1_rotation_state`: `(last_date, last_index, last_member_id)`, the date of
+the last original assignment written, the slot of the member on it, and the member themselves
 (`migrations/000018_add_r1_rotation_state.up.sql:9-12`,
-`internal/database/sqlc/queries/r1_rotation_state.sql:13-26`). The table is constrained to one row
+`migrations/000034_add_r1_rotation_member.up.sql:1-22`,
+`internal/database/sqlc/queries/r1_rotation_state.sql:13-30`). The table is constrained to one row
 (`id = 1`), which is what migration `000030` fixed — before that, every write appended a row and the
 keyless read always returned the *oldest* one, freezing the anchor at the first day ever written
 (`migrations/000030_fix_r1_rotation_state.up.sql:1-27`).
 
-The slot for a later date is the stored slot plus the number of working days in between:
+The rotation follows the **member**, not the slot: the slot of the anchor member in the *current*
+member list, plus the number of working days in between. The stored slot is the fallback for an
+anchor member who has left the team.
 
 ```go
-// internal/rota/engine.go:671-673
+// internal/rota/engine.go:735-741
 case currentDate.After(lastDate):
 	delta := e.workingDaysBetween(lastDate, currentDate)
-	return modNonNegative(lastIndex+delta, teamSize), nil
+	return anchorIndex(anchor, lastIndex, delta, teamSize), nil
 ```
 
 and a working day is a weekday that is not a holiday:
@@ -52,7 +55,7 @@ for d := from; d.Before(to); d = d.AddDate(0, 0, 1) {
 }
 ```
 
-So **R1 advances by exactly one slot per working day**. The state is written only after a
+So **R1 advances by exactly one person per working day**. The state is written only after a
 successful assignment write, so a failed write leaves the anchor untouched and a retry picks up at
 the same slot:
 
@@ -118,13 +121,44 @@ checkpoint and nothing else (`internal/rota/reassign.go:51-57`).
 | Weekends and public holidays do not consume a rotation slot | **Yes** | `internal/rota/engine.go:129-131` (holidays skipped), `internal/rota/engine.go:684-693` (holidays not counted) | A holiday added *after* the anchor shifts the not-yet-generated days by one slot — a one-off phase shift, not a fairness loss |
 | With a fixed roster, nobody does two HAT days in a row | **Yes** | measured: longest run of 1 over 262 business days; `internal/rota/consecutive_hat_test.go:22-60` allows at most two in a row when two of four members are on leave | The first working day after a member joins |
 | A joining member gets a full share straight away (no ramp-up) | **Yes** | `internal/rota/engine.go:90` (roster read per call), `internal/rota/engine.go:139-143` | — |
-| A joining member does **not** make anybody do two days in a row | **No** | `internal/rota/engine.go:667-673` with the changed team size; measured: the last person on duty works the next day as well | The new member sorts at or before the slot of the person who was on duty when they joined |
+| A joining member does **not** make anybody do two days in a row | **Yes, since v0.46.3** | the anchor is the member, not the slot (`migrations/000034_add_r1_rotation_member.up.sql`); measured: the longest run is 1 at every team size | — |
 | A departing member does not make anybody do two days in a row | **Yes** | measured: longest run of 1 across a removal | — |
-| A departing member does not leave anybody waiting longer than their share | **No** | measured: one member waited 8 business days for their next day in a 4-person team (fair spacing: 4) | The member whose slot the change passes over |
+| A departing member does not leave anybody waiting longer than their share | **Yes, since v0.46.3** | the anchor is the member, not the slot; measured: every member waits exactly their fair spacing | — |
 | Regenerating the schedule reproduces the same rota | **Yes** | `internal/rota/regenerate_test.go:13-73`; measured: identical rota, whole range and sub-range | The roster or the holiday calendar changed since the original generation |
 | A re-deploy (the startup `ReassignCovers`) does not move the HAT | **Yes** | `internal/rota/engine.go:944-951`, `internal/rota/reassign_keeps_cover_test.go:59-98`; measured over three consecutive runs | The cover's member can no longer serve (left the team, or is on leave that day) |
 | Covers are shared fairly over a long run | **No** | `internal/rota/engine.go:518-525`: the step is the number of working days *between two covers*, modulo the team size; measured: one colleague covered every one of 4 days | The gap between two covers is a multiple of the team size |
 | The R1 anchor always points at the last day written | **No** | `internal/rota/engine.go:240`, `internal/rota/engine.go:253` write `currentDate` with no ordering check; measured: the anchor moved from 2024-02-09 back to 2024-02-06 when a hole in the middle was refilled | A hole in the middle of the schedule is refilled (see *Re-generation and re-deployment*) |
+
+---
+
+## The strategy (as of v0.46.3)
+
+Two rules remove the consecutive HAT days, and neither costs fairness.
+
+**The rotation follows the person, not the slot.** The anchor used to be a slot number in the
+alphabetical member list, so a roster change shifted what every slot meant: the person on duty the
+day before a colleague joined was the person on duty the day after, and the member whose slot the
+change passed over waited twice their fair spacing. The anchor is now the member, and the slot is
+derived from the current list at read time, so a roster change is a no-op for the rotation.
+
+**A cover skips the people who are on duty next door.** A cover lands next to somebody's own rota
+day often enough to matter: the cover day is one working day before or after the cover's own day,
+so they are on duty two days running. The picker now skips the members who are on duty the day
+before or the day after, and falls back to the first one who is free when the team is too small to
+have an alternative.
+
+Measured by the fairness harness, over nine team sizes (2, 3, 4, 5, 6, 8, 10, 12, 13):
+
+| Scenario | Before | After |
+| --- | --- | --- |
+| A member joins | longest run 2, wait up to 2× the fair spacing | longest run **1**, wait the fair spacing |
+| A member leaves | one member waited twice their new spacing | every member waits the fair spacing |
+| Churn (one in, one out every two months) | wait up to 2× the fair spacing | wait the fair spacing |
+| Leave week by week | longest run 2 | longest run **1** (2 in a team of three, where there is no alternative) |
+| A month-long leave | longest run 2 | longest run **1** (2 in a team of three) |
+
+The rota's own distribution is unchanged: the spread inside every stretch with a constant roster is
+1 at every size, before and after. The duty spread is the same or smaller.
 
 ---
 
@@ -581,35 +615,46 @@ four-person team.
 covers — i.e. count *covers*, not days. The anchor would need to remember the number of covers
 issued, not the calendar distance between them.
 
-### 2. A joining member makes the last person on duty work two days in a row
+### 2. A joining member makes the last person on duty work two days in a row — **fixed in v0.46.3**
 
-**Mechanism.** The slot list shifts when the roster changes, and the modulus changes with it
-(`internal/rota/engine.go:667-673`). For a join at or before the last person's slot, the next
-working day's slot resolves to the same person again.
+**Mechanism (before).** The slot list shifts when the roster changes, and the modulus changes with
+it (`internal/rota/engine.go:671-673`). For a join at or before the last person's slot, the next
+working day's slot resolved to the same person again.
 
-**Cost.** One person does two consecutive HAT days (measured: Erin on Friday 2024-06-28 and Monday
-2024-07-01), and every other member waits one business day longer than before.
+**Cost (before).** One person did two consecutive HAT days (measured: Erin on Friday 2024-06-28 and
+Monday 2024-07-01), and every other member waited one business day longer than before.
 
-**Fix shape.** Key the anchor to a member ID rather than a slot number, and re-derive the slot from
-the current roster at read time. That makes a roster change a no-op for the rotation.
+**Fix.** The anchor is the member, not the slot: `r1_rotation_state.last_member_id` holds who was on
+duty, and the slot is derived from the current roster at read time
+(`migrations/000034_add_r1_rotation_member.up.sql`, `internal/rota/engine.go:735-741`). A roster
+change is now a no-op for the rotation. Measured: the longest run is 1 at every team size, and no
+member waits longer than their fair spacing.
 
-### 3. A departing member's departure lands unevenly
+### 3. A departing member's departure lands unevenly — **fixed in v0.46.3**
 
-**Mechanism.** The modulus change plus the slot shift (`internal/rota/engine.go:667-673`). The
-member whose slot the change passes over waits twice their new fair spacing (measured: Alice waited
-8 business days for her next day in a four-person team whose fair spacing is 4).
+**Mechanism (before).** The modulus change plus the slot shift. The member whose slot the change
+passed over waited twice their new fair spacing (measured: Alice waited 8 business days for her next
+day in a four-person team whose fair spacing is 4).
 
-**Cost.** One member eats the whole cost of the departure; the others are unaffected.
+**Cost (before).** One member ate the whole cost of the departure; the others were unaffected.
+
+**Fix.** The same member anchor: the rotation continues from the person who was on duty, in the
+current list, so nobody is skipped over. Measured: every member waits exactly their fair spacing,
+at every team size.
 
 ### 4. Refilling a hole after a member deletion scrambles the local pattern
 
 **Mechanism.** `RegenerateSchedule` and the gap-fill both re-derive deleted days by walking
 backwards from an anchor that still refers to the old team size
-(`internal/rota/engine.go:675-678`). The anchor's date also moves backwards
+(`internal/rota/engine.go:735-741`). The anchor's date also moves backwards
 (`internal/rota/engine.go:240`).
 
 **Cost.** Two pairs of consecutive HAT days appeared in the measured example, and the anchor ended
 up three days earlier than it started. The totals stayed fair.
+
+**Not re-measured since v0.46.3.** The anchor now holds the member as well as the slot, so the
+backwards walk derives from the current roster. The scenario is not in the fairness harness yet, so
+the numbers above are from before the change.
 
 ### 5. A day with no possible cover leaves the absent member as the person on duty
 

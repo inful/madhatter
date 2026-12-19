@@ -674,6 +674,10 @@ A PR is incomplete if a code change ships without its documentation. The CI / li
 - Read the report before and after a change: `go test ./internal/rota/ -run TestFairnessReport -v`.
   Accept new numbers deliberately: `go test ./internal/rota/ -run TestFairness -update`.
 - The cost side of the same change: `go test ./internal/rota/ -bench . -benchmem`.
+- The rota follows the **member** who was on duty, not a slot number in the alphabetical list
+  (`r1_rotation_state.last_member_id`, migration `000034`): a roster change must not hand anybody a
+  second day in a row, and a cover must not land next to somebody's own day. Both rules are measured
+  by the harness.
 
 ### Test Data
 - Use test database or in-memory SQLite

@@ -292,8 +292,12 @@ func (sm *ScheduleMaintenance) HandleLeaveChange(ctx context.Context, leaveID st
 		return err
 	}
 
-	// Then assign covers for the updated leave if still active
-	return sm.engine.AssignCoversForLeave(ctx, leaveID)
+	// Then assign the covers for the whole active leave set, walked
+	// in a defined order. Assigning only this leave would make the
+	// split of the cover work depend on the order the leave requests
+	// arrived in: the rotation is a sequence, and each leave reads
+	// whatever the previous one left behind.
+	return sm.engine.AssignCoversForActiveLeaves(ctx)
 }
 
 // HandleLeaveDelete deletes a leave record and restores the original schedule for

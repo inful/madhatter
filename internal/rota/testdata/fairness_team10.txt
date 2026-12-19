@@ -129,15 +129,15 @@ window:   2024-01-01 .. 2024-12-31   working days: 262   members seen: 10
 
   member       on duty  rostered  covers  longest run  longest skip
   Alice             28        27       1            1             9
-  Bob               26        27       0            1            19
-  Carol             26        26       0            1             9
-  Dave              26        26       1            1            19
+  Bob               27        27       1            1            19
+  Carol             27        26       1            1             9
+  Dave              25        26       0            1            19
   Erin              26        26       0            1             9
-  Frank             27        26       1            1             9
+  Frank             26        26       0            1             9
   Grace             25        26       0            1            19
   Heidi             26        26       0            1             9
-  Ivan              26        26       1            1            19
-  Judy              26        26       0            1             9
+  Ivan              25        26       0            1            19
+  Judy              27        26       1            1             9
 
   segments (roster constant within each):
     2024-01-01 .. 2024-12-31  roster 10  duty days 262  fair share 26.2
@@ -151,8 +151,8 @@ window:   2024-03-04 .. 2024-03-29   working days: 20   members seen: 10
   member       on duty  rostered  covers  longest run  longest skip
   Alice              0         2       0            0             0
   Bob                2         2       0            1             9
-  Carol              4         2       2            1             7
-  Dave               2         2       0            1             9
+  Carol              3         2       1            1             9
+  Dave               3         2       1            1             6
   Erin               2         2       0            1             9
   Frank              2         2       0            1             9
   Grace              2         2       0            1             9
@@ -162,6 +162,6 @@ window:   2024-03-04 .. 2024-03-29   working days: 20   members seen: 10
 
   segments (roster constant within each):
     2024-03-04 .. 2024-03-29  roster 10  duty days 20  fair share 2.0
-      rostered: min 2  max 2  spread 0    duty: min 0  max 4  spread 4
+      rostered: min 2  max 2  spread 0    duty: min 0  max 3  spread 3
 
   longest run 1 working day(s)   longest skip 9 working day(s)

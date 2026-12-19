@@ -35,7 +35,7 @@ Status legend: **Current** — verified against the code on 2026-09-28 · **Hist
 | [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md) | Operators + devs | 257 | 2026-09-28 | Current |
 | [docs/ASSIGNED_WFH.md](docs/ASSIGNED_WFH.md) | Users + admins | 175 | 2026-09-04 | Current |
 | [docs/LEAVE_PROPOSALS.md](docs/LEAVE_PROPOSALS.md) | Users + admins + ops | 156 | 2026-12-14 | Current |
-| [docs/ROTATION_FAIRNESS.md](docs/ROTATION_FAIRNESS.md) | Operators + devs | 852 | 2026-12-19 | Current |
+| [docs/ROTATION_FAIRNESS.md](docs/ROTATION_FAIRNESS.md) | Operators + devs | 860 | 2026-12-19 | Current |
 | [plans/assigned-wfh-plan.md](plans/assigned-wfh-plan.md) | Mixed | 700 | 2026-09-03 | Live (status-tracked plan) |
 | [internal/database/sqlc/queries/USAGE.md](internal/database/sqlc/queries/USAGE.md) | Developers | 60 | 2025-09-05 | Current |
 | [HOLIDAY_IMPLEMENTATION.md](HOLIDAY_IMPLEMENTATION.md) | Developers + ops | 278 | 2026-09-28 | Current (see "Notes" below) |

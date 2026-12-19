@@ -258,9 +258,9 @@ func TestEngine_AssignCoversForLeave_MultiDayLeave(t *testing.T) {
 	// Add team members
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
-	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	_, err = db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
-	_, err = db.AddTeamMember(ctx, "Charlie", "charlie@example.com", nil)
+	charlieID, err := db.AddTeamMember(ctx, "Charlie", "charlie@example.com", nil)
 	require.NoError(t, err)
 
 	engine := NewEngine(db)
@@ -307,7 +307,10 @@ func TestEngine_AssignCoversForLeave_MultiDayLeave(t *testing.T) {
 	for _, a := range thuAssignments {
 		if a.IsCover {
 			thuCoverFound = true
-			require.Equal(t, bobID, a.MemberID, "Cover should be Bob on scheduled leave day")
+			// Charlie covers rather than Bob: Bob is on the rota on
+			// Friday, and a cover in front of somebody's own day is
+			// three days on duty in that week.
+			require.Equal(t, charlieID, a.MemberID, "Charlie should cover: Bob is on the rota the next day")
 			require.NotNil(t, a.OriginalAssignmentID)
 		}
 	}
@@ -678,7 +681,7 @@ func TestEngine_findCover_SkipsOnLeave(t *testing.T) {
 	// the cover. (The old "start at startIndex+1" behavior would have
 	// returned Charlie, but the new rotation index points directly at
 	// the person who should cover, so we start at startIndex.)
-	cover, err := engine.findCover(members, leaves, 0, nil)
+	cover, err := engine.findCover(members, leaves, 0, nil, nil)
 	require.NoError(t, err)
 	require.Equal(t, aliceID, cover.ID)
 }
@@ -707,7 +710,7 @@ func TestEngine_findCover_WrapsAround(t *testing.T) {
 	// Start from Bob (index 1). The new rotation index points directly
 	// at the cover, so starting at index 1 returns Bob (the old
 	// "start at startIndex+1" behavior would have wrapped to Alice).
-	cover, err := engine.findCover(members, leaves, 1, nil)
+	cover, err := engine.findCover(members, leaves, 1, nil, nil)
 	require.NoError(t, err)
 	require.Equal(t, bobID, cover.ID)
 }

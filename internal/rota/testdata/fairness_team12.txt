@@ -138,17 +138,17 @@ scenario: covers
 window:   2024-01-01 .. 2024-12-31   working days: 262   members seen: 12
 
   member       on duty  rostered  covers  longest run  longest skip
-  Alice             21        22       0            1            23
-  Bob               22        22       0            1            11
-  Carol             23        22       1            1            11
+  Alice             22        22       1            1            23
+  Bob               23        22       1            1            11
+  Carol             22        22       0            1            11
   Dave              21        22       0            1            23
   Erin              22        22       0            1            11
-  Frank             23        22       1            1            11
+  Frank             22        22       0            1            11
   Grace             21        22       0            1            23
   Heidi             22        22       0            1            11
-  Ivan              23        22       1            1            11
+  Ivan              22        22       0            1            11
   Judy              21        22       0            1            23
-  Karl              21        21       0            1            11
+  Karl              22        21       1            1            11
   Lena              22        21       1            1            11
 
   segments (roster constant within each):
@@ -163,8 +163,8 @@ window:   2024-03-04 .. 2024-03-29   working days: 20   members seen: 12
   member       on duty  rostered  covers  longest run  longest skip
   Alice              0         2       0            0             0
   Bob                2         2       0            1            11
-  Carol              4         2       2            1             9
-  Dave               2         2       0            1            11
+  Carol              3         2       1            1            11
+  Dave               3         2       1            1             8
   Erin               2         2       0            1            11
   Frank              2         2       0            1            11
   Grace              2         2       0            1            11
@@ -176,6 +176,6 @@ window:   2024-03-04 .. 2024-03-29   working days: 20   members seen: 12
 
   segments (roster constant within each):
     2024-03-04 .. 2024-03-29  roster 12  duty days 20  fair share 1.7
-      rostered: min 1  max 2  spread 1    duty: min 0  max 4  spread 4
+      rostered: min 1  max 2  spread 1    duty: min 0  max 3  spread 3
 
   longest run 1 working day(s)   longest skip 11 working day(s)

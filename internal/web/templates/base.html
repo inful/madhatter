@@ -873,29 +873,29 @@
                 <span>Menu</span>
             </button>
             <div class="app-nav-menu" id="appNavMenu">
-                <a href="/" class="app-nav-item"{{navCurrent "/"}}>
+                <a href="/" class="app-nav-item"{{navCurrent $ "/"}}>
                     <i class="fas fa-calendar-check mr-2"></i> Dashboard
                 </a>
-                <a href="/leave/manage" class="app-nav-item"{{navCurrent "/leave/manage"}}>
+                <a href="/leave/manage" class="app-nav-item"{{navCurrent $ "/leave/manage"}}>
                     <i class="fas fa-plane-departure mr-2"></i> My leave
                 </a>
-                <a href="/leave/requests" class="app-nav-item"{{navCurrent "/leave/requests"}}>
+                <a href="/leave/requests" class="app-nav-item"{{navCurrent $ "/leave/requests"}}>
                     <i class="fas fa-list-check mr-2"></i> Requests
                 </a>
-                <a href="/swaps" class="app-nav-item"{{navCurrent "/swaps"}}>
+                <a href="/swaps" class="app-nav-item"{{navCurrent $ "/swaps"}}>
                     <i class="fas fa-exchange-alt mr-2"></i> Swaps
                     {{if .PendingSwapCount}}
                         <span class="tag is-danger is-small ml-2">{{.PendingSwapCount}}</span>
                     {{end}}
                 </a>
-                <a href="/wfh" class="app-nav-item"{{navCurrent "/wfh"}}
+                <a href="/wfh" class="app-nav-item"{{navCurrent $ "/wfh"}}
                     {{if .CurrentUserWFHQuotaExhausted}}title="WFH quota is used. Visit the WFH page to withdraw an approved request and free a slot."{{end}}>
                     <i class="fas fa-house-laptop mr-2"></i> WFH
                 </a>
-                <a href="/calendar" class="app-nav-item"{{navCurrent "/calendar"}}>
+                <a href="/calendar" class="app-nav-item"{{navCurrent $ "/calendar"}}>
                     <i class="fas fa-calendar-alt mr-2"></i> Calendar
                 </a>
-                <a href="/help" class="app-nav-item"{{navCurrent "/help"}}>
+                <a href="/help" class="app-nav-item"{{navCurrent $ "/help"}}>
                     <i class="fas fa-book mr-2"></i> Help
                 </a>
                 {{if .IsAdmin}}
@@ -910,26 +910,26 @@
                             <i class="fas fa-shield-alt mr-2"></i> Admin
                         </button>
                         <div class="app-nav-admin-menu" id="appNavAdminMenu">
-                            <a href="/team" class="app-nav-item"{{navCurrent "/team"}}>
+                            <a href="/team" class="app-nav-item"{{navCurrent $ "/team"}}>
                                 <i class="fas fa-users mr-2"></i> Team
                             </a>
-                            <a href="/schedule/generate" class="app-nav-item"{{navCurrent "/schedule/generate"}}>
+                            <a href="/schedule/generate" class="app-nav-item"{{navCurrent $ "/schedule/generate"}}>
                                 <i class="fas fa-calendar-plus mr-2"></i> Schedule
                             </a>
-                            <a href="/admin/leave/queue" class="app-nav-item"{{navCurrent "/admin/leave/queue"}}>
+                            <a href="/admin/leave/queue" class="app-nav-item"{{navCurrent $ "/admin/leave/queue"}}>
                                 <i class="fas fa-inbox mr-2"></i> Approve Leave
-                                {{with pendingLeaveCount}}<span class="tag is-danger is-small ml-2">{{.}}</span>{{end}}
+                                {{with pendingLeaveCount $}}<span class="tag is-danger is-small ml-2">{{.}}</span>{{end}}
                             </a>
-                            <a href="/admin/wfh" class="app-nav-item"{{navCurrent "/admin/wfh"}}>
+                            <a href="/admin/wfh" class="app-nav-item"{{navCurrent $ "/admin/wfh"}}>
                                 <i class="fas fa-house-laptop mr-2"></i> Manage WFH
                             </a>
-                            <a href="/calendar/subscriptions" class="app-nav-item"{{navCurrent "/calendar/subscriptions"}}>
+                            <a href="/calendar/subscriptions" class="app-nav-item"{{navCurrent $ "/calendar/subscriptions"}}>
                                 <i class="fas fa-rss mr-2"></i> Subscriptions
                             </a>
-                            <a href="/admin/database/backup" class="app-nav-item"{{navCurrent "/admin/database/backup"}}>
+                            <a href="/admin/database/backup" class="app-nav-item"{{navCurrent $ "/admin/database/backup"}}>
                                 <i class="fas fa-database mr-2"></i> Backup DB
                             </a>
-                            <a href="/admin/database/restore" class="app-nav-item"{{navCurrent "/admin/database/restore"}}>
+                            <a href="/admin/database/restore" class="app-nav-item"{{navCurrent $ "/admin/database/restore"}}>
                                 <i class="fas fa-upload mr-2"></i> Validate Restore
                             </a>
                         </div>
@@ -958,14 +958,14 @@
 */}}
 {{define "leave_pages_nav"}}
 <nav class="leave-pages-nav mb-3" aria-label="Leave views">
-    <a class="button is-small is-light" href="/leave/planning"{{navCurrent "/leave/planning"}}>
+    <a class="button is-small is-light" href="/leave/planning"{{navCurrent $ "/leave/planning"}}>
         <i class="fas fa-calendar-days mr-1"></i> Planning board
     </a>
-    <a class="button is-small is-light" href="/leave/requests"{{navCurrent "/leave/requests"}}>
+    <a class="button is-small is-light" href="/leave/requests"{{navCurrent $ "/leave/requests"}}>
         <i class="fas fa-list-check mr-1"></i> All requests
     </a>
     {{if .IsAdmin}}
-    <a class="button is-small is-light" href="/admin/leave/queue"{{navCurrent "/admin/leave/queue"}}>
+    <a class="button is-small is-light" href="/admin/leave/queue"{{navCurrent $ "/admin/leave/queue"}}>
         <i class="fas fa-inbox mr-1"></i> Approval queue
     </a>
     {{end}}

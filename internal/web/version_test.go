@@ -33,7 +33,7 @@ func TestVersionFuncMapRenders(t *testing.T) {
 		version.Commit = ""
 
 		var out string
-		require.NoError(t, tmpl.ExecuteTemplate(&stringWriter{&out}, "version_footer_test", nil))
+		require.NoError(t, tmpl.Template.ExecuteTemplate(&stringWriter{&out}, "version_footer_test", nil))
 		// The template should at minimum contain a non-empty
 		// version string. With Version="" the fallback fires
 		// and we get "dev".
@@ -45,7 +45,7 @@ func TestVersionFuncMapRenders(t *testing.T) {
 		version.Commit = ""
 
 		var out string
-		require.NoError(t, tmpl.ExecuteTemplate(&stringWriter{&out}, "version_footer_test", nil))
+		require.NoError(t, tmpl.Template.ExecuteTemplate(&stringWriter{&out}, "version_footer_test", nil))
 		assert.Contains(t, out, "v0.32.3")
 	})
 
@@ -54,7 +54,7 @@ func TestVersionFuncMapRenders(t *testing.T) {
 		version.Commit = "abc1234"
 
 		var out string
-		require.NoError(t, tmpl.ExecuteTemplate(&stringWriter{&out}, "version_footer_test", nil))
+		require.NoError(t, tmpl.Template.ExecuteTemplate(&stringWriter{&out}, "version_footer_test", nil))
 		// html/template HTML-escapes the '+' to '&#43;' in text
 		// context. The visually-rendered output is still 'v0.32.3
 		// +abc1234' for the user; assert the parts separately so

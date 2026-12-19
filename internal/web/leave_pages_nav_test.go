@@ -26,14 +26,11 @@ func TestLeavePages_CrossLinkEachOther(t *testing.T) {
 	render := func(handler http.HandlerFunc, path string, admin bool) string {
 		req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
 		req = withUser(req, "admin@example.com", "Admin", admin)
-		// The template helpers read the request the middleware keeps
-		// in flight to know which page is being rendered. The test
-		// calls the handler directly, so it stands in for the
-		// middleware here.
-		setCurrentRequest(req)
-		defer clearCurrentRequest()
+		// The template layer reads the request being rendered from
+		// the writer the middleware carries it on. The test calls the
+		// handler directly, so it stands in for the middleware here.
 		rr := httptest.NewRecorder()
-		handler(rr, req)
+		handler(&requestWriter{ResponseWriter: rr, r: req}, req)
 		require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
 		return rr.Body.String()
 	}

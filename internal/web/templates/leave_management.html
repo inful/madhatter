@@ -62,7 +62,7 @@
                         <td>{{.Proposal.EndDate}}</td>
                         <td>
                             <form method="POST" action="/leave/proposals/{{.Proposal.ID}}/cancel">
-                                <input type="hidden" name="csrf_token" value="{{ csrfToken }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrfToken $ }}">
                                 {{/*
                                     The button says what it withdraws, and
                                     the confirmation names the request:
@@ -154,7 +154,7 @@
                                     </button>
                                     <form method="POST" action="/leave/{{.Leave.ID}}/delete" style="display: inline;"
                                           data-confirm="Delete {{.MemberName}}'s leave from {{.Leave.StartDate.Format "2006-01-02"}} to {{.Leave.EndDate.Format "2006-01-02"}}?">
-                                    <input type="hidden" name="csrf_token" value="{{ csrfToken }}">
+                                    <input type="hidden" name="csrf_token" value="{{ csrfToken $ }}">
                                         <button type="submit" class="button is-small is-danger is-light"
                                                 title="Delete {{.MemberName}}'s leave, {{.Leave.StartDate.Format "2006-01-02"}} to {{.Leave.EndDate.Format "2006-01-02"}}"
                                                 aria-label="Delete {{.MemberName}}'s leave, {{.Leave.StartDate.Format "2006-01-02"}} to {{.Leave.EndDate.Format "2006-01-02"}}">
@@ -189,7 +189,7 @@
             <button class="delete" aria-label="close" data-close-modal></button>
         </header>
         <form id="editForm" method="POST">
-        <input type="hidden" name="csrf_token" value="{{ csrfToken }}">
+        <input type="hidden" name="csrf_token" value="{{ csrfToken $ }}">
             <section class="modal-card-body">
                 {{if .IsAdmin}}
                 <div class="field">

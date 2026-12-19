@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"net/http"
 	"time"
 
 	"github.com/inful/madhatter/internal/envutil"
@@ -15,7 +16,36 @@ import (
 //go:embed templates/*.html
 var templateFS embed.FS
 
-func parseTemplates() (*template.Template, error) {
+// pageTemplates wraps the parsed templates so that a render can fill
+// the page's data map with the values that belong to the request the
+// page is being rendered for: the CSRF token, the current path and
+// the pending leave count.
+//
+// The values are read from the request the middleware carries on the
+// response writer (see requestWriter). They used to be read from a
+// global pointer to the in-flight request, which any other request in
+// flight at the same time overwrote — so a form could carry another
+// request's CSRF token and be refused on submit (issue #117).
+type pageTemplates struct {
+	*template.Template
+}
+
+// ExecuteTemplate renders a page template with the per-request values
+// in the data map. A render outside a request (a test, a background
+// task) leaves the map alone: the helpers then see no values, which
+// is the safe default.
+func (t *pageTemplates) ExecuteTemplate(w http.ResponseWriter, name string, data any) error {
+	if m, ok := data.(map[string]any); ok {
+		if rw, ok := w.(*requestWriter); ok {
+			m["CSRFToken"] = csrfTokenFor(rw.r)
+			m["CurrentPath"] = rw.r.URL.Path
+			m["PendingLeaveCount"] = rw.pendingLeaveCount
+		}
+	}
+	return t.Template.ExecuteTemplate(w, name, data)
+}
+
+func parseTemplates() (*pageTemplates, error) {
 	var tmpl *template.Template
 
 	// The festive-theme gate is resolved here, once, because
@@ -78,17 +108,18 @@ func parseTemplates() (*template.Template, error) {
 		// still gets the right season instead of an error.
 		"xmasTheme": xmasThemeForTemplate(christmasEnabled),
 		// csrfToken is the template helper that injects the
-		// current request's CSRF cookie value as a hidden
-		// form field. Form templates use it as
-		// `<input type="hidden" name="csrf_token" value="{{ csrfToken }}">`
+		// CSRF cookie value of the request the page is being
+		// rendered for as a hidden form field. Form templates
+		// use it as
+		// `<input type="hidden" name="csrf_token" value="{{ csrfToken $ }}">`
 		// to participate in the double-submit CSRF pattern
-		// enforced by csrfMiddleware. Reads the cookie from
-		// csrfCurrentRequest (set by the middleware just
-		// before the handler runs). Returns the empty
-		// string outside a request scope (tests, background
-		// tasks) so a form rendered without a valid cookie
-		// fails the CSRF POST check rather than passing it
-		// with a default value.
+		// enforced by csrfMiddleware. The value is read from
+		// the page's data map, which the template layer fills
+		// with the values of the request being rendered. It
+		// returns the empty string outside a request scope
+		// (tests, background tasks) so a form rendered
+		// without a valid cookie fails the CSRF POST check
+		// rather than passing it with a default value.
 		"csrfToken": csrfToken,
 		// navCurrent returns the aria-current attribute for a
 		// navigation link when it points at the page being rendered,
@@ -151,7 +182,7 @@ func parseTemplates() (*template.Template, error) {
 		return nil, err
 	}
 
-	return tmpl, nil
+	return &pageTemplates{Template: tmpl}, nil
 }
 
 // currentDayForTemplate returns today's date as a YYYY-MM-DD

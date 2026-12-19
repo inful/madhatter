@@ -49,7 +49,7 @@ func renderBaseForChristmas(t *testing.T, day string) string {
 	require.NoError(t, err)
 
 	var buf bytes.Buffer
-	require.NoError(t, tmpl.ExecuteTemplate(&buf, "base", map[string]any{"Today": day}))
+	require.NoError(t, tmpl.Template.ExecuteTemplate(&buf, "base", map[string]any{"Today": day}))
 	return buf.String()
 }
 
@@ -130,7 +130,7 @@ func TestChristmasTheme_UnparseableDateFallsBackToServerClock(t *testing.T) {
 	require.NoError(t, err)
 
 	var buf bytes.Buffer
-	require.NoError(t, tmpl.ExecuteTemplate(&buf, "base", map[string]any{"Today": "not-a-date"}))
+	require.NoError(t, tmpl.Template.ExecuteTemplate(&buf, "base", map[string]any{"Today": "not-a-date"}))
 	body := buf.String()
 
 	assert.Contains(t, body, "is-christmas",

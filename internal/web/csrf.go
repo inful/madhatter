@@ -24,17 +24,30 @@ const csrfCookieName = "csrf"
 // in constant time, and rejects mismatches with 403.
 const csrfFormField = "csrf_token"
 
-// csrfToken is the template helper exposed under the name
-// `csrfToken`. It returns the CSRF cookie value for the
-// current request, or the empty string if there is no
-// cookie (e.g., a request that bypassed the middleware, or
-// a test rendering a template directly). The empty value
-// is the safe default: a form rendered with an empty
-// csrf_token will not pass the POST-side CSRF check, which
-// is the desired behavior for a request that didn't
-// establish a token.
-func csrfToken() string {
-	r := currentRequest.Load()
+// requestWriter carries the request being served alongside the
+// response writer. The template layer needs the request to render the
+// values that belong to it — the CSRF token, the current path, the
+// pending leave count — and the writer is what carries them there:
+// the handler passes the same writer down to the renderer.
+//
+// It replaced a global pointer to the in-flight request (issue
+// #117). That pointer was overwritten by any other request in flight
+// at the same time, so a form could carry another request's CSRF
+// token and be refused on submit, and the navigation could mark the
+// wrong page as current.
+type requestWriter struct {
+	http.ResponseWriter
+	r *http.Request
+	// pendingLeaveCount is the size of the approval queue, set by
+	// the middleware that counts it. It lives here rather than in
+	// the request's context because the writer is what the template
+	// layer can see.
+	pendingLeaveCount int
+}
+
+// csrfTokenFor returns the CSRF cookie value carried by the request,
+// or the empty string when the request has no cookie.
+func csrfTokenFor(r *http.Request) string {
 	if r == nil {
 		return ""
 	}
@@ -43,6 +56,25 @@ func csrfToken() string {
 		return ""
 	}
 	return c.Value
+}
+
+// csrfToken is the template helper exposed under the name
+// `csrfToken`. It returns the CSRF cookie value of the request the
+// page is being rendered for, or the empty string if there is none
+// (e.g., a request that bypassed the middleware, or a test rendering
+// a template directly). The empty value is the safe default: a form
+// rendered with an empty csrf_token will not pass the POST-side CSRF
+// check, which is the desired behavior for a request that didn't
+// establish a token.
+//
+// The value comes from the page's data map, which the template layer
+// fills with the request being rendered. It used to be read from a
+// global pointer to the in-flight request, which any other request
+// in flight overwrote — so a form could carry another request's token
+// and be refused on submit (issue #117).
+func csrfToken(data map[string]any) string {
+	token, _ := data["CSRFToken"].(string)
+	return token
 }
 
 // csrfTokenBytes is the entropy of the per-session CSRF
@@ -99,16 +131,14 @@ func csrfEnabled() bool {
 // directly via httptest) and by dev-mode flows that
 // don't go through a browser cookie jar.
 //
-// The middleware also stores the current request so the
-// template helpers can read it during rendering: the
-// csrfToken helper needs the CSRF cookie, the navigation
-// helper needs the path of the page being rendered. The
-// pointer is cleared via defer so a handler can't read a
-// stale request after returning.
+// The middleware also carries the request on the response writer, so
+// the template layer can read it while rendering: the csrfToken
+// helper needs the CSRF cookie, the navigation helper needs the path
+// of the page being rendered. The writer travels with the response,
+// so a handler cannot read a stale request after returning.
 func csrfMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		setCurrentRequest(r)
-		defer clearCurrentRequest()
+		w = &requestWriter{ResponseWriter: w, r: r}
 
 		if !csrfEnabled() {
 			next.ServeHTTP(w, r)

@@ -4,104 +4,91 @@ import (
 	"html/template"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
+	"github.com/inful/madhatter/internal/auth"
+	"github.com/inful/madhatter/internal/database"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// TestCSRFTokenTemplateFunc_RendersCookieValue pins the
-// "form template migration" follow-up: when a form template
-// uses {{ csrfToken }} the rendered HTML carries the cookie
-// value as a hidden form field. This is the read path the
-// migrated forms depend on; without it, every form template
-// has to construct the input element manually and the value
-// has to be threaded through every render call, which is
-// exactly the per-render-helper sprawl this commit avoids.
-func TestCSRFTokenTemplateFunc_RendersCookieValue(t *testing.T) {
+// TestCSRFTokenTemplateFunc_RendersTheRequestToken pins the read
+// path: a form template that uses {{ csrfToken $ }} carries the token
+// of the request being rendered.
+//
+// The value travels in the page's data map, which the template layer
+// fills from the request being rendered (see
+// pageTemplates.ExecuteTemplate). It used to come from a global
+// pointer to the in-flight request, which any other request in
+// flight overwrote — so a form could carry another request's token
+// and be refused on submit (issue #117).
+func TestCSRFTokenTemplateFunc_RendersTheRequestToken(t *testing.T) {
 	//nolint:gosec // G101 false positive: test fixture token, not a real credential.
 	const expectedToken = "test-csrf-token-template-func-renders"
 
 	tmpl, err := template.New("form").Funcs(template.FuncMap{
 		"csrfToken": csrfToken,
-	}).Parse(`<input type="hidden" name="csrf_token" value="{{ csrfToken }}">`)
+	}).Parse(`<input type="hidden" name="csrf_token" value="{{ csrfToken $ }}">`)
 	require.NoError(t, err)
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
-	//nolint:gosec // G124 false positive: test fixture cookie; Secure is not relevant.
-	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: expectedToken})
-	// csrfMiddleware stores the request in csrfCurrentRequest
-	// before calling the next handler. The template func reads
-	// from the same pointer, so the request must be set up
-	// before the template renders. Mimic what the middleware
-	// does:
-	setCurrentRequest(req)
-	defer clearCurrentRequest()
+	require.NoError(t, tmpl.ExecuteTemplate(rec, "form", map[string]any{
+		"CSRFToken": expectedToken,
+	}))
 
-	require.NoError(t, tmpl.ExecuteTemplate(rec, "form", nil))
 	body := rec.Body.String()
 	assert.Contains(t, body, `name="csrf_token"`,
 		"the template must render a csrf_token hidden input")
 	assert.Contains(t, body, `value="`+expectedToken+`"`,
-		"the value must be the cookie value, got %q", body)
+		"the value must be the token of the request being rendered, got %q", body)
 }
 
-// TestCSRFTokenTemplateFunc_EmptyWhenNoCookie pins the
-// safety net: when the request has no csrf cookie, the
-// template func returns an empty string. This happens
-// when a template is rendered outside the request scope
-// (a unit test, or any caller that hits the helper
-// without first running the middleware) and when the
-// middleware itself was bypassed by setting
-// CSRF_ENABLED=false (the e2e harness, dev-mode
-// flows). The empty value means the form still renders
-// (no template error) and the resulting submission would
-// fail the CSRF check at the POST boundary — which is
-// the desired behavior: a form without a valid CSRF
-// token must not be submittable.
-func TestCSRFTokenTemplateFunc_EmptyWhenNoCookie(t *testing.T) {
+// TestCSRFTokenTemplateFunc_EmptyWithoutAToken pins the safety
+// net: when the page has no token, the helper returns an empty
+// string. A form rendered with an empty csrf_token will not pass the
+// POST-side CSRF check, which is the desired behavior — a form
+// without a valid token must not be submittable.
+func TestCSRFTokenTemplateFunc_EmptyWithoutAToken(t *testing.T) {
 	tmpl, err := template.New("form").Funcs(template.FuncMap{
 		"csrfToken": csrfToken,
-	}).Parse(`<input type="hidden" name="csrf_token" value="{{ csrfToken }}">`)
+	}).Parse(`<input type="hidden" name="csrf_token" value="{{ csrfToken $ }}">`)
 	require.NoError(t, err)
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
-	// No CSRF cookie on the request.
-	setCurrentRequest(req)
-	defer clearCurrentRequest()
+	require.NoError(t, tmpl.ExecuteTemplate(rec, "form", map[string]any{}))
 
-	require.NoError(t, tmpl.ExecuteTemplate(rec, "form", nil))
 	body := rec.Body.String()
 	assert.Contains(t, body, `value=""`,
-		"when the cookie is absent the value must be empty (the form will not pass CSRF on submit), got %q", body)
+		"without a token the value must be empty (the form will not pass CSRF on submit), got %q", body)
 	assert.NotContains(t, body, "panic",
-		"the template must not panic on a missing-cookie request")
+		"the template must not panic when the page has no token")
 }
 
-// TestCSRFTokenTemplateFunc_SafeOutsideRequestScope pins
-// that the helper degrades gracefully when called outside
-// the middleware's request scope — i.e., from a goroutine
-// that doesn't have a stored request pointer (test code,
-// background tasks). It must return empty, not panic.
-func TestCSRFTokenTemplateFunc_SafeOutsideRequestScope(t *testing.T) {
-	// Clear the pointer to simulate "not in a request scope".
-	// Other tests in the same file may set it; clearCSRF is
-	// idempotent.
-	clearCurrentRequest()
+// TestPageTemplates_InjectTheRequestToken pins the integration
+// point: the value a form carries is the CSRF cookie of the request
+// being rendered, read from the request the middleware carries on
+// the writer.
+func TestPageTemplates_InjectTheRequestToken(t *testing.T) {
+	const expectedToken = "test-page-templates-inject-the-token"
 
-	tmpl, err := template.New("form").Funcs(template.FuncMap{
-		"csrfToken": csrfToken,
-	}).Parse(`<input value="{{ csrfToken }}">`)
+	handler, err := NewHandler(&database.DB{}, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
 	require.NoError(t, err)
 
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/wfh", nil)
+	//nolint:gosec // G124 false positive: test fixture cookie; Secure is not relevant.
+	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: expectedToken})
 	rec := httptest.NewRecorder()
-	require.NoError(t, tmpl.ExecuteTemplate(rec, "form", nil))
-	body := rec.Body.String()
-	assert.Equal(t, `<input value="">`, strings.TrimSpace(body),
-		"outside request scope the value must be empty (and not panic)")
+	rw := &requestWriter{ResponseWriter: rec, r: req}
+
+	// The team page's "Add Team Member" form renders for an admin
+	// whatever else the page has (or has not) got.
+	data := map[string]any{"IsAdmin": true, "Template": "team"}
+	require.NoError(t, handler.tmpl.ExecuteTemplate(rw, "team.html", data))
+
+	assert.Equal(t, expectedToken, data["CSRFToken"],
+		"the template layer must put the request's cookie value in the page's data map")
+	assert.Contains(t, rec.Body.String(), `value="`+expectedToken+`"`,
+		"the form must carry the cookie value of the request being rendered")
 }
 
 // TestAllFormTemplatesHaveCSRFToken is a meta-test that

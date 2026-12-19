@@ -21,6 +21,7 @@ A comprehensive support duty management system with automatic scheduling, leave 
 
 ### User Interface
 - **Web dashboard**: HTMX-based responsive server-side-rendered UI (no SPA framework).
+- **Navigation bar**: Every page carries a bar with the pages a reader comes back for — dashboard, my leave, requests, swaps, WFH, calendar, help — and, for an admin, an **Admin** section behind one button. The page you are on is marked with `aria-current="page"`. On a narrow screen the bar collapses into a popover behind a Menu button; the admin pages open in place.
 - **Onboarding card**: While a team has recorded nothing yet — no leave request, no WFH day, no rota history — the dashboard shows a "Get started" card with the three first steps and a link to each: add the team members (admins only), request the first leave, and subscribe to the calendar. It disappears once the team has got going.
 - **Team page as a list**: A name filter over the rota-member and login-account lists, and each member's settings (recurring WFH days, exemption from the seat-cap picker) behind a disclosure, so a dozen members are a dozen rows rather than a dozen forms.
 - **One vocabulary for the states**: The pages name the same states the same way — **On-site**, **Working from home**, **Away**, **Conference**, and, for a request, **Waiting for a decision** / **Approved** / **Declined** / **Withdrawn**.

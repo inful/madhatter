@@ -274,6 +274,23 @@
                         <span class="tag is-link is-light"><i class="fas fa-hat-wizard mr-1"></i> HAT day</span>
                     {{end}}
                 {{end}}
+                {{/*
+                    Same-day "WFH today": report that you are working
+                    from home today. It used to live in the Quick Actions
+                    menu; with the menu replaced by the navigation bar
+                    it belongs where the status it changes is shown. The
+                    gate is the same as before: the WFH feature enabled,
+                    today a business day, and you are currently On-site.
+                    It POSTs, so it is a form and not a dead link.
+                */}}
+                {{if and .CanReportWFHToday (eq .CurrentUserPresenceStatus "On-site")}}
+                <form method="post" action="/wfh/report-today" class="ml-2">
+                <input type="hidden" name="csrf_token" value="{{ csrfToken }}">
+                    <button type="submit" class="button is-small is-info is-light">
+                        <i class="fas fa-home mr-1"></i> WFH today
+                    </button>
+                </form>
+                {{end}}
             {{else}}
                 <span class="tag is-light is-light-day-off" title="No rota runs on a weekend or holiday"><i class="fas fa-moon mr-1"></i> Off</span>
             {{end}}
@@ -1030,14 +1047,6 @@
         }
     }
 
-
-    /* The Bulma dropdown-menu shrinks to fit its trigger by default, which
-       truncates labels like "Validate Restore". A min-width keeps the menu
-       readable without the trigger needing to be as wide as the longest
-       label. */
-    .quick-actions-dropdown .dropdown-menu {
-        min-width: 240px;
-    }
 
     @media (min-width: 769px) and (max-width: 1100px) {
         .status-card .card-content {

@@ -368,7 +368,7 @@ func TestPageHeader_HeadingIsReasonablySized(t *testing.T) {
 		"page-header CSS must not still scope the old .title.is-2 selector — the size override is gone")
 }
 
-func TestDashboard_NonAdminSeesManageLeaveButton(t *testing.T) {
+func TestDashboard_NonAdminSeesMyLeaveLink(t *testing.T) {
 	mockDB := &database.DB{}
 	handler, err := NewHandler(mockDB, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
 	require.NoError(t, err)
@@ -393,8 +393,8 @@ func TestDashboard_NonAdminSeesManageLeaveButton(t *testing.T) {
 	body := w.Body.String()
 	assert.Contains(t, body, `href="/leave/manage"`,
 		"non-admin must see a /leave/manage link on the dashboard")
-	assert.Contains(t, body, "Manage Leave",
-		"non-admin must see the 'Manage Leave' label on the dashboard")
+	assert.Contains(t, body, "My leave",
+		"non-admin must see the 'My leave' label on the dashboard")
 	// Sanity: the admin-only team page must NOT be reachable for a
 	// non-admin user via the dashboard — guards against the button
 	// being accidentally moved inside the admin block again.
@@ -402,13 +402,10 @@ func TestDashboard_NonAdminSeesManageLeaveButton(t *testing.T) {
 		"non-admin must not see the admin-only Team link on the dashboard")
 }
 
-// TestDashboard_AdminSeesManageLeaveButton pairs with the non-admin
-// test above as a regression guard for admins — making the button
-// available to non-admins must not remove it from the admin view.
-// Admins already saw the link via the IsAdmin block before the fix,
-// so this asserts the rendered output still contains it after the
-// refactor that pulled the link out of that block.
-func TestDashboard_AdminSeesManageLeaveButton(t *testing.T) {
+// TestDashboard_AdminSeesMyLeaveLink pairs with the non-admin test
+// above as a regression guard for admins — the link must not be
+// admin-only.
+func TestDashboard_AdminSeesMyLeaveLink(t *testing.T) {
 	mockDB := &database.DB{}
 	handler, err := NewHandler(mockDB, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
 	require.NoError(t, err)
@@ -425,38 +422,30 @@ func TestDashboard_AdminSeesManageLeaveButton(t *testing.T) {
 	body := w.Body.String()
 	assert.Contains(t, body, `href="/leave/manage"`,
 		"admin must still see a /leave/manage link on the dashboard")
-	assert.Contains(t, body, "Manage Leave",
-		"admin must still see the 'Manage Leave' label on the dashboard")
+	assert.Contains(t, body, "My leave",
+		"admin must still see the 'My leave' label on the dashboard")
 	assert.Contains(t, body, `href="/team"`,
 		"admin must still see the admin-only Team link on the dashboard")
 }
 
-// TestDashboard_QuickActionsInUserCard guards the rework that moved
-// the Quick Actions dropdown from a standalone dashboard card into
-// the global user identity card at the top of every authenticated
-// page. The trigger, menu, and items live inside base.html's
-// global_user_menu block now (rendered via {{template
-// "global_user_menu" .}} when .User is set). The dashboard itself no
-// longer owns a Quick Actions card.
+// TestNavigationBar_InUserCard guards the navigation bar that
+// replaced the Quick Actions dropdown (issue #100). The bar lives in
+// base.html's global_user_menu block, so it renders on every
+// authenticated page, and it is a <nav> landmark with plain links:
+// the pages a reader comes back for, and an Admin section for the
+// ones only an admin may open.
 //
-// The rendered dashboard.html goes through base.html's layout, so
-// the dropdown markup is in the output. Asserting on the wrapper id,
-// the trigger button, the navigation landmark, and the .dropdown-item
-// class catches a regression that puts the buttons back into a flat
-// grid or moves them outside the user card (which would defeat the
-// move).
-//
-// The dropdown trigger must be labeled "Quick Actions" so the
-// affordance stays discoverable when the menu is closed.
-func TestDashboard_QuickActionsInUserCard(t *testing.T) {
+// Asserting on the wrapper id, the landmark, the link set and the
+// admin section catches a regression that drops the bar, moves it out
+// of the user card, or hands the admin pages to everybody.
+func TestNavigationBar_InUserCard(t *testing.T) {
 	mockDB := &database.DB{}
 	handler, err := NewHandler(mockDB, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
 	require.NoError(t, err)
 
-	// PendingSwapCount exercises the conditional badge inside the
-	// Swap HAT Day dropdown item — without it the badge code path
-	// wouldn't be hit by the test and a regression that drops the
-	// tag could slip through.
+	// PendingSwapCount exercises the conditional badge on the Swaps
+	// link — without it the badge code path wouldn't be hit by the
+	// test and a regression that drops the tag could slip through.
 	data := map[string]any{
 		"User":             map[string]any{"Email": "alice@example.com", "Name": "Alice"},
 		"IsAdmin":          false,
@@ -469,78 +458,65 @@ func TestDashboard_QuickActionsInUserCard(t *testing.T) {
 
 	body := w.Body.String()
 
-	// The dropdown wrapper must appear inside the user card, not
-	// in its own dedicated card. Asserting on the DOM order — user
-	// card markup before the dropdown markup before the dashboard
-	// heading — catches a regression that puts the dropdown back in
-	// a standalone card.
+	// The bar must appear inside the user card, not in its own card.
 	userMenuIdx := strings.Index(body, `class="card global-user-menu"`)
-	dropdownIdx := strings.Index(body, `id="quickActionsDropdown"`)
+	navIdx := strings.Index(body, `id="appNav"`)
 	headingIdx := strings.Index(body, `<h1 class="title is-3 has-text-primary"`)
 	require.NotEqual(t, -1, userMenuIdx, "global user card must render for a logged-in user")
-	require.NotEqual(t, -1, dropdownIdx, "dropdown wrapper must be present on the dashboard")
+	require.NotEqual(t, -1, navIdx, "the navigation bar must be present on the dashboard")
 	require.NotEqual(t, -1, headingIdx, "dashboard heading must render")
-	assert.Less(t, userMenuIdx, dropdownIdx,
-		"user card must render before the dropdown trigger")
-	assert.Less(t, dropdownIdx, headingIdx,
-		"dropdown must live inside the user card (before the dashboard heading)")
+	assert.Less(t, userMenuIdx, navIdx,
+		"user card must render before the navigation bar")
+	assert.Less(t, navIdx, headingIdx,
+		"the navigation bar must live inside the user card (before the dashboard heading)")
 
-	assert.Contains(t, body, `id="quickActionsTrigger"`,
-		"dropdown trigger button must be present on the dashboard")
-	assert.Contains(t, body, `aria-expanded="false"`,
-		"trigger button must start with aria-expanded=false (SSR closed state)")
-	// The panel holds ordinary navigation links, so it is a <nav>
-	// landmark and the links keep their place in the Tab order. The
-	// menu role would take them out of it and add arrow-key
-	// behavior they do not need.
-	assert.Contains(t, body, `<nav aria-label="Quick actions">`,
-		"the dropdown must be a navigation landmark")
+	// The bar is a navigation landmark with plain links: no
+	// role="menu", which would take the links out of the Tab order
+	// and add arrow-key behavior they do not need.
+	assert.Contains(t, body, `<nav class="app-nav" id="appNav" aria-label="Main">`,
+		"the navigation must be a landmark")
 	assert.NotContains(t, body, `role="menu"`,
-		"the dropdown must not declare role=menu: its entries are navigation links")
-	assert.NotContains(t, body, `aria-haspopup`,
-		"the trigger discloses a panel of links, not a menu")
-	assert.Contains(t, body, `class="dropdown-item"`,
-		"quick-action entries must be rendered as Bulma .dropdown-item")
-	assert.Contains(t, body, `<p class="dropdown-label">You</p>`,
-		"the member entries must carry their own label")
-	assert.Contains(t, body, "Manage Leave",
-		"dropdown must include the Manage Leave label")
-	assert.Contains(t, body, "Swap HAT Day",
-		"dropdown must include the Swap HAT Day label")
-	// The status badge on Swap HAT Day must render inside the
-	// dropdown item so the pending-count affordance survives the
-	// move to the user card.
+		"the navigation must not declare role=menu: its entries are links")
+
+	// The pages a reader comes back for.
+	for _, want := range []string{
+		`href="/"`, "Dashboard",
+		`href="/leave/manage"`, "My leave",
+		`href="/leave/requests"`, "Requests",
+		`href="/swaps"`, "Swaps",
+		`href="/wfh"`, "WFH",
+		`href="/calendar"`, "Calendar",
+		`href="/help"`, "Help",
+	} {
+		assert.Contains(t, body, want,
+			"the navigation bar must carry %q", want)
+	}
+
+	// The status badge on Swaps must render inside the link so the
+	// pending-count affordance survives.
 	assert.Contains(t, body, `<span class="tag is-danger is-small ml-2">3</span>`,
-		"Swap HAT Day dropdown item must show the pending-count badge")
-	// The old standalone Quick Actions card had its own card-header
-	// with a bolt icon. Catching that string in the rendered output
-	// would mean the dropdown was moved back into its own card.
-	assert.NotContains(t, body, `<i class="fas fa-bolt mr-2"></i> Quick Actions`,
-		"Quick Actions must not have its own card header — it lives inside the user card now")
-	// SSR state: dropdown must be closed on initial render. A bug
-	// that ships `is-active` in the markup would surprise every
-	// user with an open menu on page load.
-	assert.NotRegexp(t, `id="quickActionsDropdown"[^>]*class="[^"]*is-active`, body,
-		"dropdown must start closed (no is-active class on the wrapper in SSR)")
+		"the Swaps link must show the pending-count badge")
+
+	// A member gets no admin section at all.
+	assert.NotContains(t, body, `href="/team"`,
+		"a member must not see the admin entries")
+	assert.NotContains(t, body, `id="appNavAdmin"`,
+		"a member must not see the admin section")
+
+	// The dropdown is gone: the bar replaced it.
+	assert.NotContains(t, body, `id="quickActionsDropdown"`,
+		"the Quick Actions dropdown must be gone — the navigation bar replaced it")
+	assert.NotContains(t, body, "Quick Actions",
+		"the Quick Actions menu must be gone — the navigation bar replaced it")
 }
 
-// TestUserCard_QuickActionsIsPrimaryNav asserts the visual hierarchy
-// of the global user identity card. Quick Actions is the primary
-// navigation launcher (12+ actions, used most often), so it carries
-// the is-primary Bulma style and default size — the visual anchor
-// of the actions column. Help and Logout are infrequent utility
-// actions, so they stay as is-small is-light / is-small is-danger
-// is-light versions of the same button shape. The mix previously
-// shipped with Quick Actions as is-small is-light (visually equal
-// to Help/Logout), which read as "three misc buttons" rather than
-// "primary nav + utility buttons" — a hierarchy bug.
-//
-// Asserting on the rendered class strings catches a regression that
-// (a) reverts Quick Actions to is-light (loss of nav anchor) or
-// (b) escalates Help/Logout to is-primary (visual noise). The
-// order-of-elements check (Quick Actions DOM position before Help
-// and Logout) catches a regression that reorders the columns.
-func TestUserCard_QuickActionsIsPrimaryNav(t *testing.T) {
+// TestUserCard_LogoutStaysUtilityStyling asserts the visual
+// hierarchy of the global user identity card. With the navigation bar
+// replacing the Quick Actions dropdown, the card carries only the
+// identity and the Logout button — an infrequent utility action, so
+// it stays a small, light danger button rather than the loud primary
+// button the dropdown trigger used to be.
+func TestUserCard_LogoutStaysUtilityStyling(t *testing.T) {
 	mockDB := &database.DB{}
 	handler, err := NewHandler(mockDB, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
 	require.NoError(t, err)
@@ -556,46 +532,19 @@ func TestUserCard_QuickActionsIsPrimaryNav(t *testing.T) {
 
 	body := w.Body.String()
 
-	// Quick Actions is the primary nav launcher — is-primary, default size.
-	assert.Contains(t, body, `class="button is-primary action-btn"`,
-		"Quick Actions trigger must be styled as the primary action (is-primary)")
-
-	// Quick Actions must NOT be small. The previous design treated it as
-	// a peer of Help/Logout (is-small). That mismatch — visually loud
-	// duotone icon/chevron inside a small button — is what the
-	// primary-styling fix undoes.
-	assert.NotRegexp(t, `id="quickActionsTrigger"[^>]*class="[^"]*is-small`,
-		"Quick Actions trigger must not be is-small — primary size sets it apart from utility buttons")
-
-	// Help stays as a small, light info button (utility).
-	assert.Contains(t, body, `class="button is-small is-info is-light"`,
-		"Help button must retain its small utility styling")
-	// Logout stays as a small, light danger button (destructive utility).
+	// Logout stays as a small, light danger button (utility).
 	assert.Contains(t, body, `class="button is-small is-danger is-light"`,
 		"Logout button must retain its small destructive-utility styling")
-
-	// Action order: Quick Actions first (closest to identity), then
-	// Help, then Logout. The dropdown's DOM position must precede
-	// both Help and Logout so it stays the leftmost action in the
-	// column (the conventional nav-launcher position).
-	quickActionsIdx := strings.Index(body, `id="quickActionsDropdown"`)
-	helpIdx := strings.Index(body, `href="/help"`)
-	logoutIdx := strings.Index(body, `href="/auth/logout"`)
-	require.NotEqual(t, -1, quickActionsIdx)
-	require.NotEqual(t, -1, helpIdx)
-	require.NotEqual(t, -1, logoutIdx)
-	assert.Less(t, quickActionsIdx, helpIdx,
-		"Quick Actions must render before Help (leftmost action in the column)")
-	assert.Less(t, helpIdx, logoutIdx,
-		"Help must render before Logout (utility grouping)")
+	assert.NotContains(t, body, `class="button is-primary action-btn"`,
+		"the user card must not carry a primary button — the navigation bar took its place")
 }
 
-// renderQuickActionsMenu is the fixture for the "WFH today" menu entry
+// renderDashboardWithUser is the fixture for the "WFH today" button
 // tests. It spins up a Handler with a stub DB and renders dashboard.html
-// against a data map — the same approach the QuickActionsInUserCard test
-// uses. The dashboard template pulls in base.html, which renders the
-// global user menu (including the WFH today entry when its gate fires).
-func renderQuickActionsMenu(t *testing.T, data map[string]any) string {
+// against a data map — the same approach the navigation bar test uses.
+// The dashboard template pulls in base.html, which renders the user card
+// and the navigation bar.
+func renderDashboardWithUser(t *testing.T, data map[string]any) string {
 	t.Helper()
 	mockDB := &database.DB{}
 	handler, err := NewHandler(mockDB, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
@@ -614,49 +563,47 @@ func renderQuickActionsMenu(t *testing.T, data map[string]any) string {
 	return w.Body.String()
 }
 
-// TestQuickActions_WFHTodayEntry_RendersWhenEligible pins the new
-// "WFH today" menu entry: when the WFH feature is enabled, today is a
-// business day, and the user is currently On-site, the Quick Actions
-// menu must surface a POST form that fires /wfh/report-today. The
-// dashboard used to carry this affordance as a standalone button; the
-// move to the menu keeps the click semantics identical (state-changing
-// POST, not a GET link).
-func TestQuickActions_WFHTodayEntry_RendersWhenEligible(t *testing.T) {
-	body := renderQuickActionsMenu(t, map[string]any{
+// TestDashboard_WFHTodayButton_RendersWhenEligible pins the
+// same-day "WFH today" button: when the WFH feature is enabled, today
+// is a business day, and the user is currently On-site, the Today
+// card must surface a POST form that fires /wfh/report-today. It
+// used to live in the Quick Actions menu; with the menu replaced by
+// the navigation bar it belongs where the status it changes is shown.
+func TestDashboard_WFHTodayButton_RendersWhenEligible(t *testing.T) {
+	body := renderDashboardWithUser(t, map[string]any{
 		"CanReportWFHToday":         true,
 		"CurrentUserPresenceStatus": "On-site",
 	})
 
-	// Form-as-dropdown-item: the entry is a <form method="post"> styled
-	// to look like a sibling .dropdown-item. Asserting on the form's
-	// action and method pins the click semantics; the WFH today label
-	// pins the human-readable entry.
+	// The button is a <form method="post">, not a link: reporting
+	// WFH for today changes state.
 	assert.Contains(t, body, `action="/wfh/report-today"`,
-		"menu entry must POST to /wfh/report-today (same endpoint the dashboard button used)")
-	assert.Contains(t, body, `class="dropdown-item quick-action-form"`,
-		"menu entry must be a form styled as a dropdown item")
+		"the button must POST to /wfh/report-today")
 	assert.Contains(t, body, "WFH today",
-		"menu entry must show the WFH today label")
+		"the button must show the WFH today label")
 
-	// Method check: grep for `method="post"` adjacent to the
-	// /wfh/report-today form so we know the form method is POST and
-	// not, say, a hidden GET that wouldn't actually fire the report.
+	// Method check: the form tag in front of the action must be a
+	// POST, so we know the form really fires the report.
 	wfhFormIdx := strings.Index(body, `action="/wfh/report-today"`)
 	require.NotEqual(t, -1, wfhFormIdx)
 	formStart := strings.LastIndex(body[:wfhFormIdx], "<form")
 	require.NotEqual(t, -1, formStart)
 	formTag := body[formStart:wfhFormIdx]
 	assert.Contains(t, formTag, `method="post"`,
-		"WFH today form must submit via POST (state-changing action)")
+		"the WFH today form must submit via POST (state-changing action)")
+
+	// One form, not two: the affordance must not be duplicated.
+	assert.Equal(t, 1, strings.Count(body, `action="/wfh/report-today"`),
+		"the WFH today form must appear exactly once in the rendered output")
 }
 
-// TestQuickActions_WFHTodayEntry_HiddenWhenNotEligible pins the gate:
-// the entry must NOT render when the user is not currently On-site, when
-// the feature is disabled, or when the gating data is absent (e.g. on
-// pages that don't compute presence status). Each case asserts the menu
-// still renders the regular WFH link so the test failure mode is
-// specific to the WFH today entry, not a broader menu render break.
-func TestQuickActions_WFHTodayEntry_HiddenWhenNotEligible(t *testing.T) {
+// TestDashboard_WFHTodayButton_HiddenWhenNotEligible pins the gate:
+// the button must NOT render when the user is not currently On-site,
+// when the feature is disabled, or when the gating data is absent
+// (e.g. on pages that don't compute presence status). Each case
+// asserts the navigation still renders the WFH link so the test
+// failure mode is specific to the button, not a broader render break.
+func TestDashboard_WFHTodayButton_HiddenWhenNotEligible(t *testing.T) {
 	cases := []struct {
 		name string
 		data map[string]any
@@ -669,7 +616,7 @@ func TestQuickActions_WFHTodayEntry_HiddenWhenNotEligible(t *testing.T) {
 			},
 		},
 		{
-			name: "user is on leave",
+			name: "user is away",
 			data: map[string]any{
 				"CanReportWFHToday":         true,
 				"CurrentUserPresenceStatus": "Away",
@@ -690,95 +637,18 @@ func TestQuickActions_WFHTodayEntry_HiddenWhenNotEligible(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			body := renderQuickActionsMenu(t, tc.data)
+			body := renderDashboardWithUser(t, tc.data)
 
 			assert.NotContains(t, body, `action="/wfh/report-today"`,
-				"WFH today form must not render when the gate conditions are not met (%s)", tc.name)
-			assert.NotContains(t, body, `class="dropdown-item quick-action-form"`,
-				"WFH today menu entry must not render when not eligible (%s)", tc.name)
+				"the WFH today form must not render when the gate conditions are not met (%s)", tc.name)
 
-			// The regular WFH link is the adjacent item in the same
-			// menu and must remain present — its absence would mean
-			// the test broke the broader menu render, not the gate.
+			// The WFH link in the navigation is the adjacent entry
+			// and must remain present — its absence would mean the
+			// test broke the broader render, not the gate.
 			assert.Contains(t, body, `href="/wfh"`,
-				"the regular WFH menu entry must remain regardless of the WFH today gate (%s)", tc.name)
+				"the WFH link must remain regardless of the WFH today gate (%s)", tc.name)
 		})
 	}
-}
-
-// TestDashboard_RemovedStandaloneWFHTodayButton asserts the dashboard
-// no longer renders its own "WFH today" button — the affordance was
-// moved into the Quick Actions menu (see
-// TestQuickActions_WFHTodayEntry_RendersWhenEligible). A regression that
-// re-adds the standalone button would duplicate the entry and split the
-// click affordance across two UI surfaces; this test pins that the
-// dashboard no longer carries the button form.
-func TestDashboard_RemovedStandaloneWFHTodayButton(t *testing.T) {
-	body := renderQuickActionsMenu(t, map[string]any{
-		"CanReportWFHToday":         true,
-		"CurrentUserPresenceStatus": "On-site",
-	})
-
-	// The dashboard's old button wrapped its form in
-	// `<form method="post" action="/wfh/report-today" style="display:inline">`.
-	// The display:inline style was specific to the dashboard button so
-	// the form sat next to the user-card content; the menu entry uses
-	// `class="dropdown-item quick-action-form"` instead. Asserting on
-	// the inline-style substring pins the *removal* specifically; the
-	// post-render count of WFH-today forms should be exactly one (the
-	// menu entry, not the old button plus the menu entry).
-	assert.NotContains(t, body, `action="/wfh/report-today" style="display:inline"`,
-		"dashboard must not carry the standalone WFH today button — it lives in the Quick Actions menu now")
-
-	count := strings.Count(body, `action="/wfh/report-today"`)
-	assert.Equal(t, 1, count,
-		"WFH today form must appear exactly once in the rendered output (the menu entry); got %d", count)
-}
-
-// TestQuickActions_WFHTodayEntry_CSSDoesNotOverrideDropdownItemPadding
-// pins the CSS rule that keeps the WFH today menu entry visually
-// aligned with its sibling dropdown items. The entry is rendered as a
-// <form class="dropdown-item quick-action-form"> wrapping a <button>;
-// Bulma's .dropdown-item class supplies the indent (padding: 0.375rem
-// 1rem), hover background, and cursor. If a future change adds
-// `padding: 0` to .quick-action-form — easy to do when "resetting"
-// default browser styles — the entry sinks flush against the dropdown
-// edge and the icon/label no longer line up with the other items.
-//
-// We pin the rule by reading the base.html source instead of
-// rendering a page and inspecting computed styles: there is no
-// headless browser in the test suite, and the rule itself is the
-// surface that misbehaved. A regression that re-adds `padding: 0` to
-// the form fails this test before any visual diff is filed.
-func TestQuickActions_WFHTodayEntry_CSSDoesNotOverrideDropdownItemPadding(t *testing.T) {
-	const baseHTML = "templates/base.html"
-	contents, err := os.ReadFile(baseHTML)
-	require.NoError(t, err, "reading %s", baseHTML)
-
-	body := string(contents)
-
-	// Locate the .quick-action-form rule. We don't want to rely on
-	// line numbers (they drift), so extract the rule body by
-	// scanning from the selector to the closing brace of the rule.
-	selectorIdx := strings.Index(body, ".quick-action-form {")
-	require.NotEqual(t, -1, selectorIdx,
-		".quick-action-form CSS rule must exist in base.html (the WFH today entry wrapper)")
-
-	// Find the closing brace of the same rule. The first standalone
-	// "}" after the selector is the rule closer; nested braces are
-	// not possible in a selector-only rule like this one.
-	ruleStart := selectorIdx + len(".quick-action-form {")
-	ruleEnd := strings.Index(body[ruleStart:], "}")
-	require.NotEqual(t, -1, ruleEnd, "could not find closing brace of .quick-action-form rule")
-	ruleBody := body[ruleStart : ruleStart+ruleEnd]
-
-	assert.NotContains(t, ruleBody, "padding:",
-		".quick-action-form must not declare padding: it lets Bulma's .dropdown-item padding (0.375rem 1rem) indent the icon and label so they line up with the sibling menu items. Declaring `padding: 0` flushes the entry against the dropdown edge.")
-
-	// The margin reset is the only thing the rule is allowed to set;
-	// sanity-check that we are reading the rule we think we are.
-	assert.Contains(t, ruleBody, "margin: 0",
-		".quick-action-form must keep margin: 0 so the <form> doesn't add default browser margins that misalign it with the surrounding <a> dropdown items")
 }
 
 // TestHandler_SecurityHeadersAppliedGlobally asserts that the
@@ -1032,30 +902,18 @@ func TestDashboard_StatusCardHasTodayAndComingUpSections(t *testing.T) {
 		"'Coming up' label must appear exactly once in the body")
 }
 
-// TestQuickActionsAvailableOnNonDashboardPages asserts that the
-// Quick Actions dropdown is reachable from any authenticated page,
-// not only the dashboard. The dropdown moved from a dashboard-only
-// card to the global user identity card (base.html's
-// global_user_menu block) so every page in the authenticated flow
-// exposes the same Quick Actions affordance — including
-// /help, which the dashboard admin doesn't use as a navigation
-// surface but the help page is where unauthenticated visitors end
-// up first via the Help button.
-//
-// We render the leave_management template (a non-dashboard page
-// that base.html already serves in dev mode) and assert that the
-// dropdown wrapper, trigger, and the user card are all present.
-// Catching a regression that accidentally re-gates the dropdown
-// to dashboard.html only would mean users on /team, /leave/manage,
-// etc. lose the Quick Actions affordance.
-func TestQuickActionsAvailableOnNonDashboardPages(t *testing.T) {
+// TestNavigationBarAvailableOnNonDashboardPages asserts that the
+// navigation bar renders on every authenticated page, not only on
+// the dashboard: the bar lives in the user card, which every page
+// carries.
+func TestNavigationBarAvailableOnNonDashboardPages(t *testing.T) {
 	mockDB := &database.DB{}
 	handler, err := NewHandler(mockDB, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
 	require.NoError(t, err)
 
 	// Render a non-dashboard page (leave_management) with a logged-in
-	// non-admin user. The dropdown should appear in the rendered HTML
-	// via the user card, even though the page isn't the dashboard.
+	// non-admin user. The bar should appear in the rendered HTML via
+	// the user card, even though the page isn't the dashboard.
 	data := map[string]any{
 		"User":         map[string]any{"Email": "alice@example.com", "Name": "Alice"},
 		"IsAdmin":      false,
@@ -1071,16 +929,13 @@ func TestQuickActionsAvailableOnNonDashboardPages(t *testing.T) {
 	body := w.Body.String()
 	assert.Contains(t, body, `class="card global-user-menu"`,
 		"user identity card must render on non-dashboard authenticated pages")
-	assert.Contains(t, body, `id="quickActionsDropdown"`,
-		"Quick Actions dropdown must render on non-dashboard authenticated pages")
-	assert.Contains(t, body, `id="quickActionsTrigger"`,
-		"Quick Actions trigger must render on non-dashboard authenticated pages")
-	// The personal-section items are always present; admin items
-	// only appear for admins. Use the always-present "Manage Leave"
-	// label as a quick smoke-test that the dropdown content rendered
-	// (not just the wrapper).
-	assert.Contains(t, body, "Manage Leave",
-		"dropdown content must include the always-available Manage Leave item")
+	assert.Contains(t, body, `id="appNav"`,
+		"the navigation bar must render on non-dashboard authenticated pages")
+	assert.Contains(t, body, `aria-label="Main"`,
+		"the navigation bar must be a landmark on every page")
+	// The links themselves must be there, not just the wrapper.
+	assert.Contains(t, body, "My leave",
+		"the navigation bar must carry the always-available links")
 }
 
 // TestDashboard_HATBanner guards the HAT info that surfaces

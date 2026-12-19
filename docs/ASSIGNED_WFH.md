@@ -169,7 +169,7 @@ landed. The three original open questions were resolved as follows:
   yellow **Assigned** chip in the WFH list and the swap button on the
   row surface the same signal without a dedicated banner.
 - Swap inbox: a separate page (`/wfh/swap/inbox`) reachable from the
-  Quick Actions menu.
+  WFH page.
 
 For questions, open an issue or see the implementation plan for
 phase-by-phase context.

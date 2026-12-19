@@ -7,6 +7,21 @@
 {{define "leave_management_content"}}
 {{template "user_card" .}}
 {{template "page_header" (dict "Title" "Leave Management" "Icon" "fas fa-calendar-times" "BackHref" "/" "BackLabel" "Dashboard")}}
+{{template "leave_pages_nav" .}}
+
+{{/*
+    The two ways to record an absence. They used to live in the Quick
+    Actions menu; with the menu replaced by the navigation bar they sit
+    on the page where leave is managed.
+*/}}
+<div class="mb-4">
+    <a href="/leave/report" class="button is-primary">
+        <i class="fas fa-plus mr-2"></i> Request leave
+    </a>
+    <a href="/leave/report-sick" class="button is-light ml-2">
+        <i class="fas fa-thermometer-half mr-2"></i> Someone called in sick
+    </a>
+</div>
 
 {{if .ProposalCancelled}}
 <div class="notification is-info is-light mb-4">
@@ -158,10 +173,7 @@
                 <p class="has-text-grey mb-3">
                     {{if .IsAdmin}}No leave records found{{else}}You have no leave records yet{{end}}
                 </p>
-                <p class="is-size-7">Report leave to add records</p>
-                <a href="/leave/report" class="button is-primary mt-3">
-                    <i class="fas fa-plus mr-2"></i> Request Leave
-                </a>
+                <p class="is-size-7">Request leave to add records</p>
             </div>
         {{end}}
     </div>

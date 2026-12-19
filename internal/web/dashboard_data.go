@@ -56,6 +56,45 @@ func sortSignalOnSiteOptions(opts []signalOnSiteFutureOption) {
 	}
 }
 
+// onboardingRotaHistoryDays is how much rota history a team needs
+// before it counts as "set up". The rota window is generated
+// forward only, so a team that has been running for a week has
+// assignments for days that have already passed.
+const onboardingRotaHistoryDays = 7
+
+// loadOnboarding sets data["NewTeam"]: true while the team has
+// nothing to show yet — no leave request, no WFH day, and a rota
+// with no history. Such a dashboard is an empty grid, so it says
+// what to do next instead.
+//
+// The checks stop at the first hit and run cheapest-first, so an
+// established team only pays for the rota query.
+func (h *Handler) loadOnboarding(ctx context.Context, data map[string]any) {
+	data["NewTeam"] = h.isNewTeam(ctx)
+}
+
+// isNewTeam reports whether the team has got going yet.
+func (h *Handler) isNewTeam(ctx context.Context) bool {
+	// The rota's history. A team whose rota has been running for
+	// more than a week has got going.
+	cutoff := time.Now().AddDate(0, 0, -onboardingRotaHistoryDays).Format("2006-01-02")
+	past, err := h.db.GetAssignmentsByDateRange(ctx, "1970-01-01", cutoff)
+	if err != nil || len(past) > 0 {
+		return false
+	}
+	// A leave request is the clearest sign the team is being used.
+	proposals, err := h.db.ListLeaveProposals(ctx)
+	if err != nil || len(proposals) > 0 {
+		return false
+	}
+	// A WFH day counts as use too.
+	requests, err := h.db.GetAllWFHRequests(ctx)
+	if err != nil || len(requests) > 0 {
+		return false
+	}
+	return true
+}
+
 // loadPendingSwapCount fills data["PendingSwapCount"] with the count
 // of pending swaps for the logged-in user. Surfaced on the dashboard
 // header so a member can see at a glance whether they have a swap

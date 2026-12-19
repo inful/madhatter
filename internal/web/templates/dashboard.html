@@ -8,6 +8,41 @@
 {{template "page_header" (dict "Title" "Dashboard" "Icon" "fas fa-calendar-check")}}
 
 {{/*
+    The onboarding card. Shown while the team is new — no leave, no
+    WFH day, no rota history — when the dashboard has nothing to show
+    but an empty grid. It says what to do next instead. The "add your
+    team members" step is admin-only: only an admin can add members.
+*/}}
+{{if .NewTeam}}
+<div class="card mb-4">
+    <header class="card-header">
+        <p class="card-header-title">
+            <i class="fas fa-flag mr-2"></i> Get started
+        </p>
+    </header>
+    <div class="card-content">
+        <p class="mb-3">What to do next:</p>
+        <ul class="mt-0">
+            {{if .IsAdmin}}
+            <li class="mb-1">
+                <a href="/team"><i class="fas fa-user-plus mr-2"></i>Add your team members</a>
+                <span class="has-text-grey">— who is on the rota.</span>
+            </li>
+            {{end}}
+            <li class="mb-1">
+                <a href="/leave/report"><i class="fas fa-plane-departure mr-2"></i>Request your first leave</a>
+                <span class="has-text-grey">— so the rota knows who is away.</span>
+            </li>
+            <li>
+                <a href="/calendar"><i class="fas fa-calendar mr-2"></i>Subscribe to the calendar</a>
+                <span class="has-text-grey">— the rota in your own calendar.</span>
+            </li>
+        </ul>
+    </div>
+</div>
+{{end}}
+
+{{/*
     Fun effects config (issue #59). The dashboard template resolves
     FunEffectsConfetti / FunEffectsSnow / FunEffectsLeaves via the
     loadTodayContext loader (which calls funEffectsFor) and we

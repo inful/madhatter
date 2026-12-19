@@ -47,6 +47,30 @@ func TestICalGenerator_AddAssignment(t *testing.T) {
 	assert.Contains(t, icalStr, "X-ALT-DESC;FMTTYPE=text/html")
 }
 
+// TestICalGenerator_AddAssignment_UncoveredDay asserts the calendar
+// says the day has no cover rather than naming the absent member as
+// on duty.
+func TestICalGenerator_AddAssignment_UncoveredDay(t *testing.T) {
+	generator := NewICalGenerator()
+
+	assignment := database.RotaAssignment{
+		ID:       "test-uncovered",
+		Date:     "2026-01-15",
+		MemberID: "member-1",
+		IsCover:  false,
+	}
+	snap := &presenceSnapshot{Date: assignment.Date, HATUncovered: true}
+
+	err := generator.AddAssignmentWithSnapshot(assignment, "John Doe", snap)
+	require.NoError(t, err)
+
+	icalStr, err := generator.Serialize()
+	require.NoError(t, err)
+	assert.Contains(t, icalStr, "HAT day (nobody")
+	assert.NotContains(t, icalStr, "HAT day (John Doe)")
+	assert.Contains(t, icalStr, "no cover was found")
+}
+
 func TestICalGenerator_AddAssignment_IncludesSupportDayLinks(t *testing.T) {
 	generator := NewICalGenerator().WithSupportDayLinks(ParseMeetingLinks("Runbook|https://example.com/runbook"))
 

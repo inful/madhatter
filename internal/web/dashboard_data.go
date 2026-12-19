@@ -688,6 +688,13 @@ func (h *Handler) loadCurrentHAT(ctx context.Context, data map[string]any) {
 	}
 
 	onLeave := h.isPrimaryOnLeaveToday(ctx, primary.MemberID, today)
+	if onLeave && cover == nil {
+		// The rota names a member who is on leave and no cover was
+		// found, so nobody is covering today. Saying so beats
+		// presenting the absent member as the person on call.
+		h.markUncovered(ctx, data, primary.MemberID)
+		return
+	}
 	onCallMemberID := primary.MemberID
 	if onLeave && cover != nil {
 		onCallMemberID = cover.MemberID
@@ -742,6 +749,16 @@ func (h *Handler) isPrimaryOnLeaveToday(ctx context.Context, memberID, today str
 		}
 	}
 	return false
+}
+
+// markUncovered says that nobody is covering today, and names the
+// member the rota names, so the banner can explain why.
+func (h *Handler) markUncovered(ctx context.Context, data map[string]any, primaryMemberID string) {
+	data["CurrentHATUncovered"] = true
+	primaryMember, _ := h.db.GetMemberByID(ctx, primaryMemberID)
+	if primaryMember != nil {
+		data["CurrentHATPrimaryName"] = primaryMember.Name
+	}
 }
 
 // loadMeetingsToken surfaces the user's first calendar subscription

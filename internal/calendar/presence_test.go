@@ -156,6 +156,33 @@ func TestComputePresenceSnapshot_HATCoverOnly(t *testing.T) {
 	assert.True(t, snap.HATIsCover)
 }
 
+// TestComputePresenceSnapshot_UncoveredWhenNoCover asserts the
+// snapshot flags a day the rota leaves uncovered: the named member is
+// on leave and no cover was found. Without the flag the calendar
+// would present the absent member as on duty.
+func TestComputePresenceSnapshot_UncoveredWhenNoCover(t *testing.T) {
+	ctx := context.Background()
+	db := newCalendarTestDB(t)
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	_, err = db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	require.NoError(t, err)
+
+	// The rota names Alice, who is on leave, and no cover was found.
+	_, err = db.CreateRotaAssignment(ctx, "2026-06-10", aliceID, false, nil)
+	require.NoError(t, err)
+	_, err = db.CreateLeaveRecord(ctx, aliceID, "2026-06-10", "2026-06-10", database.LeaveTypeLeave)
+	require.NoError(t, err)
+
+	b := newPresenceBuilder(db, nil, nil, nil, nil, "seed")
+	snap, err := b.SnapshotFor(ctx, "2026-06-10")
+	require.NoError(t, err)
+
+	assert.True(t, snap.HATUncovered, "nobody is covering the day")
+	assert.Equal(t, aliceID, snap.HATMemberID)
+}
+
 func TestComputePresenceSnapshot_StableOrderSameSeed(t *testing.T) {
 	ctx := context.Background()
 	db := newCalendarTestDB(t)

@@ -101,9 +101,15 @@ type presenceDay struct {
 	Assigned         *database.TeamMember
 	AssignedSwapped  bool
 	AssignedSwapInfo string
-	Present          []database.TeamMember
-	WFH              []database.TeamMember
-	Away             []presenceLeave
+	// Uncovered is true when the day has a rota assignment but
+	// nobody can serve it: the member it names is on leave and no
+	// cover was found. The rota still shows them, so the dashboard
+	// has to say the day is uncovered rather than present an absent
+	// member as the person on call.
+	Uncovered bool
+	Present   []database.TeamMember
+	WFH       []database.TeamMember
+	Away      []presenceLeave
 	// AdminMarkedMemberIDs is the set of member IDs whose WFH today
 	// was recorded by an admin via /admin/wfh/mark (the override
 	// path), as opposed to a self-requested WFH. The schedule matrix
@@ -126,6 +132,8 @@ type scheduleMatrixDay struct {
 	DateISO     string
 	DateDisplay string
 	IsToday     bool
+	// Uncovered is true when nobody is covering that day.
+	Uncovered   bool
 	AtWorkCount int
 	WFHCount    int
 	LeaveCount  int

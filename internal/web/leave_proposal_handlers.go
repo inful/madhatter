@@ -222,7 +222,8 @@ func (h *Handler) handleLeaveProposalQueue(w http.ResponseWriter, r *http.Reques
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}
-	zoom := parseGanttZoom(r.URL.Query().Get("zoom"))
+	zoom := ganttZoomFor(r)
+	rememberGanttZoom(w, r, zoom)
 	gantt, err := h.buildLeaveGantt(ctx, allProposals, "proposal-", zoom)
 	if err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)

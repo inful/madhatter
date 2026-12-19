@@ -496,10 +496,10 @@ func TestHandleLeaveManagement_NonAdminSeesEditDeleteForOwnLeave(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rr.Code)
 	body := rr.Body.String()
-	assert.Contains(t, body, `aria-label="Edit leave record"`,
-		"non-admin must see an Edit button on their own leave row")
-	assert.Contains(t, body, `aria-label="Delete leave record"`,
-		"non-admin must see a Delete button on their own leave row")
+	assert.Contains(t, body, `aria-label="Edit Alice's leave, 2026-09-01 to 2026-09-03"`,
+		"non-admin must see an Edit button on their own leave row, named for the record")
+	assert.Contains(t, body, `aria-label="Delete Alice's leave, 2026-09-01 to 2026-09-03"`,
+		"non-admin must see a Delete button on their own leave row, named for the record")
 }
 
 // TestHandleLeaveManagement_NonAdminOmitsTeamPicker asserts that

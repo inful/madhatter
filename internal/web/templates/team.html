@@ -78,17 +78,17 @@
 <div class="tabs is-medium mt-4">
     <ul>
         <li class="{{if eq .Tab "all"}}is-active{{end}}">
-            <a href="/team">
+            <a href="/team?tab=all{{if .NameFilter}}&amp;name={{.NameFilter}}{{end}}">
                 <i class="fas fa-layer-group mr-2"></i> All
             </a>
         </li>
         <li class="{{if eq .Tab "rota"}}is-active{{end}}">
-            <a href="/team?tab=rota">
+            <a href="/team?tab=rota{{if .NameFilter}}&amp;name={{.NameFilter}}{{end}}">
                 <i class="fas fa-list mr-2"></i> Rota Members
             </a>
         </li>
         <li class="{{if eq .Tab "accounts"}}is-active{{end}}">
-            <a href="/team?tab=accounts">
+            <a href="/team?tab=accounts{{if .NameFilter}}&amp;name={{.NameFilter}}{{end}}">
                 <i class="fas fa-user-shield mr-2"></i> Login Accounts
             </a>
         </li>
@@ -109,6 +109,33 @@
         because every login account is also a team member.
     {{end}}
 </p>
+
+{{/*
+    The name filter. With a dozen members the rota list is a wall of
+    forms and finding one person meant scrolling the page. The
+    filter is a GET form, so the tab travels with it in a hidden
+    field.
+*/}}
+<form method="GET" action="/team" class="mb-4">
+    <input type="hidden" name="tab" value="{{.Tab}}">
+    <div class="field has-addons">
+        <div class="control has-icons-left is-expanded">
+            <input class="input" type="search" name="name" value="{{.NameFilter}}"
+                   placeholder="Filter by name or email" aria-label="Filter the team lists by name or email">
+            <span class="icon is-small is-left">
+                <i class="fas fa-search"></i>
+            </span>
+        </div>
+        <div class="control">
+            <button type="submit" class="button">Filter</button>
+        </div>
+        {{if .NameFilter}}
+        <div class="control">
+            <a href="/team?tab={{.Tab}}" class="button is-light">Clear</a>
+        </div>
+        {{end}}
+    </div>
+</form>
 
 <div class="card rota-section">
     <header class="card-header">
@@ -186,55 +213,69 @@
 
                             {{if $.IsAdmin}}
                                 <div class="member-admin-row">
-                                    <form method="POST" action="/team/{{.ID}}/recurring-wfh" class="recurring-days-form">
-                                    <input type="hidden" name="csrf_token" value="{{ csrfToken }}">
-                                        {{/*
-                                            Bug #14. The Mon/Tue/Wed/Thu/Fri
-                                            checkboxes set the member's
-                                            recurring-WFH weekdays. Without
-                                            a label the user has to guess
-                                            what they're for. Wrap the row in
-                                            a labelled fieldset so screen
-                                            readers announce the group's
-                                            purpose and sighted users see
-                                            what the toggles are about.
-                                        */}}
-                                        <fieldset class="recurring-wfh-fieldset">
-                                            <legend class="is-size-7 has-text-weight-semibold">Recurring WFH days</legend>
-                                            <label class="checkbox"><input type="checkbox" name="recurring_wfh_monday" value="1" {{if .RecurringWFHMonday}}checked{{end}}> Mon</label>
-                                            <label class="checkbox"><input type="checkbox" name="recurring_wfh_tuesday" value="1" {{if .RecurringWFHTuesday}}checked{{end}}> Tue</label>
-                                            <label class="checkbox"><input type="checkbox" name="recurring_wfh_wednesday" value="1" {{if .RecurringWFHWednesday}}checked{{end}}> Wed</label>
-                                            <label class="checkbox"><input type="checkbox" name="recurring_wfh_thursday" value="1" {{if .RecurringWFHThursday}}checked{{end}}> Thu</label>
-                                            <label class="checkbox"><input type="checkbox" name="recurring_wfh_friday" value="1" {{if .RecurringWFHFriday}}checked{{end}}> Fri</label>
-                                            <button type="submit" class="button is-small is-link is-light"
-                                                    title="Save recurring WFH days for {{.Name}}"
-                                                    aria-label="Save recurring WFH days for {{.Name}}">
-                                                <i class="fas fa-save mr-1"></i> Save recurring WFH days
-                                            </button>
-                                        </fieldset>
-                                    </form>
-
                                     {{/*
-                                        is_exempt_from_assignment toggles whether the
-                                        seat-cap picker can ever select this member as an
-                                        involuntary Assigned WFH. Their voluntary WFHs
-                                        still count; this only affects the picker's
-                                        candidate pool. Submitted as a separate form so
-                                        the recurring-days form above stays focused on
-                                        per-weekday state.
+                                        The per-member forms live behind a
+                                        disclosure. With a dozen members the
+                                        page was a wall of forms; the list
+                                        reads as a list now, and the form
+                                        opens for the member you picked.
                                     */}}
-                                    <form method="POST" action="/team/{{.ID}}/exempt" class="exempt-toggle-form">
-                                    <input type="hidden" name="csrf_token" value="{{ csrfToken }}">
-                                        <label class="checkbox" title="Picker never selects this member as an involuntary Assigned WFH. Voluntary WFHs still count against capacity.">
-                                            <input type="checkbox" name="is_exempt_from_assignment" value="1" {{if .IsExemptFromAssignment}}checked{{end}}>
-                                            Exempt from picker
-                                        </label>
-                                        <button type="submit" class="button is-small is-link is-light"
-                                                title="Save exemption from seat-cap picker for {{.Name}}"
-                                                aria-label="Save exemption from seat-cap picker for {{.Name}}">
-                                            <i class="fas fa-save mr-1"></i> Save exemption
-                                        </button>
-                                    </form>
+                                    <details class="member-details">
+                                        <summary>
+                                            <i class="fas fa-sliders mr-1"></i> WFH settings
+                                        </summary>
+                                        <div class="member-details-body">
+                                            <form method="POST" action="/team/{{.ID}}/recurring-wfh" class="recurring-days-form">
+                                            <input type="hidden" name="csrf_token" value="{{ csrfToken }}">
+                                                {{/*
+                                                    Bug #14. The Mon/Tue/Wed/Thu/Fri
+                                                    checkboxes set the member's
+                                                    recurring-WFH weekdays. Without
+                                                    a label the user has to guess
+                                                    what they're for. Wrap the row in
+                                                    a labelled fieldset so screen
+                                                    readers announce the group's
+                                                    purpose and sighted users see
+                                                    what the toggles are about.
+                                                */}}
+                                                <fieldset class="recurring-wfh-fieldset">
+                                                    <legend class="is-size-7 has-text-weight-semibold">Recurring WFH days</legend>
+                                                    <label class="checkbox"><input type="checkbox" name="recurring_wfh_monday" value="1" {{if .RecurringWFHMonday}}checked{{end}}> Mon</label>
+                                                    <label class="checkbox"><input type="checkbox" name="recurring_wfh_tuesday" value="1" {{if .RecurringWFHTuesday}}checked{{end}}> Tue</label>
+                                                    <label class="checkbox"><input type="checkbox" name="recurring_wfh_wednesday" value="1" {{if .RecurringWFHWednesday}}checked{{end}}> Wed</label>
+                                                    <label class="checkbox"><input type="checkbox" name="recurring_wfh_thursday" value="1" {{if .RecurringWFHThursday}}checked{{end}}> Thu</label>
+                                                    <label class="checkbox"><input type="checkbox" name="recurring_wfh_friday" value="1" {{if .RecurringWFHFriday}}checked{{end}}> Fri</label>
+                                                    <button type="submit" class="button is-small is-link is-light"
+                                                            title="Save recurring WFH days for {{.Name}}"
+                                                            aria-label="Save recurring WFH days for {{.Name}}">
+                                                        <i class="fas fa-save mr-1"></i> Save recurring WFH days
+                                                    </button>
+                                                </fieldset>
+                                            </form>
+
+                                            {{/*
+                                                is_exempt_from_assignment toggles whether the
+                                                seat-cap picker can ever select this member as an
+                                                involuntary Assigned WFH. Their voluntary WFHs
+                                                still count; this only affects the picker's
+                                                candidate pool. Submitted as a separate form so
+                                                the recurring-days form above stays focused on
+                                                per-weekday state.
+                                            */}}
+                                            <form method="POST" action="/team/{{.ID}}/exempt" class="exempt-toggle-form">
+                                            <input type="hidden" name="csrf_token" value="{{ csrfToken }}">
+                                                <label class="checkbox" title="Picker never selects this member as an involuntary Assigned WFH. Voluntary WFHs still count against capacity.">
+                                                    <input type="checkbox" name="is_exempt_from_assignment" value="1" {{if .IsExemptFromAssignment}}checked{{end}}>
+                                                    Exempt from picker
+                                                </label>
+                                                <button type="submit" class="button is-small is-link is-light"
+                                                        title="Save exemption from seat-cap picker for {{.Name}}"
+                                                        aria-label="Save exemption from seat-cap picker for {{.Name}}">
+                                                    <i class="fas fa-save mr-1"></i> Save exemption
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </details>
 
                                     <div class="member-actions">
                                         <button class="button is-small is-info is-light" data-edit-team data-id="{{.ID}}" data-name="{{.Name}}" data-email="{{.Email}}" data-birthdate="{{if .Birthdate}}{{.Birthdate.Format "2006-01-02"}}{{end}}" title="Edit {{.Name}}" aria-label="Edit {{.Name}}">
@@ -255,8 +296,12 @@
             </div>
         {{else}}
             <div class="empty-state">
-                <p class="has-text-grey mb-3">No team members yet</p>
-                <p class="is-size-7">Add your first team member above to get started!</p>
+                {{if .NameFilter}}
+                    <p class="has-text-grey mb-3">No team member matches &ldquo;{{.NameFilter}}&rdquo;</p>
+                {{else}}
+                    <p class="has-text-grey mb-3">No team members yet</p>
+                    <p class="is-size-7">Add your first team member above to get started!</p>
+                {{end}}
             </div>
         {{end}}
     </div>
@@ -315,7 +360,11 @@
             </div>
         {{else}}
             <div class="empty-state">
-                <p class="has-text-grey mb-3">No users found</p>
+                {{if .NameFilter}}
+                    <p class="has-text-grey mb-3">No login account matches &ldquo;{{.NameFilter}}&rdquo;</p>
+                {{else}}
+                    <p class="has-text-grey mb-3">No users found</p>
+                {{end}}
             </div>
         {{end}}
     </div>
@@ -526,6 +575,27 @@
 
     .member-actions form {
         margin: 0;
+    }
+
+    /* The per-member forms sit behind a disclosure, so the list
+       reads as a list. The summary is the whole affordance: a
+       native marker plus the label, no custom arrow. */
+    .member-details summary {
+        cursor: pointer;
+        font-size: 0.82rem;
+        color: #4a4a4a;
+    }
+
+    .member-details summary:hover {
+        color: #3273dc;
+    }
+
+    .member-details-body {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.4rem;
+        margin-top: 0.45rem;
     }
 
     @media (max-width: 768px) {

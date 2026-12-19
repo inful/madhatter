@@ -112,6 +112,10 @@ func (h *Handler) handleTeam(w http.ResponseWriter, r *http.Request) {
 		data["IsAdmin"] = auth.IsAdminSession(user)
 	}
 
+	// The name filter. The rota list is a wall of forms, so finding
+	// one person meant scrolling the page.
+	nameFilter := strings.TrimSpace(r.URL.Query().Get("name"))
+
 	if r.Method == http.MethodPost {
 		h.handleTeamPost(w, r)
 		return
@@ -151,12 +155,13 @@ func (h *Handler) handleTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data["Members"] = members
-	data["Users"] = buildUserViews(users)
+	data["Members"] = filterTeamMembers(members, nameFilter)
+	data["Users"] = filterUserViews(buildUserViews(users), nameFilter)
 	data["PendingUsers"] = buildUserViews(pendingUsers)
 	data["DeactivatedUsers"] = buildUserViews(deactivatedUsers)
 	data["AdminCount"] = adminCount
 	data["PendingCount"] = len(pendingUsers)
+	data["NameFilter"] = nameFilter
 
 	// Build subscription activity map: member ID → {RotaActive, MeetingsActive}.
 	// A subscription is "active" if it was used in the last 7 days.
@@ -173,6 +178,44 @@ func (h *Handler) handleTeam(w http.ResponseWriter, r *http.Request) {
 	if err := h.tmpl.ExecuteTemplate(w, "team.html", data); err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 	}
+}
+
+// matchesNameFilter reports whether a name or an email contains the
+// filter text, case-insensitively.
+func matchesNameFilter(name, email, filter string) bool {
+	f := strings.ToLower(filter)
+	return strings.Contains(strings.ToLower(name), f) ||
+		strings.Contains(strings.ToLower(email), f)
+}
+
+// filterTeamMembers keeps the members whose name or email contains
+// the filter text. An empty filter keeps them all.
+func filterTeamMembers(members []database.TeamMember, filter string) []database.TeamMember {
+	if filter == "" {
+		return members
+	}
+	out := make([]database.TeamMember, 0, len(members))
+	for i := range members {
+		if matchesNameFilter(members[i].Name, members[i].Email, filter) {
+			out = append(out, members[i])
+		}
+	}
+	return out
+}
+
+// filterUserViews is the login-accounts counterpart of
+// filterTeamMembers.
+func filterUserViews(views []teamUserView, filter string) []teamUserView {
+	if filter == "" {
+		return views
+	}
+	out := make([]teamUserView, 0, len(views))
+	for i := range views {
+		if matchesNameFilter(views[i].Name, views[i].Email, filter) {
+			out = append(out, views[i])
+		}
+	}
+	return out
 }
 
 // buildUserViews converts a slice of sqlc.User rows into the

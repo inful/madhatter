@@ -33,6 +33,45 @@ func setupTestDB(t *testing.T) (*DB, func()) {
 	return db, cleanup
 }
 
+// TestNew_DatabaseFilesArePrivate pins the file permissions of the
+// live database and its WAL siblings. The driver creates them with
+// the process umask (typically 0644, world readable) and the -wal/
+// -shm files do not inherit the database file's mode, so all three
+// are tightened here. The database holds session tokens, encrypted
+// OAuth tokens and API token hashes.
+func TestNew_DatabaseFilesArePrivate(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "perm.db")
+	db, err := New(path)
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	for _, p := range []string{path, path + "-wal", path + "-shm"} {
+		info, err := os.Stat(p)
+		require.NoError(t, err, "the file %s must exist", p)
+		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(),
+			"%s must be readable by its owner only", filepath.Base(p))
+	}
+}
+
+// TestCreateBackupTo_SnapshotIsPrivate pins the permissions of a
+// snapshot. VACUUM INTO creates it with the process umask, so the web
+// backup used to sit in the temp directory world-readable for the
+// length of the request — with the whole database in it.
+func TestCreateBackupTo_SnapshotIsPrivate(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	target := filepath.Join(t.TempDir(), "snapshot.db")
+	require.NoError(t, db.CreateBackupTo(ctx, target))
+
+	info, err := os.Stat(target)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(),
+		"a snapshot must be readable by its owner only")
+}
+
 func TestAddTeamMember_Success(t *testing.T) {
 	// Arrange
 	db, cleanup := setupTestDB(t)

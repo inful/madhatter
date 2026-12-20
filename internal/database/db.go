@@ -104,19 +104,123 @@ func dsn(path string) string {
 	return "file:" + path + "?" + strings.Join(parts, "&")
 }
 
+// privateFileMode is the mode for the files that hold the whole
+// database: the live database file, its WAL siblings and the
+// snapshots. The database carries session tokens, encrypted OAuth
+// tokens and API token hashes, so no other local user may read it.
+const privateFileMode = 0o600
+
+// secureDatabaseFile tightens the permissions of the database file
+// and its WAL siblings to 0600.
+//
+// The driver creates the file with the process umask (typically 0644,
+// world readable) and the -wal/-shm siblings the same way — they do
+// not inherit the database file's mode — so all three are chmodded
+// here. SQLite creates the WAL siblings as soon as the connection
+// opens the database in WAL mode, so one pass after the open covers
+// them.
+//
+// The in-memory database has no file, and a caller-supplied URI
+// ("file:...") is left alone: the path cannot be derived from it.
+func secureDatabaseFile(path string) error {
+	if path == ":memory:" || strings.HasPrefix(path, "file:") {
+		return nil
+	}
+	for _, p := range []string{path, path + "-wal", path + "-shm"} {
+		if err := os.Chmod(p, privateFileMode); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("tighten permissions on %s: %w", p, err)
+		}
+	}
+	return nil
+}
+
+// createPrivateFile creates the database file with 0600 when it does
+// not exist yet, so a brand-new database never exists world-readable
+// even for the moment between the driver's create and the chmod. An
+// existing file keeps its mode here — secureDatabaseFile tightens
+// it.
+func createPrivateFile(path string) error {
+	if path == ":memory:" || strings.HasPrefix(path, "file:") {
+		return nil
+	}
+	//nolint:gosec // G304: the path is the operator's own database file, not user input.
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, privateFileMode)
+	if err != nil {
+		if _, statErr := os.Stat(path); statErr == nil {
+			// The file exists but could not be opened for writing
+			// (owned by another user, read-only). The driver may
+			// still open it read-only, so this is not fatal.
+			return nil
+		}
+		return fmt.Errorf("create database file %s: %w", path, err)
+	}
+	return f.Close()
+}
+
+// open opens the database at path without touching the schema. The
+// caller decides whether to migrate.
+func open(path string) (*DB, error) {
+	if err := createPrivateFile(path); err != nil {
+		return nil, err
+	}
+
+	sqlDB, err := sql.Open("sqlite3", dsn(path))
+	if err != nil {
+		return nil, err
+	}
+
+	// sql.Open is lazy: the file and its WAL siblings only exist
+	// once a connection has actually been opened.
+	if err := sqlDB.PingContext(context.Background()); err != nil {
+		_ = sqlDB.Close()
+		return nil, err
+	}
+
+	// SQLite creates the -wal/-shm siblings when the first
+	// transaction starts, and it creates them with the process
+	// umask — they do not inherit the database file's mode. A
+	// trivial read forces them into existence now, so the chmod
+	// below reaches them instead of a later first write.
+	if err := forceWALSiblings(sqlDB); err != nil {
+		_ = sqlDB.Close()
+		return nil, err
+	}
+
+	if err := secureDatabaseFile(path); err != nil {
+		_ = sqlDB.Close()
+		return nil, err
+	}
+
+	return &DB{queries: sqlc.New(sqlDB), db: sqlDB}, nil
+}
+
+// forceWALSiblings starts a read transaction so that SQLite creates
+// the -wal and -shm files. A ping is not enough: it opens the
+// connection but runs no statement, and the WAL files only appear
+// with the first transaction.
+func forceWALSiblings(sqlDB *sql.DB) error {
+	var one int
+	return sqlDB.QueryRowContext(context.Background(), "SELECT 1").Scan(&one)
+}
+
 func New(path string) (*DB, error) {
-	db, err := sql.Open("sqlite3", dsn(path))
+	db, err := open(path)
 	if err != nil {
 		return nil, err
 	}
 
 	// Run database migrations
-	if err := RunMigrations(db); err != nil {
+	if err := RunMigrations(db.db); err != nil {
 		return nil, err
 	}
 
-	queries := sqlc.New(db)
-	return &DB{queries: queries, db: db}, nil
+	// The migrations wrote, so SQLite has (re)created the WAL
+	// siblings — with the process umask. Tighten them again.
+	if err := secureDatabaseFile(path); err != nil {
+		return nil, err
+	}
+
+	return db, nil
 }
 
 func (db *DB) Close() error {
@@ -189,6 +293,14 @@ func (db *DB) CreateBackupTo(ctx context.Context, backupPath string) error {
 
 	if _, err := db.db.ExecContext(ctx, "VACUUM INTO ?", backupPath); err != nil {
 		return err
+	}
+
+	// VACUUM INTO creates the snapshot with the process umask, so it
+	// would sit in the temp directory world-readable for the length
+	// of the request — and it holds the whole database (sessions,
+	// OAuth tokens, API token hashes).
+	if err := os.Chmod(backupPath, privateFileMode); err != nil {
+		return fmt.Errorf("tighten permissions on %s: %w", backupPath, err)
 	}
 	return nil
 }

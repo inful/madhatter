@@ -30,7 +30,16 @@ func TestWFH_RequestFlow(t *testing.T) {
 	// Form has a single required date input. Pick a future business
 	// day so the request is within the horizon (cap is 28 days by
 	// default but business-day selection is robust here).
-	future := nextBusinessDayString(time.Now(), 7)
+	//
+	// The day must also not be one of the member's CONTRACTUAL
+	// recurring days: the app refuses an ad-hoc request for a day
+	// their contract already covers, because the ad-hoc row would
+	// take the date away from the materialiser and the day could
+	// still be denied — costing the member an agreed WFH day. The
+	// suite's other test sets Monday/Wednesday/Friday as the dev
+	// user's recurring days, so the request picks a Tuesday or
+	// Thursday.
+	future := nextNonRecurringBusinessDayString(time.Now(), 7)
 
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(harness.BaseURL+"/wfh/request"),
@@ -80,6 +89,27 @@ func TestWFH_RequestFlow(t *testing.T) {
 			"the request did not persist.\nFirst 800 chars:\n%s",
 			future, truncate(body, 800))
 	}
+}
+
+// nextNonRecurringBusinessDayString returns a business day that is
+// not one of the contractual recurring days the suite sets on the dev
+// user (Monday, Wednesday, Friday). The app refuses an ad-hoc WFH
+// request for a day the member's contract already covers, so a test
+// that files such a request must pick a day the contract does not.
+func nextNonRecurringBusinessDayString(from time.Time, offsetDays int) string {
+	date := from.AddDate(0, 0, offsetDays)
+	for {
+		switch date.Weekday() {
+		case time.Saturday, time.Sunday:
+			date = date.AddDate(0, 0, 1)
+			continue
+		case time.Monday, time.Wednesday, time.Friday:
+			date = date.AddDate(0, 0, 1)
+			continue
+		}
+		break
+	}
+	return date.Format("2006-01-02")
 }
 
 // nextBusinessDayString returns the next business day after

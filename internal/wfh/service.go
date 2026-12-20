@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -216,6 +217,13 @@ type Service struct {
 	db       *database.DB
 	cfg      Config
 	notifier notify.Notifier
+
+	// settleMu serializes the settlement of a date. The settlement
+	// reads the free slots and then writes the verdicts; two
+	// settlements of the same date at once would both read the same
+	// free count and each approve its own request, so the team would
+	// be further from the on-site floor than the rule allows.
+	settleMu sync.Mutex
 }
 
 // NewService creates a new WFH service with the given database and configuration.
@@ -1174,7 +1182,18 @@ func (s *Service) reportTodayReRead(ctx context.Context, pending *database.WFHRe
 }
 
 // settleDate settles all pending requests for a single date.
+//
+// The settlement of a date is one decision: the free slots are read
+// once and the verdicts are written against that reading. Two
+// settlements of the same date at the same time would both read the
+// same free count — neither had written yet — and each approve its
+// own request, so the team would be further from the on-site floor
+// than the rule allows. The lock makes the read and the writes one
+// step.
 func (s *Service) settleDate(ctx context.Context, date string, pending []database.WFHRequest) error {
+	s.settleMu.Lock()
+	defer s.settleMu.Unlock()
+
 	cohort, err := s.NewCohort(ctx, date)
 	if err != nil {
 		return err
@@ -1198,15 +1217,49 @@ func (s *Service) settleDate(ctx context.Context, date string, pending []databas
 		return err
 	}
 
+	// Only requests that are still pending get a verdict. The list was
+	// read before the lock was taken — another settlement, or an
+	// admin, may have decided one of them already. Deciding it again
+	// would overwrite the first verdict and tell the member twice.
+	stillPending, err := s.db.GetWFHRequestsByDateAndStatus(ctx, date, database.WFHStatusPending)
+	if err != nil {
+		return err
+	}
+	pendingIDs := make(map[string]bool, len(stillPending))
+	for i := range stillPending {
+		pendingIDs[stillPending[i].ID] = true
+	}
+
 	// Approve up to availableSlots; deny the rest. Denials land with
 	// a human-readable reason so the user is told why their request
 	// was rejected (the row carries the reason to the WFH list page,
 	// the admin manage page, and the email notification — no more
 	// silent "Denied" tags).
-	reason := denialReason(s.MinOnsiteCount(totalActive), slotsUsed)
+	return s.writeSettlementVerdicts(ctx, prioritized, pendingIDs, availableSlots,
+		denialReason(s.MinOnsiteCount(totalActive), slotsUsed))
+}
+
+// writeSettlementVerdicts writes the verdicts of one settlement:
+// approve up to availableSlots, deny the rest. A request that is no
+// longer pending — decided while this settlement was waiting — keeps
+// the verdict it has.
+func (s *Service) writeSettlementVerdicts(
+	ctx context.Context,
+	prioritized []database.WFHRequest,
+	pendingIDs map[string]bool,
+	availableSlots int,
+	reason string,
+) error {
+	// approved counts the slots this settlement hands out. It counts
+	// only the requests it actually approves, so a request that was
+	// decided elsewhere does not use up a slot.
+	approved := 0
 	for i := range prioritized {
-		status := database.WFHStatusApproved
-		if i >= availableSlots {
+		if !pendingIDs[prioritized[i].ID] {
+			// Already decided while this settlement was waiting.
+			continue
+		}
+		if approved >= availableSlots {
 			if err := s.db.DenyWFHRequest(ctx, prioritized[i].ID, reason); err != nil {
 				slog.Error("WFH: failed to update denied request", "id", prioritized[i].ID, "error", err)
 				continue
@@ -1214,11 +1267,12 @@ func (s *Service) settleDate(ctx context.Context, date string, pending []databas
 			s.fireWFHStateChangedWithReason(ctx, prioritized[i], database.WFHStatusPending, database.WFHStatusDenied, reason, "system")
 			continue
 		}
-		if err := s.db.UpdateWFHRequestStatus(ctx, prioritized[i].ID, status); err != nil {
-			slog.Error("WFH: failed to update request", "id", prioritized[i].ID, "status", status, "error", err)
+		approved++
+		if err := s.db.UpdateWFHRequestStatus(ctx, prioritized[i].ID, database.WFHStatusApproved); err != nil {
+			slog.Error("WFH: failed to update request", "id", prioritized[i].ID, "status", database.WFHStatusApproved, "error", err)
 			continue
 		}
-		s.fireWFHStateChanged(ctx, prioritized[i], database.WFHStatusPending, status, "system")
+		s.fireWFHStateChanged(ctx, prioritized[i], database.WFHStatusPending, database.WFHStatusApproved, "system")
 	}
 	return nil
 }

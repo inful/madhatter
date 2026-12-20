@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -155,7 +156,7 @@ func TestRunMigrateStatus_DoesNotWriteToTheDatabase(t *testing.T) {
 // release-tarball case. The tarball ships the binary alone: there is
 // no migrations/ directory next to it, and the migrations travel
 // inside the binary. The report must count against the embedded set
-// — "Pending: 0" on a database that is 34 migrations behind is the
+// — "Pending: 0" on a database that is many migrations behind is the
 // answer that sends the operator away from the problem.
 func TestRunMigrateStatus_FallsBackToEmbeddedMigrations(t *testing.T) {
 	// An empty migrations directory: the same "no migration files on
@@ -167,10 +168,18 @@ func TestRunMigrateStatus_FallsBackToEmbeddedMigrations(t *testing.T) {
 	report, err := runMigrateStatus(context.Background(), dbPath)
 	require.NoError(t, err)
 
-	assert.Contains(t, report, "Latest known:    34",
+	// The count is read from the embedded set rather than pinned to
+	// a number: every migration added to the repo would otherwise
+	// break this test.
+	embedded, err := embeddedMigrationVersions()
+	require.NoError(t, err)
+	require.NotEmpty(t, embedded)
+	want := fmt.Sprintf("Latest known:    %d", embedded[len(embedded)-1])
+
+	assert.Contains(t, report, want,
 		"the embedded migration set must be reported")
-	assert.Contains(t, report, "Pending:         34",
-		"a fresh database is 34 migrations behind the embedded set")
+	assert.Contains(t, report, fmt.Sprintf("Pending:         %d", len(embedded)),
+		"a fresh database is as many migrations behind the embedded set")
 	assert.Contains(t, report, "embedded in the binary",
 		"the report must say where the migration set came from")
 	assert.Contains(t, report, "inside the binary",

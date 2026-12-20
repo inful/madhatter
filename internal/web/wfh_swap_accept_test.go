@@ -77,6 +77,53 @@ func TestHandleWFHSwapAccept_MovesTheDayToTheTarget(t *testing.T) {
 	assert.Equal(t, string(database.WFHSwapStatusAccepted), swap.Status)
 }
 
+// TestHandleWFHSwapAccept_OnlyTheTargetCanAccept is the safety net
+// for the mutation the accept now performs: a request that is not
+// from the swap's target is refused, and the requester keeps their
+// day.
+func TestHandleWFHSwapAccept_OnlyTheTargetCanAccept(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupSwapTestDB(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "alice@example.com", "alice@example.com", nil)
+	require.NoError(t, err)
+	bobID, err := db.AddTeamMember(ctx, "bob@example.com", "bob@example.com", nil)
+	require.NoError(t, err)
+
+	date := time.Now().UTC().AddDate(0, 0, 5).Format("2006-01-02")
+	assignedID := "assigned-accept-web-guard"
+	_, err = db.ExecContext(ctx,
+		`INSERT INTO wfh_requests (id, member_id, date, status, origin)
+		 VALUES (?, ?, ?, 'approved', 'assigned')`,
+		assignedID, aliceID, date)
+	require.NoError(t, err)
+
+	swapID, err := db.CreateWFHAssignmentSwap(ctx, assignedID, bobID, date)
+	require.NoError(t, err)
+
+	h := newSwapHandler(t, db)
+	h.wfhService = wfh.NewService(db, wfh.Config{Enabled: true, SeatCap: 2, AssignmentEnabled: true})
+
+	// Alice is the requester, not the target.
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/wfh/swap/"+swapID+"/accept", nil)
+	req = withSwapIDParam(req, swapID)
+	req = withUser(req, "alice@example.com", "Alice", false)
+	rr := httptest.NewRecorder()
+	h.handleWFHSwapAccept(rr, req)
+
+	assert.Equal(t, http.StatusForbidden, rr.Code, "only the target can accept")
+
+	// Nothing moved.
+	requesterRow, err := db.GetWFHRequestByID(ctx, assignedID)
+	require.NoError(t, err)
+	assert.Equal(t, database.WFHStatusApproved, requesterRow.Status)
+
+	swap, err := db.GetWFHAssignmentSwapByID(ctx, swapID)
+	require.NoError(t, err)
+	assert.Equal(t, string(database.WFHSwapStatusPending), swap.Status)
+}
+
 // TestHandleWFHSwapAccept_TargetAlreadyHasTheDay pins the conflict
 // path: the target picked up a WFH for that day in the meantime, so
 // the swap cannot be accepted and the requester keeps their day.

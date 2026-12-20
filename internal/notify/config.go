@@ -75,17 +75,22 @@ const (
 // email is enabled).
 func LoadConfigFromEnv() Config {
 	// Default channel list depends on whether email is enabled: when
-	// no env vars are set, the default is to leave the channel list
-	// empty (i.e. log-only mode) and let the server register a
-	// LogChannel so handlers don't fail. Operators who want email
-	// must set NOTIFY_CHANNELS=email AND NOTIFY_EMAIL_ENABLED=true.
+	// email is on, the default is the email channel; when it is off,
+	// the default is the log channel, so a notification is still
+	// written to the outbox and logged by the worker. An empty list
+	// would drop every notification on the floor. Operators who want
+	// email must set NOTIFY_CHANNELS=email AND
+	// NOTIFY_EMAIL_ENABLED=true.
 	channels := os.Getenv("NOTIFY_CHANNELS")
 	emailEnabled := envutil.Bool("NOTIFY_EMAIL_ENABLED", false)
 	var enabledChannels []string
-	if channels != "" {
+	switch {
+	case channels != "":
 		enabledChannels = splitCSV(channels)
-	} else if emailEnabled {
+	case emailEnabled:
 		enabledChannels = []string{ChannelEmail}
+	default:
+		enabledChannels = []string{ChannelLog}
 	}
 	baseURL := envutil.String("NOTIFY_BASE_URL", "http://localhost:8080")
 	// PublicBaseURL is the externally-visible origin used for
@@ -125,15 +130,12 @@ func (c Config) Validate() error {
 	for _, ch := range c.EnabledChannels {
 		switch ch {
 		case ChannelEmail:
-			if !c.Email.Enabled {
-				return errors.New("notify: 'email' channel enabled but NOTIFY_EMAIL_ENABLED is false")
+			if err := c.validateEmail(); err != nil {
+				return err
 			}
-			if c.Email.Host == "" {
-				return errors.New("notify: 'email' channel requires NOTIFY_SMTP_HOST")
-			}
-			if c.Email.From == "" {
-				return errors.New("notify: 'email' channel requires NOTIFY_SMTP_FROM")
-			}
+		case ChannelLog:
+			// The log channel writes to the server log; it needs no
+			// configuration.
 		default:
 			return errors.New("notify: unknown channel in NOTIFY_CHANNELS: " + ch)
 		}
@@ -146,6 +148,22 @@ func (c Config) Validate() error {
 	}
 	if c.Outbox.BackoffBase <= 0 {
 		return errors.New("notify: NOTIFY_OUTBOX_BACKOFF_BASE must be > 0")
+	}
+	return nil
+}
+
+// validateEmail checks the SMTP settings the email channel needs.
+// Split out of Validate so the channel list and the SMTP settings do
+// not push the function over the complexity limit.
+func (c Config) validateEmail() error {
+	if !c.Email.Enabled {
+		return errors.New("notify: 'email' channel enabled but NOTIFY_EMAIL_ENABLED is false")
+	}
+	if c.Email.Host == "" {
+		return errors.New("notify: 'email' channel requires NOTIFY_SMTP_HOST")
+	}
+	if c.Email.From == "" {
+		return errors.New("notify: 'email' channel requires NOTIFY_SMTP_FROM")
 	}
 	return nil
 }

@@ -21,7 +21,8 @@ func TestLoadConfigFromEnv_Defaults(t *testing.T) {
 	cfg := LoadConfigFromEnv()
 
 	assert.Equal(t, "http://localhost:8080", cfg.BaseURL)
-	assert.Empty(t, cfg.EnabledChannels, "channel list defaults to empty when email is disabled")
+	assert.Equal(t, []string{ChannelLog}, cfg.EnabledChannels,
+		"with email off the log channel is the delivery mechanism, so a notification is not dropped")
 	assert.False(t, cfg.Email.Enabled)
 	assert.Equal(t, "MadHatter Rota <noreply@example.com>", cfg.Email.From)
 	assert.Equal(t, 30*time.Second, cfg.Outbox.PollInterval)
@@ -99,6 +100,21 @@ func TestConfig_Validate_UnknownChannel(t *testing.T) {
 	err := cfg.Validate()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "telegram")
+}
+
+// TestConfig_Validate_LogChannelNeedsNoConfig pins that the log
+// channel is a channel like any other: it needs no SMTP settings, so
+// a deployment with email switched off can still enable it.
+func TestConfig_Validate_LogChannelNeedsNoConfig(t *testing.T) {
+	cfg := Config{
+		EnabledChannels: []string{ChannelLog},
+		Outbox: OutboxConfig{
+			PollInterval: time.Second,
+			MaxAttempts:  1,
+			BackoffBase:  time.Second,
+		},
+	}
+	assert.NoError(t, cfg.Validate())
 }
 
 func TestConfig_Validate_BadOutbox(t *testing.T) {

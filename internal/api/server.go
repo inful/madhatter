@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -732,7 +733,11 @@ func (s *Server) buildNotifier(db *database.DB) (*notify.ChannelNotifier, *notif
 		return nil, nil, err
 	}
 
-	// Pick the channel set based on config.
+	// Pick the channel set based on config. The names in
+	// cfg.EnabledChannels decide which outbox rows are written; the
+	// registered channels decide where those rows go. The two lists
+	// have to agree: a row written for a channel that is not
+	// registered is marked dead by the worker.
 	var chans []channels.Channel
 	if cfg.Email.Enabled {
 		ch := emailchannel.New(
@@ -744,11 +749,16 @@ func (s *Server) buildNotifier(db *database.DB) (*notify.ChannelNotifier, *notif
 		)
 		chans = append(chans, ch)
 		slog.Info("notify: email channel registered", "host", cfg.Email.Host, "from", cfg.Email.From)
-	} else {
-		// No email configured — register a log channel so handlers'
-		// calls don't fail. This is the --development mode default.
+	}
+	if !cfg.Email.Enabled {
+		// No email configured — the log channel is the delivery
+		// mechanism, so the notification is written to the outbox
+		// and logged by the worker instead of being dropped.
 		chans = append(chans, logchannel.New(nil))
 		slog.Info("notify: log channel registered (email disabled)")
+	} else if slices.Contains(cfg.EnabledChannels, notify.ChannelLog) {
+		chans = append(chans, logchannel.New(nil))
+		slog.Info("notify: log channel registered (requested)")
 	}
 
 	// Build the worker. Its goroutine is started by Start().

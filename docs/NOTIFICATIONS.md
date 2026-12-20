@@ -101,6 +101,12 @@ The flow:
    `List-Unsubscribe-Post: List-Unsubscribe=One-Click`. Mail
    clients that support RFC 8058 show a one-click "unsubscribe"
    button without opening the link.
+   A client that honors the POST sends it to the same URL, with no
+   CSRF token and no session — so `/unsubscribe` is the one path the
+   CSRF middleware exempts. The HMAC token in the query string is the
+   only auth there and there is no session to forge.
+   `/unsubscribe/resume` is a state change (it re-enables the
+   notifications) and keeps its CSRF protection.
 3. The `/unsubscribe` handler verifies the HMAC, sets
    `notification_preferences.email_enabled = 0`, and renders a
    small confirmation page. Invalid tokens, missing tokens, and

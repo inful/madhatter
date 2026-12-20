@@ -8,6 +8,7 @@ package sqlc
 import (
 	"context"
 	"database/sql"
+	"time"
 )
 
 const countPendingSwapsForMember = `-- name: CountPendingSwapsForMember :one
@@ -21,6 +22,31 @@ func (q *Queries) CountPendingSwapsForMember(ctx context.Context, targetMemberID
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const createApprovedSwapWFHRequest = `-- name: CreateApprovedSwapWFHRequest :execresult
+INSERT INTO wfh_requests (id, member_id, date, status, is_recurring, settled_at, origin)
+VALUES (?, ?, ?, 'approved', 0, ?, 'swap')
+`
+
+type CreateApprovedSwapWFHRequestParams struct {
+	ID        string       `json:"id"`
+	MemberID  string       `json:"member_id"`
+	Date      time.Time    `json:"date"`
+	SettledAt sql.NullTime `json:"settled_at"`
+}
+
+// The target's row in an accepted WFH assignment swap: an approved
+// WFH for the same date, marked origin='swap' so the quota, the
+// dashboard and the calendar can tell it apart from a day the
+// target requested themselves.
+func (q *Queries) CreateApprovedSwapWFHRequest(ctx context.Context, arg CreateApprovedSwapWFHRequestParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, createApprovedSwapWFHRequest,
+		arg.ID,
+		arg.MemberID,
+		arg.Date,
+		arg.SettledAt,
+	)
 }
 
 const createHatSwap = `-- name: CreateHatSwap :execresult
@@ -78,6 +104,56 @@ ORDER BY created_at ASC
 // rota_assignments rows match the swap record.
 func (q *Queries) GetAcceptedSwaps(ctx context.Context) ([]HatSwap, error) {
 	rows, err := q.db.QueryContext(ctx, getAcceptedSwaps)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []HatSwap{}
+	for rows.Next() {
+		var i HatSwap
+		if err := rows.Scan(
+			&i.ID,
+			&i.RequesterAssignmentID,
+			&i.TargetAssignmentID,
+			&i.RequesterMemberID,
+			&i.TargetMemberID,
+			&i.Status,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getAcceptedSwapsForAssignment = `-- name: GetAcceptedSwapsForAssignment :many
+SELECT id, requester_assignment_id, target_assignment_id,
+       requester_member_id, target_member_id, status, created_at, updated_at
+FROM hat_swaps
+WHERE status = 'accepted'
+  AND id != ?
+  AND (requester_assignment_id = ? OR target_assignment_id = ?)
+`
+
+type GetAcceptedSwapsForAssignmentParams struct {
+	ID                    string `json:"id"`
+	RequesterAssignmentID string `json:"requester_assignment_id"`
+	TargetAssignmentID    string `json:"target_assignment_id"`
+}
+
+// Every OTHER accepted swap that references the given assignment.
+// The reconcile command uses it to spot a side that a newer swap
+// owns: repairing that side would silently undo the newer swap.
+func (q *Queries) GetAcceptedSwapsForAssignment(ctx context.Context, arg GetAcceptedSwapsForAssignmentParams) ([]HatSwap, error) {
+	rows, err := q.db.QueryContext(ctx, getAcceptedSwapsForAssignment, arg.ID, arg.RequesterAssignmentID, arg.TargetAssignmentID)
 	if err != nil {
 		return nil, err
 	}
@@ -259,4 +335,24 @@ type UpdateHatSwapStatusParams struct {
 
 func (q *Queries) UpdateHatSwapStatus(ctx context.Context, arg UpdateHatSwapStatusParams) (sql.Result, error) {
 	return q.db.ExecContext(ctx, updateHatSwapStatus, arg.Status, arg.ID)
+}
+
+const withdrawWFHRequestForSwap = `-- name: WithdrawWFHRequestForSwap :execresult
+UPDATE wfh_requests
+SET status = 'withdrawn', withdrawn_by = ?, withdrawn_at = CURRENT_TIMESTAMP
+WHERE id = ?
+`
+
+type WithdrawWFHRequestForSwapParams struct {
+	WithdrawnBy sql.NullString `json:"withdrawn_by"`
+	ID          string         `json:"id"`
+}
+
+// The requester's row in an accepted WFH assignment swap: the row
+// flips to 'withdrawn' and withdrawn_by records the actor.
+// withdrawn_by is a foreign key onto users(id), so it holds the id
+// of the user who accepted the swap. A synthetic 'swap:<id>'
+// marker would fail the constraint.
+func (q *Queries) WithdrawWFHRequestForSwap(ctx context.Context, arg WithdrawWFHRequestForSwapParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, withdrawWFHRequestForSwap, arg.WithdrawnBy, arg.ID)
 }

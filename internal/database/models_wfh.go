@@ -1,6 +1,9 @@
 package database
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 // WFHStatusPending, WFHStatusApproved, WFHStatusDenied,
 // WFHStatusCancelled, and WFHStatusWithdrawn are the closed set of
@@ -34,6 +37,10 @@ const (
 	WFHSwapStatusRejected  WFHSwapStatus = "rejected"
 	WFHSwapStatusCancelled WFHSwapStatus = "cancelled"
 )
+
+// ErrWFHSwapNotPending is the sentinel returned when a WFH
+// assignment swap is resolved while it is no longer pending.
+var ErrWFHSwapNotPending = errors.New("the WFH swap is no longer pending")
 
 // WFHRequest represents a work-from-home day request for a team
 // member. It is the application-level shape — the sqlc-generated
@@ -105,9 +112,14 @@ type WFHCoPresence struct {
 // WFHAssignmentSwap represents a request to swap a seat-cap-
 // picker-assigned WFH day with an on-site teammate. The cap stays
 // met across the swap: the original assigned row is withdrawn
-// (status='withdrawn', withdrawn_by='swap:<id>') and a new row is
-// inserted for the target with origin='swap'. Single-transaction
-// update.
+// (status='withdrawn', withdrawn_by=<the user who accepted the
+// swap>) and a new row is inserted for the target with
+// origin='swap'. Single-transaction update.
+//
+// withdrawn_by holds the id of the accepting user because the
+// column is a foreign key onto users(id) — a synthetic
+// 'swap:<id>' marker would fail the constraint. A recorded actor
+// also keeps the row out of the set the owner may resurrect.
 //
 // Phase 3 of plans/assigned-wfh-plan.md. Migration 000025
 // introduces the table; the swap routes and form land in step 14.

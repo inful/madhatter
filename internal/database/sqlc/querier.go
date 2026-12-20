@@ -64,6 +64,11 @@ type Querier interface {
 	CreateActiveUser(ctx context.Context, arg CreateActiveUserParams) (User, error)
 	CreateApprovedAssignedWFHRequest(ctx context.Context, arg CreateApprovedAssignedWFHRequestParams) (sql.Result, error)
 	CreateApprovedRecurringWFHRequest(ctx context.Context, arg CreateApprovedRecurringWFHRequestParams) (sql.Result, error)
+	// The target's row in an accepted WFH assignment swap: an approved
+	// WFH for the same date, marked origin='swap' so the quota, the
+	// dashboard and the calendar can tell it apart from a day the
+	// target requested themselves.
+	CreateApprovedSwapWFHRequest(ctx context.Context, arg CreateApprovedSwapWFHRequestParams) (sql.Result, error)
 	CreateCalendarSubscription(ctx context.Context, arg CreateCalendarSubscriptionParams) (sql.Result, error)
 	CreateHatSwap(ctx context.Context, arg CreateHatSwapParams) (sql.Result, error)
 	CreateLeaveProposal(ctx context.Context, arg CreateLeaveProposalParams) (sql.Result, error)
@@ -146,6 +151,10 @@ type Querier interface {
 	// command then applies the captured pair to each side so the
 	// rota_assignments rows match the swap record.
 	GetAcceptedSwaps(ctx context.Context) ([]HatSwap, error)
+	// Every OTHER accepted swap that references the given assignment.
+	// The reconcile command uses it to spot a side that a newer swap
+	// owns: repairing that side would silently undo the newer swap.
+	GetAcceptedSwapsForAssignment(ctx context.Context, arg GetAcceptedSwapsForAssignmentParams) ([]HatSwap, error)
 	GetActiveMembersWithBirthdates(ctx context.Context) ([]GetActiveMembersWithBirthdatesRow, error)
 	GetActiveTeamMembers(ctx context.Context) ([]TeamMember, error)
 	GetAllSubscriptions(ctx context.Context) ([]CalendarSubscription, error)
@@ -363,6 +372,12 @@ type Querier interface {
 	// the rotation follows, the index is the fallback for an anchor member
 	// who has left the team.
 	UpsertR1RotationState(ctx context.Context, arg UpsertR1RotationStateParams) error
+	// The requester's row in an accepted WFH assignment swap: the row
+	// flips to 'withdrawn' and withdrawn_by records the actor.
+	// withdrawn_by is a foreign key onto users(id), so it holds the id
+	// of the user who accepted the swap. A synthetic 'swap:<id>'
+	// marker would fail the constraint.
+	WithdrawWFHRequestForSwap(ctx context.Context, arg WithdrawWFHRequestForSwapParams) (sql.Result, error)
 }
 
 var _ Querier = (*Queries)(nil)

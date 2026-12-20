@@ -861,3 +861,118 @@ func boolToZeroOne(v int64) string {
 	}
 	return "0"
 }
+
+// AcceptWFHAssignmentSwap accepts a pending WFH assignment swap:
+// the requester's assigned row is withdrawn and an approved row with
+// origin='swap' is inserted for the target, in a single transaction.
+//
+// The contract the model documents (see WFHAssignmentSwap): the cap
+// stays met across the swap — one row out, one row in. Without the
+// mutation the accept path only flipped the swap's status, so the
+// requester kept the day, the target got nothing, and both were
+// told the swap was accepted.
+//
+// actorUserID is the user who accepted the swap. It lands in
+// withdrawn_by, which is a foreign key onto users(id): a synthetic
+// 'swap:<id>' marker would fail the constraint. A recorded actor
+// also keeps the row out of the set the owner may resurrect.
+//
+// The transaction is abandoned as a whole if any step fails, so the
+// requester never loses their day without the target getting one.
+func (db *DB) AcceptWFHAssignmentSwap(ctx context.Context, swapID, actorUserID string) (retErr error) {
+	tx, err := db.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if retErr != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	if retErr = acceptWFHAssignmentSwapTx(ctx, db.queries.WithTx(tx), swapID, actorUserID); retErr != nil {
+		return retErr
+	}
+
+	return tx.Commit()
+}
+
+// acceptWFHAssignmentSwapTx performs the swap's mutation inside the
+// caller's transaction. Extracted from AcceptWFHAssignmentSwap so
+// the orchestrator stays under the cyclomatic-complexity cap.
+func acceptWFHAssignmentSwapTx(ctx context.Context, qtx *sqlc.Queries, swapID, actorUserID string) error {
+	swap, err := qtx.GetSwapByID(ctx, swapID)
+	if err != nil {
+		return err
+	}
+	if swap.Status != string(WFHSwapStatusPending) {
+		return ErrWFHSwapNotPending
+	}
+
+	requester, err := qtx.GetWFHRequestByID(ctx, swap.RequesterWfhRequestID)
+	if err != nil {
+		return err
+	}
+	if requester.Status != WFHStatusApproved {
+		return ErrWFHNotApproved
+	}
+	now := time.Now().UTC()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	if requester.Date.Before(today) {
+		return ErrWFHDatePassed
+	}
+
+	if _, err = qtx.WithdrawWFHRequestForSwap(ctx, sqlc.WithdrawWFHRequestForSwapParams{
+		WithdrawnBy: sql.NullString{String: actorUserID, Valid: actorUserID != ""},
+		ID:          requester.ID,
+	}); err != nil {
+		return err
+	}
+
+	// The target must have no row for that day. UNIQUE(member_id,
+	// date) allows one row per member per day, so a stale row (a
+	// cancelled request, say) would block the insert.
+	if err = insertSwapTargetRow(ctx, qtx, swap.TargetMemberID, requester.Date); err != nil {
+		return err
+	}
+
+	if _, err = qtx.UpdateSwapStatus(ctx, sqlc.UpdateSwapStatusParams{
+		Status:     string(WFHSwapStatusAccepted),
+		ResolvedAt: sql.NullTime{Time: now, Valid: true},
+		ID:         swapID,
+	}); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// insertSwapTargetRow inserts the target's approved row with
+// origin='swap'. The lookup compares dates numerically, so it finds
+// an existing row whatever shape its date was written in.
+func insertSwapTargetRow(ctx context.Context, qtx *sqlc.Queries, targetMemberID string, date time.Time) error {
+	if _, err := qtx.GetWFHRequestByMemberAndDate(ctx, sqlc.GetWFHRequestByMemberAndDateParams{
+		MemberID:  targetMemberID,
+		Julianday: date,
+	}); err == nil {
+		return ErrWFHDuplicateRequest
+	}
+
+	if _, err := qtx.CreateApprovedSwapWFHRequest(ctx, sqlc.CreateApprovedSwapWFHRequestParams{
+		ID:        uuid.New().String(),
+		MemberID:  targetMemberID,
+		Date:      date,
+		SettledAt: sql.NullTime{Time: time.Now().UTC(), Valid: true},
+	}); err != nil {
+		if isUniqueConstraintError(err) {
+			// The target already has a WFH for that day — the swap
+			// cannot be accepted. The transaction is abandoned, so
+			// the requester keeps their day.
+			return ErrWFHDuplicateRequest
+		}
+
+		return err
+	}
+
+	return nil
+}

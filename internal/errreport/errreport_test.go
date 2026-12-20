@@ -1,61 +1,18 @@
 package errreport
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
-	"github.com/getsentry/sentry-go"
+	"github.com/inful/madhatter/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// fakeTracker is a stand-in for a Sentry ingest endpoint. It
-// records every envelope posted to it, so a test can assert on
-// what the SDK actually sent — not on an internal call count.
-type fakeTracker struct {
-	server *httptest.Server
-
-	mu        sync.Mutex
-	envelopes []string
-}
-
-// newFakeTracker starts a fake tracker and returns it with the DSN
-// that points the SDK at it.
-func newFakeTracker(t *testing.T) (*fakeTracker, string) {
-	t.Helper()
-
-	tracker := &fakeTracker{}
-	tracker.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		tracker.mu.Lock()
-		tracker.envelopes = append(tracker.envelopes, string(body))
-		tracker.mu.Unlock()
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(tracker.server.Close)
-
-	dsn := fmt.Sprintf("http://abc123@%s/1", strings.TrimPrefix(tracker.server.URL, "http://"))
-	return tracker, dsn
-}
-
-// received returns the envelopes the tracker has seen so far.
-func (t *fakeTracker) received() []string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return append([]string(nil), t.envelopes...)
-}
 
 // initReporting points the SDK at the fake tracker and turns
 // reporting on.
@@ -69,12 +26,6 @@ func initReporting(t *testing.T, dsn string) {
 		t.Setenv(envDSN, "")
 		require.NoError(t, Init())
 	})
-}
-
-// flush waits for the SDK's transport to deliver what it has queued.
-func flush(t *testing.T) {
-	t.Helper()
-	sentry.Flush(2 * time.Second)
 }
 
 // TestInit_DisabledWithoutDSN pins the off state: no DSN means no
@@ -101,7 +52,7 @@ func TestInit_InvalidDSN(t *testing.T) {
 // behavior: a panicking handler produces a 500 for the client and
 // exactly one event for the tracker.
 func TestMiddleware_PanicIsReportedAndTurnedInto500(t *testing.T) {
-	tracker, dsn := newFakeTracker(t)
+	tracker, dsn := testutil.NewFakeTracker(t)
 	initReporting(t, dsn)
 
 	handler := Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
@@ -116,8 +67,8 @@ func TestMiddleware_PanicIsReportedAndTurnedInto500(t *testing.T) {
 	assert.Contains(t, recorder.Body.String(), "Internal server error.",
 		"the panic must not leak its message to the client")
 
-	flush(t)
-	envelopes := tracker.received()
+	tracker.Flush()
+	envelopes := tracker.Received()
 	require.Len(t, envelopes, 1, "a panic must produce exactly one event")
 	assert.Contains(t, envelopes[0], "boom",
 		"the event must carry the panic value")
@@ -128,7 +79,7 @@ func TestMiddleware_PanicIsReportedAndTurnedInto500(t *testing.T) {
 // produces an event, because the REST API returns its errors
 // through huma, which has no hook for this.
 func TestMiddleware_Unreported5xxIsReported(t *testing.T) {
-	tracker, dsn := newFakeTracker(t)
+	tracker, dsn := testutil.NewFakeTracker(t)
 	initReporting(t, dsn)
 
 	handler := Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -140,8 +91,8 @@ func TestMiddleware_Unreported5xxIsReported(t *testing.T) {
 
 	assert.Equal(t, http.StatusInternalServerError, recorder.Code)
 
-	flush(t)
-	envelopes := tracker.received()
+	tracker.Flush()
+	envelopes := tracker.Received()
 	require.Len(t, envelopes, 1, "an unreported 500 must produce one event")
 	assert.Contains(t, envelopes[0], "HTTP 500",
 		"the event must say which status failed")
@@ -151,7 +102,7 @@ func TestMiddleware_Unreported5xxIsReported(t *testing.T) {
 // handler that reports its own error (the web layer's error funnel
 // does) must not be reported again by the status check.
 func TestMiddleware_NoDuplicateReport(t *testing.T) {
-	tracker, dsn := newFakeTracker(t)
+	tracker, dsn := testutil.NewFakeTracker(t)
 	initReporting(t, dsn)
 
 	handler := Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -164,8 +115,8 @@ func TestMiddleware_NoDuplicateReport(t *testing.T) {
 
 	assert.Equal(t, http.StatusInternalServerError, recorder.Code)
 
-	flush(t)
-	envelopes := tracker.received()
+	tracker.Flush()
+	envelopes := tracker.Received()
 	require.Len(t, envelopes, 1, "a failure must produce exactly one event")
 	assert.Contains(t, envelopes[0], "database is locked",
 		"the event must carry the real cause, not the bare status")
@@ -176,7 +127,7 @@ func TestMiddleware_NoDuplicateReport(t *testing.T) {
 // TestMiddleware_SuccessIsNotReported pins that a healthy request
 // produces no events at all.
 func TestMiddleware_SuccessIsNotReported(t *testing.T) {
-	tracker, dsn := newFakeTracker(t)
+	tracker, dsn := testutil.NewFakeTracker(t)
 	initReporting(t, dsn)
 
 	handler := Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -188,8 +139,8 @@ func TestMiddleware_SuccessIsNotReported(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, recorder.Code)
 
-	flush(t)
-	assert.Empty(t, tracker.received(), "a successful request must not be reported")
+	tracker.Flush()
+	assert.Empty(t, tracker.Received(), "a successful request must not be reported")
 }
 
 // TestMiddleware_DisabledReportingIsInert pins that with reporting
@@ -214,13 +165,13 @@ func TestMiddleware_DisabledReportingIsInert(t *testing.T) {
 // reported — the web layer's error funnel passes a nil error for
 // some responses.
 func TestCapture_NilErrorIsIgnored(t *testing.T) {
-	tracker, dsn := newFakeTracker(t)
+	tracker, dsn := testutil.NewFakeTracker(t)
 	initReporting(t, dsn)
 
 	Capture(t.Context(), nil)
 
-	flush(t)
-	assert.Empty(t, tracker.received(), "a nil error must not be reported")
+	tracker.Flush()
+	assert.Empty(t, tracker.Received(), "a nil error must not be reported")
 }
 
 // requestHeaders pulls the request headers out of an envelope. An
@@ -247,7 +198,7 @@ func requestHeaders(t *testing.T, envelope string) map[string]any {
 // strips the Cookie header but keeps Authorization, so the
 // middleware has to remove it itself.
 func TestMiddleware_AuthorizationHeaderIsNotReported(t *testing.T) {
-	tracker, dsn := newFakeTracker(t)
+	tracker, dsn := testutil.NewFakeTracker(t)
 	initReporting(t, dsn)
 
 	handler := Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -261,8 +212,8 @@ func TestMiddleware_AuthorizationHeaderIsNotReported(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 
-	flush(t)
-	envelopes := tracker.received()
+	tracker.Flush()
+	envelopes := tracker.Received()
 	require.Len(t, envelopes, 1, "the failure must still be reported")
 	assert.NotContains(t, envelopes[0], "super-secret-api-token",
 		"the bearer token must not be in the event")
@@ -277,7 +228,7 @@ func TestMiddleware_AuthorizationHeaderIsNotReported(t *testing.T) {
 // TestMiddleware_CookieHeaderIsNotReported pins that the web UI's
 // session cookie does not reach the tracker either.
 func TestMiddleware_CookieHeaderIsNotReported(t *testing.T) {
-	tracker, dsn := newFakeTracker(t)
+	tracker, dsn := testutil.NewFakeTracker(t)
 	initReporting(t, dsn)
 
 	handler := Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -296,8 +247,8 @@ func TestMiddleware_CookieHeaderIsNotReported(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 
-	flush(t)
-	envelopes := tracker.received()
+	tracker.Flush()
+	envelopes := tracker.Received()
 	require.Len(t, envelopes, 1, "the failure must still be reported")
 	assert.NotContains(t, envelopes[0], "super-secret-session",
 		"the session cookie must not be in the event")
@@ -305,4 +256,65 @@ func TestMiddleware_CookieHeaderIsNotReported(t *testing.T) {
 	headers := requestHeaders(t, envelopes[0])
 	assert.NotContains(t, headers, "Cookie",
 		"the Cookie header must not be in the event")
+}
+
+// TestCapture_FromBackgroundGoroutine pins that a worker that
+// captures with the request's context — the manual holiday refresh
+// runs after the request that asked for it has returned — reports
+// its failure and keeps the one-event-per-failure rule.
+func TestCapture_FromBackgroundGoroutine(t *testing.T) {
+	tracker, dsn := testutil.NewFakeTracker(t)
+	initReporting(t, dsn)
+
+	done := make(chan struct{})
+	handler := Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		go func(ctx context.Context) {
+			defer close(done)
+			Capture(ctx, errors.New("worker failure"))
+		}(ctx)
+		<-done
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/team", nil))
+
+	tracker.Flush()
+	envelopes := tracker.Received()
+	require.Len(t, envelopes, 1, "a failure must produce exactly one event")
+	assert.Contains(t, envelopes[0], "worker failure",
+		"the event must carry the worker's failure")
+}
+
+// TestReportPanic_ReportsAndRepanics pins the worker's panic
+// contract: the tracker sees the panic, and the panic still takes the
+// process down. A worker that stopped silently would be the worse
+// failure, so the panic is re-raised after the report.
+//
+// The context carries no request scope — a background goroutine has no
+// request — so the capture falls back to the current hub.
+func TestReportPanic_ReportsAndRepanics(t *testing.T) {
+	tracker, dsn := testutil.NewFakeTracker(t)
+	initReporting(t, dsn)
+
+	func() {
+		// The recover-defer is registered first, so it runs last: it
+		// catches the panic that ReportPanic re-raises.
+		defer func() {
+			recovered := recover()
+			require.NotNil(t, recovered, "the panic must be re-raised")
+			assert.Equal(t, "boom", recovered, "the original panic value must survive")
+		}()
+		defer ReportPanic(t.Context())
+		panic("boom")
+	}()
+
+	tracker.Flush()
+	envelopes := tracker.Received()
+	require.Len(t, envelopes, 1, "the panic must produce exactly one event")
+	assert.Contains(t, envelopes[0], "panic: boom",
+		"the event must carry the panic value")
+	assert.Contains(t, envelopes[0], "goroutine",
+		"the event must carry the stack of the panic")
 }

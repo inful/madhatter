@@ -335,6 +335,10 @@ func (s *Server) startLeaveCleanup() {
 	slog.Info("starting daily cleanup task")
 	ticker := time.NewTicker(leaveCleanupInterval)
 	go func() {
+		// A panic in the worker takes the process down. It is
+		// reported first, so the tracker sees the crash the
+		// orchestrator restarts the container for.
+		defer errreport.ReportPanic(s.cleanupCtx)
 		defer ticker.Stop()
 		// Run immediately on start.
 		s.runDailyCleanup()
@@ -361,14 +365,17 @@ func (s *Server) runDailyCleanup() {
 	// of who was away, and when.
 	if err := s.db.CompleteEndedLeaveRecords(s.cleanupCtx); err != nil {
 		slog.Error("leave completion error", "error", err)
+		errreport.Capture(s.cleanupCtx, fmt.Errorf("leave completion: %w", err))
 	}
 	if err := s.db.DeleteExpiredLeaveRecords(s.cleanupCtx); err != nil {
 		slog.Error("leave cleanup error", "error", err)
+		errreport.Capture(s.cleanupCtx, fmt.Errorf("leave cleanup: %w", err))
 	}
 	cutoff := time.Now().UTC().Add(-outboxRetention)
 	deleted, err := s.db.PurgeSentOutboxEntries(s.cleanupCtx, cutoff)
 	if err != nil {
 		slog.Error("outbox purge error", "error", err)
+		errreport.Capture(s.cleanupCtx, fmt.Errorf("outbox purge: %w", err))
 		return
 	}
 	if deleted > 0 {
@@ -377,6 +384,11 @@ func (s *Server) runDailyCleanup() {
 }
 
 func (s *Server) handleShutdownSignals(parentCtx context.Context, srv *http.Server) {
+	// A panic in the handler takes the process down. It is reported
+	// first, so the tracker sees the crash the orchestrator restarts
+	// the container for.
+	defer errreport.ReportPanic(parentCtx)
+
 	sigint := make(chan os.Signal, 1)
 	signal.Notify(sigint, os.Interrupt, syscall.SIGTERM)
 	select {

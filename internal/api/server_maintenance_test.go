@@ -6,10 +6,46 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/errreport"
 	"github.com/inful/madhatter/internal/notify"
+	"github.com/inful/madhatter/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// TestServer_LeaveCleanupFailureIsReported pins that a failed daily
+// cleanup reaches the error tracker. The cleanup is what turns a
+// finished absence into a completed record, drops the expired ones
+// and purges the delivered notifications: when it stops running, the
+// leave records pile up and the covers keep being assigned to people
+// who are back.
+func TestServer_LeaveCleanupFailureIsReported(t *testing.T) {
+	// The SDK is initialized outside the bubble: its transport
+	// goroutine must not become part of it.
+	tracker, dsn := testutil.NewFakeTracker(t)
+	t.Setenv("SENTRY_DSN", dsn)
+	require.NoError(t, errreport.Init())
+	t.Cleanup(func() {
+		t.Setenv("SENTRY_DSN", "")
+		require.NoError(t, errreport.Init())
+	})
+
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+	// The server sets its cleanup context when the services start;
+	// the test drives the cleanup directly.
+	server.cleanupCtx = context.Background()
+	// The cleanup queries fail on a closed database.
+	require.NoError(t, server.db.Close())
+
+	server.runDailyCleanup()
+
+	tracker.Flush()
+	envelopes := tracker.Received()
+	require.Len(t, envelopes, 3, "each failed cleanup query must produce an event")
+	assert.Contains(t, envelopes[0], "leave completion",
+		"the event must name the cleanup step that failed")
+}
 
 // TestServer_NewScheduleMaintenance_IsShared pins that the server
 // builds its maintenance service once.

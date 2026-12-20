@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/inful/madhatter/internal/database/sqlc"
+	"github.com/inful/madhatter/internal/errreport"
 )
 
 const (
@@ -150,6 +151,10 @@ func (sm *SessionManager) GetSessionCookie(r *http.Request) (string, error) {
 func (sm *SessionManager) StartCleanup(ctx context.Context) {
 	ticker := time.NewTicker(sm.cleanupInterval)
 	go func() {
+		// A panic in the worker takes the process down. It is
+		// reported first, so the tracker sees the crash the
+		// orchestrator restarts the container for.
+		defer errreport.ReportPanic(ctx)
 		defer ticker.Stop()
 		for {
 			select {
@@ -157,6 +162,7 @@ func (sm *SessionManager) StartCleanup(ctx context.Context) {
 				// Clean up expired sessions using the parent context
 				if err := sm.db.DeleteExpiredSessions(ctx); err != nil {
 					slog.Error("session cleanup error", "error", err)
+					errreport.Capture(ctx, fmt.Errorf("session cleanup: %w", err))
 				}
 			case <-sm.stopCleanup:
 				return

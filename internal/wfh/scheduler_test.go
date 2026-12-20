@@ -8,10 +8,95 @@ import (
 
 	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/database/sqlc"
+	"github.com/inful/madhatter/internal/errreport"
 	"github.com/inful/madhatter/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// TestScheduler_SettlementErrorIsReported pins that a failed
+// settlement reaches the error tracker: without it the quota
+// decisions do not happen and nobody notices.
+func TestScheduler_SettlementErrorIsReported(t *testing.T) {
+	tracker, dsn := testutil.NewFakeTracker(t)
+	t.Setenv("SENTRY_DSN", dsn)
+	require.NoError(t, errreport.Init())
+	t.Cleanup(func() {
+		t.Setenv("SENTRY_DSN", "")
+		require.NoError(t, errreport.Init())
+	})
+
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	t.Cleanup(cleanup)
+
+	// The settlement reads the pending requests; dropping the column
+	// that read selects makes it fail, while the purge — which only
+	// touches the date — keeps working. That way the event below can
+	// only come from the settlement.
+	_, err := db.ExecContext(ctx, "ALTER TABLE wfh_requests DROP COLUMN denial_reason")
+	require.NoError(t, err)
+
+	scheduler := NewScheduler(NewService(db, testConfig()))
+	scheduler.runSettle(ctx)
+
+	tracker.Flush()
+	envelopes := tracker.Received()
+	require.Len(t, envelopes, 1, "the failed settlement must produce exactly one event")
+	assert.Contains(t, envelopes[0], "denial_reason",
+		"the event must carry the settlement error")
+}
+
+// TestScheduler_PurgeErrorIsReported pins that a failed past-period
+// purge reaches the error tracker: without it the table grows without
+// bound.
+func TestScheduler_PurgeErrorIsReported(t *testing.T) {
+	tracker, dsn := testutil.NewFakeTracker(t)
+	t.Setenv("SENTRY_DSN", dsn)
+	require.NoError(t, errreport.Init())
+	t.Cleanup(func() {
+		t.Setenv("SENTRY_DSN", "")
+		require.NoError(t, errreport.Init())
+	})
+
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	t.Cleanup(cleanup)
+
+	svc := NewService(db, testConfig())
+
+	// A row from before the previous period: the purge has something
+	// to delete, so the trigger below actually fires.
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	cutoff, err := svc.previousPeriodStart(time.Now().UTC())
+	require.NoError(t, err)
+	_, err = db.GetQueries().CreateWFHRequest(ctx, sqlc.CreateWFHRequestParams{
+		ID:       "scheduler-purge-report-target",
+		MemberID: memberID,
+		Date:     cutoff.AddDate(0, 0, -5),
+	})
+	require.NoError(t, err)
+
+	// The purge deletes the rows of the past periods. A trigger that
+	// aborts the delete fails the purge alone: the settlement reads
+	// and updates, it does not delete.
+	_, err = db.ExecContext(ctx, `
+		CREATE TRIGGER block_purge BEFORE DELETE ON wfh_requests
+		BEGIN
+			SELECT RAISE(ABORT, 'purge is blocked');
+		END;`)
+	require.NoError(t, err)
+
+	scheduler := NewScheduler(svc)
+	scheduler.runSettle(ctx)
+
+	tracker.Flush()
+	envelopes := tracker.Received()
+	require.Len(t, envelopes, 1, "the failed purge must produce exactly one event")
+	assert.Contains(t, envelopes[0], "purge is blocked",
+		"the event must carry the purge error")
+}
 
 func TestScheduler_StartStopAndSettle(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

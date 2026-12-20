@@ -3,10 +3,13 @@ package wfh
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/inful/madhatter/internal/errreport"
 )
 
 // Scheduler runs the WFH settlement job on a configurable interval.
@@ -87,6 +90,7 @@ func (s *Scheduler) runSettle(ctx context.Context) {
 	defer s.ticks.Add(1)
 	if err := s.service.SettlePendingRequests(ctx); err != nil {
 		slog.Error("WFH settlement error", "error", err)
+		errreport.Capture(ctx, fmt.Errorf("WFH settlement: %w", err))
 	}
 	// Purge runs after settle so a fresh deploy self-heals into the
 	// current+previous retention policy on the first tick. Purge
@@ -95,11 +99,17 @@ func (s *Scheduler) runSettle(ctx context.Context) {
 	if s.service.IsPurgeEnabled() {
 		if _, _, err := s.service.PurgePastPeriods(ctx); err != nil {
 			slog.Error("WFH past-period purge error", "error", err)
+			errreport.Capture(ctx, fmt.Errorf("WFH purge: %w", err))
 		}
 	}
 }
 
 func (s *Scheduler) periodicSettle() {
+	// A panic in the worker takes the process down. It is reported
+	// first, so the tracker sees the crash the orchestrator restarts
+	// the container for.
+	defer errreport.ReportPanic(context.Background())
+
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
 

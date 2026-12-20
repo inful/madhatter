@@ -1,11 +1,53 @@
 package auth
 
 import (
+	"context"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/inful/madhatter/internal/errreport"
+	"github.com/inful/madhatter/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// TestSessionManager_CleanupErrorIsReported pins that a failed
+// session cleanup reaches the error tracker: without it expired
+// sessions pile up.
+func TestSessionManager_CleanupErrorIsReported(t *testing.T) {
+	// The SDK is initialized outside the bubble: its transport
+	// goroutine must not become part of it.
+	tracker, dsn := testutil.NewFakeTracker(t)
+	t.Setenv("SENTRY_DSN", dsn)
+	require.NoError(t, errreport.Init())
+	t.Cleanup(func() {
+		t.Setenv("SENTRY_DSN", "")
+		require.NoError(t, errreport.Init())
+	})
+
+	db := setupTestDB(t)
+	// The cleanup query fails on a closed database.
+	require.NoError(t, db.Close())
+
+	synctest.Test(t, func(t *testing.T) {
+		sm := NewSessionManager(db.GetQueries(), time.Hour)
+		// One tick only: the next one is an hour later, the bubble's
+		// clock stops before it.
+		sm.cleanupInterval = time.Hour
+		sm.StartCleanup(context.Background())
+		time.Sleep(time.Hour + time.Millisecond)
+		synctest.Wait()
+		sm.StopCleanup()
+		synctest.Wait()
+	})
+
+	tracker.Flush()
+	envelopes := tracker.Received()
+	require.Len(t, envelopes, 1, "the failed cleanup must produce exactly one event")
+	assert.Contains(t, envelopes[0], "closed",
+		"the event must carry the cleanup error")
+}
 
 func TestHashToken(t *testing.T) {
 	t.Run("Same Token Produces Same Hash", func(t *testing.T) {

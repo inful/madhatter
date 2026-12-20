@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/inful/madhatter/internal/errreport"
 )
 
 const (
@@ -126,6 +128,11 @@ func (s *Scheduler) Stop() error {
 // fetch that failed leaves the store empty, and the working-day
 // counts that drive the rota need the holidays.
 func (s *Scheduler) periodicFetch() {
+	// A panic in the worker takes the process down. It is reported
+	// first, so the tracker sees the crash the orchestrator restarts
+	// the container for.
+	defer errreport.ReportPanic(context.Background())
+
 	timer := time.NewTimer(s.nextFetchDelay())
 	defer timer.Stop()
 
@@ -191,6 +198,7 @@ func (s *Scheduler) runFetch(ctx context.Context) {
 
 	if err != nil {
 		slog.Error("error fetching holidays", "error", err)
+		errreport.Capture(ctx, fmt.Errorf("holiday fetch: %w", err))
 		return
 	}
 

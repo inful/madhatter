@@ -10,6 +10,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/inful/madhatter/internal/errreport"
+	"github.com/inful/madhatter/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -304,6 +306,36 @@ func TestScheduler_PeriodicFetchFires(t *testing.T) {
 
 		require.NoError(t, sched.Stop())
 	})
+}
+
+// TestScheduler_FetchErrorIsReported pins that a failed feed fetch
+// reaches the error tracker: without the feed the rota hands out duty
+// on Christmas Eve, and the log line alone is easy to miss.
+func TestScheduler_FetchErrorIsReported(t *testing.T) {
+	tracker, dsn := testutil.NewFakeTracker(t)
+	t.Setenv("SENTRY_DSN", dsn)
+	require.NoError(t, errreport.Init())
+	t.Cleanup(func() {
+		t.Setenv("SENTRY_DSN", "")
+		require.NoError(t, errreport.Init())
+	})
+
+	fetcher := &stubFetcher{err: errors.New("feed unreachable")}
+	sched := &Scheduler{
+		store:    NewStore(),
+		fetcher:  fetcher,
+		urls:     []string{"http://unused"},
+		stopChan: make(chan struct{}),
+		interval: time.Hour,
+	}
+	require.NoError(t, sched.Start())
+	t.Cleanup(func() { _ = sched.Stop() })
+
+	tracker.Flush()
+	envelopes := tracker.Received()
+	require.Len(t, envelopes, 1, "the failed fetch must produce exactly one event")
+	assert.Contains(t, envelopes[0], "feed unreachable",
+		"the event must carry the fetch error")
 }
 
 func TestLoadHolidayURLsFromEnv(t *testing.T) {

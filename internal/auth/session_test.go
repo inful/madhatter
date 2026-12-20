@@ -10,8 +10,8 @@ import (
 func TestHashToken(t *testing.T) {
 	t.Run("Same Token Produces Same Hash", func(t *testing.T) {
 		token := "my-session-token"
-		hash1 := hashToken(token)
-		hash2 := hashToken(token)
+		hash1 := HashToken(token)
+		hash2 := HashToken(token)
 
 		assert.Equal(t, hash1, hash2)
 		assert.NotEqual(t, token, hash1)
@@ -22,14 +22,14 @@ func TestHashToken(t *testing.T) {
 		token1 := "token-1"
 		token2 := "token-2"
 
-		hash1 := hashToken(token1)
-		hash2 := hashToken(token2)
+		hash1 := HashToken(token1)
+		hash2 := HashToken(token2)
 
 		assert.NotEqual(t, hash1, hash2)
 	})
 
 	t.Run("Empty Token", func(t *testing.T) {
-		hash := hashToken("")
+		hash := HashToken("")
 		assert.NotEmpty(t, hash)
 		assert.Len(t, hash, 64)
 	})

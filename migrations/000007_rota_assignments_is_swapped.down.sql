@@ -1,22 +1,9 @@
-PRAGMA foreign_keys = OFF;
+-- The column is dropped in place. The old script rebuilt the table
+-- and dropped the original, which cascaded: the implicit "DELETE
+-- FROM" that DROP TABLE performs with foreign keys enabled deleted
+-- every hat_swaps row, because the swaps reference the assignments
+-- with ON DELETE CASCADE. SQLite has supported DROP COLUMN since
+-- 3.35, and is_swapped is neither indexed nor named in a constraint
+-- or a trigger.
 
--- SQLite does not support DROP COLUMN in older versions, so we recreate the table without is_swapped.
-CREATE TABLE rota_assignments_backup (
-    id TEXT PRIMARY KEY,
-    date DATE NOT NULL,
-    member_id TEXT NOT NULL,
-    is_cover INTEGER DEFAULT 0,
-    original_assignment_id TEXT,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (member_id) REFERENCES team_members(id) ON DELETE CASCADE,
-    FOREIGN KEY (original_assignment_id) REFERENCES rota_assignments_backup(id) ON DELETE SET NULL,
-    UNIQUE(date, is_cover)
-);
-
-INSERT INTO rota_assignments_backup SELECT id, date, member_id, is_cover, original_assignment_id, created_at FROM rota_assignments;
-
-DROP TABLE rota_assignments;
-
-ALTER TABLE rota_assignments_backup RENAME TO rota_assignments;
-
-PRAGMA foreign_keys = ON;
+ALTER TABLE rota_assignments DROP COLUMN is_swapped;

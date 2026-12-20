@@ -3,6 +3,12 @@
 -- the existing table, rebuild it without the new columns, copy the
 -- surviving rows back, and drop the renamed copy. The IF EXISTS
 -- guard makes the script a no-op if the columns were never added.
+--
+-- The rebuilt table keeps the columns the migrations before this one
+-- added - is_recurring came with migration 000012. Restoring the
+-- table as it looked before 000012 dropped that column, and the
+-- rollback of 000012 then failed with "no such column", which left
+-- the schema dirty and stopped every rollback at v13.
 
 DROP INDEX IF EXISTS idx_wfh_requests_admin_marked;
 
@@ -14,6 +20,7 @@ CREATE TABLE wfh_requests (
     date        DATE NOT NULL,
     status      TEXT NOT NULL DEFAULT 'pending'
                 CHECK (status IN ('pending', 'approved', 'denied', 'cancelled', 'withdrawn')),
+    is_recurring INTEGER NOT NULL DEFAULT 0,
     created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
     settled_at  DATETIME,
     withdrawn_by TEXT,
@@ -24,14 +31,17 @@ CREATE TABLE wfh_requests (
 );
 
 INSERT INTO wfh_requests (
-    id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at
+    id, member_id, date, status, is_recurring,
+    created_at, settled_at, withdrawn_by, withdrawn_at
 )
 SELECT
-    id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at
+    id, member_id, date, status, is_recurring,
+    created_at, settled_at, withdrawn_by, withdrawn_at
 FROM wfh_requests_old;
 
 DROP TABLE wfh_requests_old;
 
-CREATE INDEX IF NOT EXISTS idx_wfh_requests_date   ON wfh_requests(date);
-CREATE INDEX IF NOT EXISTS idx_wfh_requests_member ON wfh_requests(member_id);
-CREATE INDEX IF NOT EXISTS idx_wfh_requests_status ON wfh_requests(status);
+CREATE INDEX IF NOT EXISTS idx_wfh_requests_date      ON wfh_requests(date);
+CREATE INDEX IF NOT EXISTS idx_wfh_requests_member    ON wfh_requests(member_id);
+CREATE INDEX IF NOT EXISTS idx_wfh_requests_status    ON wfh_requests(status);
+CREATE INDEX IF NOT EXISTS idx_wfh_requests_recurring ON wfh_requests(member_id, date, is_recurring);

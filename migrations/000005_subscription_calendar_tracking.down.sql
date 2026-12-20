@@ -18,4 +18,10 @@ DROP TABLE calendar_subscriptions;
 
 ALTER TABLE calendar_subscriptions_new RENAME TO calendar_subscriptions;
 
+-- The index is dropped with the table it belongs to, and the
+-- migration that created it is still applied at this version, so
+-- nothing else would recreate it. Every ICS feed resolves through
+-- it.
+CREATE INDEX IF NOT EXISTS idx_calendar_subscriptions_token ON calendar_subscriptions(token);
+
 PRAGMA foreign_keys = ON;

@@ -335,7 +335,7 @@ func TestGenerateOthersICalForToken_SuppressesCoveredOriginal(t *testing.T) {
 	carolToken, err := db.CreateCalendarSubscription(ctx, carolID)
 	require.NoError(t, err)
 
-	carolOthersICS, err := GenerateOthersICalForToken(ctx, db, carolToken, 14)
+	carolOthersICS, err := GenerateOthersICalForTokenWithOptions(ctx, db, carolToken, 14, SupportCalendarOptions{})
 	require.NoError(t, err)
 
 	// The covered original (Alice's HAT row) must NOT render on

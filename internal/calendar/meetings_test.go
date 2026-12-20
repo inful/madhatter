@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	ics "github.com/arran4/golang-ical"
 	"github.com/inful/madhatter/internal/database"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -74,7 +75,9 @@ func TestGenerateMeetingsICalForToken_IncludesDeterministicShuffle(t *testing.T)
 	require.NoError(t, err)
 
 	require.Equal(t, ics1, ics2, "meeting calendar should be deterministic for a given day+team")
-	require.NoError(t, ValidateICal(ics1), "generated meetings calendar must be valid iCalendar")
+	parsed, err := ics.ParseCalendar(strings.NewReader(ics1))
+	require.NoError(t, err, "generated meetings calendar must be valid iCalendar")
+	require.NotEmpty(t, parsed.Events())
 	require.Contains(t, ics1, "SUMMARY:Morning Shuffle")
 	require.Contains(t, ics1, "Present")
 	require.Contains(t, ics1, "JazzHands")

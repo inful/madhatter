@@ -1,7 +1,6 @@
 package calendar
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"html/template"
@@ -167,6 +166,23 @@ type SupportCalendarOptions struct {
 	// refusing to populate this field (e.g. on
 	// CALENDAR_BIRTHDAYS_ENABLED=false).
 	Birthdays []database.CalendarBirthday
+
+	// LeaveRecords carries the leave the generator renders as leave
+	// VEVENTs. The public generator functions fill it from the
+	// database; the web layer leaves it empty.
+	LeaveRecords []database.LeaveRecord
+
+	// Holidays carries the holidays in the feed's window. Each one
+	// becomes an "Office Closed" VEVENT. The generator functions fill
+	// it from the HolidayLookup; the web layer leaves it empty.
+	Holidays []CalendarHoliday
+}
+
+// CalendarHoliday is one holiday in a feed's window: the name the
+// operator's holiday feed gave it and the day it falls on.
+type CalendarHoliday struct {
+	Date string // "2006-01-02"
+	Name string
 }
 
 // NewICalGeneratorWithMetadata creates a new iCalendar generator with custom metadata.
@@ -535,8 +551,15 @@ func (g *ICalGenerator) AddLeaveEventWithSnapshot(memberName string, leaveType s
 	event.SetAllDayStartAt(startDate)
 	event.SetAllDayEndAt(endDate.Add(hoursPerDay * time.Hour)) // End date is exclusive in iCalendar
 
-	summary := fmt.Sprintf("%s - %s", sanitizeICalText(memberName), titleCase(sanitizeICalText(leaveType)))
-	baseText := fmt.Sprintf("%s leave for %s", titleCase(sanitizeICalText(leaveType)), sanitizeICalText(memberName))
+	leaveTypeLabel := titleCase(sanitizeICalText(leaveType))
+	summary := fmt.Sprintf("%s - %s", sanitizeICalText(memberName), leaveTypeLabel)
+	baseText := fmt.Sprintf("%s leave for %s", leaveTypeLabel, sanitizeICalText(memberName))
+	if leaveTypeLabel == "Leave" {
+		// The generic leave type — the one the database stores —
+		// would read "Leave leave for Alice". The plain form says
+		// the same thing without the stutter.
+		baseText = fmt.Sprintf("%s is on leave", sanitizeICalText(memberName))
+	}
 	event.SetSummary(summary)
 
 	if snap == nil {
@@ -547,7 +570,7 @@ func (g *ICalGenerator) AddLeaveEventWithSnapshot(memberName string, leaveType s
 		Summary:          summary,
 		BaseText:         baseText,
 		MemberName:       memberName,
-		LeaveType:        titleCase(leaveType),
+		LeaveType:        leaveTypeLabel,
 		StartDate:        startDate.Format("2006-01-02"),
 		EndDate:          endDate.Format("2006-01-02"),
 	}
@@ -836,15 +859,6 @@ func (g *ICalGenerator) Serialize() (string, error) {
 	return g.calendar.Serialize(), nil
 }
 
-// SerializeBytes returns the iCalendar content as bytes.
-func (g *ICalGenerator) SerializeBytes() ([]byte, error) {
-	content, err := g.Serialize()
-	if err != nil {
-		return nil, err
-	}
-	return []byte(content), nil
-}
-
 // GenerateICalFromAssignmentsWithOptions creates a complete iCalendar file from rota assignments.
 func GenerateICalFromAssignmentsWithOptions(assignments []database.RotaAssignment, memberName string, opts SupportCalendarOptions) (string, error) {
 	generator, err := newSupportGenerator(opts)
@@ -936,6 +950,12 @@ func GenerateICalForTokenWithOptions(ctx context.Context, db *database.DB, token
 	// snapshot lookup. Extracted as a separate step so the
 	// orchestrator's cyclop count stays under the cap.
 	if addErr := addUpcomingWFHEvents(ctx, generator, wfhDays, member.Name, snapshotFor); addErr != nil {
+		return "", addErr
+	}
+
+	// The member's own leave in the window: the subscriber sees they
+	// are away without having to check the dashboard.
+	if addErr := addMemberLeaveEvents(ctx, generator, db, member, lookaheadDays, snapshotFor); addErr != nil {
 		return "", addErr
 	}
 
@@ -1143,10 +1163,152 @@ func addUpcomingWFHEvents(ctx context.Context, generator *ICalGenerator, wfhDays
 	return nil
 }
 
-// GenerateOthersICalForToken generates iCalendar content for all upcoming
-// assignments except the token owner's.
-func GenerateOthersICalForToken(ctx context.Context, db *database.DB, token string, lookaheadDays int) (string, error) {
-	return GenerateOthersICalForTokenWithOptions(ctx, db, token, lookaheadDays, SupportCalendarOptions{})
+// calendarWindow returns the feed's window as date strings: today
+// through today plus the lookahead, in UTC — the same window the
+// assignment query uses.
+func calendarWindow(lookaheadDays int) (string, string) {
+	now := time.Now().UTC()
+	return now.Format("2006-01-02"), now.AddDate(0, 0, lookaheadDays).Format("2006-01-02")
+}
+
+// leaveIsInEffect reports whether a leave record is an absence that
+// is actually in force.
+//
+// The statuses mirror the rota engine's own rule (rota.IsLeaveActive):
+// "pending" and "assigned" are the statuses a leave row carries while
+// it is in force — the row is written when a request is approved and
+// the engine moves it to "assigned" once a cover is found — and
+// "approved" is the plain spelling a deployment may write. A rejected
+// or completed record is not an absence any more.
+func leaveIsInEffect(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "approved", "pending", "assigned":
+		return true
+	default:
+		return false
+	}
+}
+
+// loadLeaveInEffect returns the leave records that are in force and
+// overlap the window.
+func loadLeaveInEffect(ctx context.Context, db *database.DB, startDate, endDate string) ([]database.LeaveRecord, error) {
+	records, err := db.GetLeaveRecordsInRange(ctx, startDate, endDate)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get leave records: %w", err)
+	}
+	live := make([]database.LeaveRecord, 0, len(records))
+	for i := range records {
+		if leaveIsInEffect(records[i].Status) {
+			live = append(live, records[i])
+		}
+	}
+	return live, nil
+}
+
+// leaveForMember keeps the leave records that belong to memberID.
+func leaveForMember(records []database.LeaveRecord, memberID string) []database.LeaveRecord {
+	own := make([]database.LeaveRecord, 0, len(records))
+	for i := range records {
+		if records[i].MemberID == memberID {
+			own = append(own, records[i])
+		}
+	}
+	return own
+}
+
+// leaveForOthers keeps the leave records that belong to somebody other
+// than memberID — the team feed is about the rest of the team.
+func leaveForOthers(records []database.LeaveRecord, memberID string) []database.LeaveRecord {
+	others := make([]database.LeaveRecord, 0, len(records))
+	for i := range records {
+		if records[i].MemberID != memberID {
+			others = append(others, records[i])
+		}
+	}
+	return others
+}
+
+// holidaysInWindow walks the window day by day and asks the holiday
+// lookup which days are holidays. A holiday can fall on a working day
+// with no duty assignment at all, so the days come from the window —
+// not from the rota.
+func holidaysInWindow(startDate, endDate string, lookup HolidayLookup) ([]CalendarHoliday, error) {
+	if lookup == nil {
+		return nil, nil
+	}
+	start, err := time.Parse("2006-01-02", startDate)
+	if err != nil {
+		return nil, fmt.Errorf("parse window start %q: %w", startDate, err)
+	}
+	end, err := time.Parse("2006-01-02", endDate)
+	if err != nil {
+		return nil, fmt.Errorf("parse window end %q: %w", endDate, err)
+	}
+	var holidays []CalendarHoliday
+	for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
+		dateStr := day.Format("2006-01-02")
+		name, ok := lookup.GetHoliday(dateStr)
+		if !ok {
+			continue
+		}
+		holidays = append(holidays, CalendarHoliday{Date: dateStr, Name: name})
+	}
+	return holidays, nil
+}
+
+// addMemberLeaveEvents renders the member's own leave in the window as
+// leave VEVENTs. Only their own leave belongs on their feed — the rest
+// of the team's leave is on the team feed.
+func addMemberLeaveEvents(ctx context.Context, g *ICalGenerator, db *database.DB, member *database.TeamMember, lookaheadDays int, snapshotFor func(string) (*presenceSnapshot, error)) error {
+	startDate, endDate := calendarWindow(lookaheadDays)
+	records, err := loadLeaveInEffect(ctx, db, startDate, endDate)
+	if err != nil {
+		return err
+	}
+	own := leaveForMember(records, member.ID)
+	return addLeaveEvents(g, own, map[string]string{member.ID: member.Name}, snapshotFor)
+}
+
+// addLeaveEvents renders the leave records as leave VEVENTs. The
+// snapshot is the one for the leave's start date, so the templates
+// see the day the leave begins.
+func addLeaveEvents(g *ICalGenerator, records []database.LeaveRecord, memberNames map[string]string, snapshotFor func(string) (*presenceSnapshot, error)) error {
+	for i := range records {
+		record := records[i]
+		name, ok := memberNames[record.MemberID]
+		if !ok {
+			name = "Unknown"
+		}
+		startDate := record.StartDate.Format("2006-01-02")
+		snap, err := snapshotFor(startDate)
+		if err != nil {
+			return fmt.Errorf("build snapshot for leave %s: %w", startDate, err)
+		}
+		if err := g.AddLeaveEventWithSnapshot(name, record.LeaveType, record.StartDate, record.EndDate, snap); err != nil {
+			return fmt.Errorf("failed to add leave event: %w", err)
+		}
+	}
+	return nil
+}
+
+// addHolidayEvents renders the holidays as "Office Closed" VEVENTs.
+// The snapshot is the one for the holiday's own day.
+func addHolidayEvents(g *ICalGenerator, holidays []CalendarHoliday, snapshotFor func(string) (*presenceSnapshot, error)) error {
+	for i := range holidays {
+		holiday := holidays[i]
+		date, err := time.Parse("2006-01-02", holiday.Date)
+		if err != nil {
+			return fmt.Errorf("parse holiday date %q: %w", holiday.Date, err)
+		}
+		snap, err := snapshotFor(holiday.Date)
+		if err != nil {
+			return fmt.Errorf("build snapshot for holiday %s: %w", holiday.Date, err)
+		}
+		if err := g.AddHolidayWithSnapshot(holiday.Name, date, snap); err != nil {
+			return fmt.Errorf("failed to add holiday event: %w", err)
+		}
+	}
+	return nil
 }
 
 // GenerateOthersICalForTokenWithOptions is the operator-configurable
@@ -1200,6 +1362,13 @@ func GenerateOthersICalForTokenWithOptions(ctx context.Context, db *database.DB,
 	// Issue #54.
 	others = suppressCoveredOriginals(others, coveredOriginals)
 
+	// The rest of the team's leave and the holidays in the window.
+	// Both ride along on the team feed: the leave tells the team who
+	// is away, the holiday tells them the office is shut.
+	if loadErr := loadTeamLeaveAndHolidays(ctx, db, member.ID, startDate, endDate, &opts); loadErr != nil {
+		return "", loadErr
+	}
+
 	icalContent, err := GenerateTeamCalendarWithOptions(ctx, db, others, memberNames, opts)
 	if err != nil {
 		return "", fmt.Errorf("failed to generate iCalendar: %w", err)
@@ -1208,9 +1377,21 @@ func GenerateOthersICalForTokenWithOptions(ctx context.Context, db *database.DB,
 	return icalContent, nil
 }
 
-// GenerateTeamCalendar generates a calendar with all team members' assignments.
-func GenerateTeamCalendar(assignments []database.RotaAssignment, members map[string]string) (string, error) {
-	return GenerateTeamCalendarWithOptions(context.Background(), nil, assignments, members, SupportCalendarOptions{})
+// loadTeamLeaveAndHolidays fills the options with the leave of the
+// rest of the team and the holidays in the window. The subscriber's
+// own leave is left out — it is on their own feed.
+func loadTeamLeaveAndHolidays(ctx context.Context, db *database.DB, memberID, startDate, endDate string, opts *SupportCalendarOptions) error {
+	records, err := loadLeaveInEffect(ctx, db, startDate, endDate)
+	if err != nil {
+		return err
+	}
+	holidays, err := holidaysInWindow(startDate, endDate, opts.HolidayLookup)
+	if err != nil {
+		return err
+	}
+	opts.LeaveRecords = leaveForOthers(records, memberID)
+	opts.Holidays = holidays
+	return nil
 }
 
 // GenerateTeamCalendarWithOptions generates a calendar with all team
@@ -1224,36 +1405,20 @@ func GenerateTeamCalendarWithOptions(ctx context.Context, db *database.DB, assig
 		return "", err
 	}
 
-	var builder *presenceBuilder
-	if db != nil {
-		builder = newPresenceBuilder(db, opts.WFHMaterialiser, opts.WFHAssigner, opts.WFHCopresenceWriter, opts.HolidayLookup, opts.ShuffleSeed)
-	}
-	snapshotByDate := make(map[string]*presenceSnapshot)
-	snapshotFor := func(dateStr string) *presenceSnapshot {
-		if builder == nil {
-			return &presenceSnapshot{Date: dateStr}
-		}
-		if s, ok := snapshotByDate[dateStr]; ok {
-			return s
-		}
-		s, err := builder.RefreshFor(ctx, dateStr)
-		if err != nil {
-			return &presenceSnapshot{Date: dateStr}
-		}
-		snapshotByDate[dateStr] = s
-		return s
+	snapshotFor := teamSnapshotFor(ctx, db, opts)
+
+	if err := addTeamAssignments(generator, assignments, members, snapshotFor); err != nil {
+		return "", err
 	}
 
-	for _, assignment := range assignments {
-		memberName, ok := members[assignment.MemberID]
-		if !ok {
-			memberName = "Unknown"
-		}
-
-		snap := snapshotFor(assignment.Date)
-		if err := generator.AddAssignmentWithSnapshot(assignment, memberName, snap); err != nil {
-			return "", fmt.Errorf("failed to add assignment: %w", err)
-		}
+	// The rest of the team's leave and the holidays in the window.
+	// The team feed carries both, so the team knows who is away and
+	// when the office is shut.
+	if err := addLeaveEvents(generator, opts.LeaveRecords, members, snapshotFor); err != nil {
+		return "", err
+	}
+	if err := addHolidayEvents(generator, opts.Holidays, snapshotFor); err != nil {
+		return "", err
 	}
 
 	// Birthday events (#60 follow-up): one recurring VEVENT per
@@ -1269,22 +1434,53 @@ func GenerateTeamCalendarWithOptions(ctx context.Context, db *database.DB, assig
 	return generator.Serialize()
 }
 
-// ParseICal parses an iCalendar file and returns events.
-func ParseICal(icalContent string) ([]*ics.VEvent, error) {
-	reader := bytes.NewReader([]byte(icalContent))
-	cal, err := ics.ParseCalendar(reader)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse calendar: %w", err)
+// teamSnapshotFor returns the per-day snapshot lookup for the team
+// feed. The feed renders every day even when the snapshot cannot be
+// built, so a failed snapshot yields an empty one.
+func teamSnapshotFor(ctx context.Context, db *database.DB, opts SupportCalendarOptions) func(string) (*presenceSnapshot, error) {
+	var builder *presenceBuilder
+	if db != nil {
+		builder = newPresenceBuilder(db, opts.WFHMaterialiser, opts.WFHAssigner, opts.WFHCopresenceWriter, opts.HolidayLookup, opts.ShuffleSeed)
 	}
-
-	events := cal.Events()
-	return events, nil
+	snapshotByDate := make(map[string]*presenceSnapshot)
+	return func(dateStr string) (*presenceSnapshot, error) {
+		if builder == nil {
+			return &presenceSnapshot{Date: dateStr}, nil
+		}
+		if s, ok := snapshotByDate[dateStr]; ok {
+			return s, nil
+		}
+		s, err := builder.RefreshFor(ctx, dateStr)
+		if err != nil {
+			// The team feed keeps going without presence data
+			// rather than failing the whole download.
+			s = &presenceSnapshot{Date: dateStr}
+		} else {
+			snapshotByDate[dateStr] = s
+		}
+		return s, nil
+	}
 }
 
-// ValidateICal validates iCalendar content.
-func ValidateICal(icalContent string) error {
-	_, err := ParseICal(icalContent)
-	return err
+// addTeamAssignments renders the duty days of the team as VEVENTs.
+// The member name falls back to "Unknown" for a member who is no
+// longer active.
+func addTeamAssignments(g *ICalGenerator, assignments []database.RotaAssignment, members map[string]string, snapshotFor func(string) (*presenceSnapshot, error)) error {
+	for _, assignment := range assignments {
+		memberName, ok := members[assignment.MemberID]
+		if !ok {
+			memberName = "Unknown"
+		}
+
+		snap, err := snapshotFor(assignment.Date)
+		if err != nil {
+			return fmt.Errorf("build snapshot for %s: %w", assignment.Date, err)
+		}
+		if err := g.AddAssignmentWithSnapshot(assignment, memberName, snap); err != nil {
+			return fmt.Errorf("failed to add assignment: %w", err)
+		}
+	}
+	return nil
 }
 
 // AddTimezoneSupport adds timezone information to the calendar.

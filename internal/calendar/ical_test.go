@@ -167,12 +167,6 @@ func TestICalGenerator_Serialize(t *testing.T) {
 	assert.Contains(t, icalStr, "BEGIN:VCALENDAR")
 	assert.Contains(t, icalStr, "BEGIN:VEVENT")
 	assert.Contains(t, icalStr, "END:VCALENDAR")
-
-	// Test bytes serialization
-	icalBytes, err := generator.SerializeBytes()
-	require.NoError(t, err)
-	assert.NotEmpty(t, icalBytes)
-	assert.Equal(t, []byte(icalStr), icalBytes)
 }
 
 func TestGenerateICalFromAssignments(t *testing.T) {
@@ -200,48 +194,6 @@ func TestGenerateICalFromAssignments(t *testing.T) {
 	assert.Contains(t, icalStr, "DTSTART;VALUE=DATE:20260116")
 }
 
-func TestParseICal(t *testing.T) {
-	// Create a simple iCalendar content
-	icalContent := `BEGIN:VCALENDAR
-VERSION:2.0
-PRODID:-//Test//EN
-BEGIN:VEVENT
-UID:test-event@domain.com
-DTSTART:20260115T090000Z
-DTEND:20260115T170000Z
-SUMMARY:Test Event
-STATUS:CONFIRMED
-END:VEVENT
-END:VCALENDAR`
-
-	events, err := ParseICal(icalContent)
-	require.NoError(t, err)
-	assert.Len(t, events, 1)
-
-	event := events[0]
-	assert.Equal(t, "test-event@domain.com", event.Id())
-}
-
-func TestValidateICal(t *testing.T) {
-	validICal := `BEGIN:VCALENDAR
-VERSION:2.0
-PRODID:-//Test//EN
-BEGIN:VEVENT
-UID:test@domain.com
-DTSTART:20260115T090000Z
-DTEND:20260115T170000Z
-SUMMARY:Test
-END:VEVENT
-END:VCALENDAR`
-
-	err := ValidateICal(validICal)
-	require.NoError(t, err)
-
-	invalidICal := "This is not iCalendar content"
-	err = ValidateICal(invalidICal)
-	require.Error(t, err)
-}
-
 func TestICalGenerator_AddTimezoneSupport(t *testing.T) {
 	generator := NewICalGenerator()
 	generator.AddTimezoneSupport("America/New_York")
@@ -251,7 +203,7 @@ func TestICalGenerator_AddTimezoneSupport(t *testing.T) {
 	// but the method should not panic
 }
 
-func TestGenerateTeamCalendar(t *testing.T) {
+func TestGenerateTeamCalendarWithOptions(t *testing.T) {
 	assignments := []database.RotaAssignment{
 		{
 			ID:       "assign-1",
@@ -272,7 +224,7 @@ func TestGenerateTeamCalendar(t *testing.T) {
 		"member-2": "Bob",
 	}
 
-	icalStr, err := GenerateTeamCalendar(assignments, members)
+	icalStr, err := GenerateTeamCalendarWithOptions(context.Background(), nil, assignments, members, SupportCalendarOptions{})
 	require.NoError(t, err)
 	assert.NotEmpty(t, icalStr)
 
@@ -308,7 +260,7 @@ func TestGenerateOthersICalForToken_ExcludesTokenOwnerAssignments(t *testing.T) 
 	token, err := db.CreateCalendarSubscription(ctx, ownerID)
 	require.NoError(t, err)
 
-	icsStr, err := GenerateOthersICalForToken(ctx, db, token, 7)
+	icsStr, err := GenerateOthersICalForTokenWithOptions(ctx, db, token, 7, SupportCalendarOptions{})
 	require.NoError(t, err)
 	assert.Contains(t, icsStr, "HAT day (Bob)")
 	assert.NotContains(t, icsStr, "HAT day (Alice)")
@@ -625,6 +577,22 @@ func TestAddLeaveEvent_DefaultTemplateMatchesExistingOutput(t *testing.T) {
 	out, err := g.Serialize()
 	require.NoError(t, err)
 	assert.Contains(t, out, "Vacation leave for Alice")
+}
+
+// TestAddLeaveEvent_GenericTypeDoesNotStutter pins the wording for the
+// generic leave type — the one the database stores. "Leave leave for
+// Alice" says the same thing twice; the plain form does not.
+func TestAddLeaveEvent_GenericTypeDoesNotStutter(t *testing.T) {
+	g, err := newSupportGenerator(SupportCalendarOptions{})
+	require.NoError(t, err)
+
+	date := time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC)
+	require.NoError(t, g.AddLeaveEvent("Alice", "leave", date, date))
+	out, err := g.Serialize()
+	require.NoError(t, err)
+	assert.Contains(t, out, "SUMMARY:Alice - Leave")
+	assert.Contains(t, out, "Alice is on leave")
+	assert.NotContains(t, out, "Leave leave for Alice")
 }
 
 func TestAddLeaveEvent_TemplateOverride_AppliesToDescription(t *testing.T) {

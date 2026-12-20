@@ -13,6 +13,19 @@ type ContextKey string
 
 const (
 	UserContextKey ContextKey = "user"
+	// AuthMethodContextKey holds how the request authenticated:
+	// AuthMethodSession or AuthMethodBearer.
+	AuthMethodContextKey ContextKey = "auth_method"
+)
+
+// The authentication methods the middleware reports.
+const (
+	// AuthMethodSession is a request that authenticated with the
+	// session cookie.
+	AuthMethodSession = "session"
+	// AuthMethodBearer is a request that authenticated with an API
+	// token in the Authorization header.
+	AuthMethodBearer = "bearer"
 )
 
 // Middleware provides authentication middleware for HTTP handlers.
@@ -50,6 +63,7 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 
 		// Add user info to context
 		ctx := context.WithValue(r.Context(), UserContextKey, session)
+		ctx = context.WithValue(ctx, AuthMethodContextKey, AuthMethodSession)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -80,6 +94,7 @@ func (m *Middleware) RequireAdmin(next http.Handler) http.Handler {
 
 		// Add user info to context
 		ctx := context.WithValue(r.Context(), UserContextKey, session)
+		ctx = context.WithValue(ctx, AuthMethodContextKey, AuthMethodSession)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -88,54 +103,60 @@ func (m *Middleware) RequireAdmin(next http.Handler) http.Handler {
 // User info is added to context if available.
 func (m *Middleware) OptionalAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if session, ok := m.authenticateOptional(r); ok {
+		if session, method, ok := m.authenticateOptional(r); ok {
 			ctx := context.WithValue(r.Context(), UserContextKey, session)
+			ctx = context.WithValue(ctx, AuthMethodContextKey, method)
 			r = r.WithContext(ctx)
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-func (m *Middleware) authenticateOptional(r *http.Request) (*sqlc.GetSessionByTokenRow, bool) {
+// authenticateOptional resolves the caller: the session cookie first,
+// the API token (bearer) second. It returns the session and the method
+// that authenticated the request, so a handler can tell the two apart
+// — the token endpoints accept a session and nothing else, or a
+// leaked token could mint a replacement for itself.
+func (m *Middleware) authenticateOptional(r *http.Request) (*sqlc.GetSessionByTokenRow, string, bool) {
 	// Prefer cookie-based sessions for browser flows.
 	if token, err := m.sessionManager.GetSessionCookie(r); err == nil {
 		if session, err := m.sessionManager.ValidateSession(r.Context(), token); err == nil {
-			return session, true
+			return session, AuthMethodSession, true
 		}
 	}
 
 	// Fall back to API token auth (Bearer) for API clients.
 	bearer := strings.TrimSpace(r.Header.Get("Authorization"))
 	if bearer == "" {
-		return nil, false
+		return nil, "", false
 	}
 
 	const prefix = "Bearer "
 	if !strings.HasPrefix(bearer, prefix) {
-		return nil, false
+		return nil, "", false
 	}
 
 	apiToken := strings.TrimSpace(strings.TrimPrefix(bearer, prefix))
 	if apiToken == "" {
-		return nil, false
+		return nil, "", false
 	}
 
 	tokenHash := HashToken(apiToken)
 	storedToken, err := m.sessionManager.db.GetAPITokenByHash(r.Context(), tokenHash)
 	if err != nil {
-		return nil, false
+		return nil, "", false
 	}
 
 	user, err := m.sessionManager.db.GetUserByID(r.Context(), storedToken.UserID)
 	if err != nil {
-		return nil, false
+		return nil, "", false
 	}
 
 	// The cookie path rejects a deactivated user (ValidateSession
 	// checks is_active); the bearer path must do the same, or
 	// deactivating someone leaves their API tokens working.
 	if !user.IsActive.Valid || user.IsActive.Int64 == 0 {
-		return nil, false
+		return nil, "", false
 	}
 
 	// Best-effort: update last used timestamp.
@@ -147,11 +168,24 @@ func (m *Middleware) authenticateOptional(r *http.Request) (*sqlc.GetSessionByTo
 		Email:   user.Email,
 		Name:    user.Name,
 		IsAdmin: user.IsAdmin,
-	}, true
+	}, AuthMethodBearer, true
 }
 
 // GetUserFromContext extracts user information from the request context.
 func GetUserFromContext(ctx context.Context) (*sqlc.GetSessionByTokenRow, bool) {
 	user, ok := ctx.Value(UserContextKey).(*sqlc.GetSessionByTokenRow)
 	return user, ok
+}
+
+// AuthMethod returns how the request authenticated: AuthMethodSession,
+// AuthMethodBearer, or the empty string when the request is
+// unauthenticated.
+//
+// The two are not interchangeable. A session is a browser's own
+// credential, guarded by the CSRF token; a bearer token is a secret
+// that a script carries. The token endpoints accept a session only, so
+// that a leaked token cannot mint a replacement for itself.
+func AuthMethod(ctx context.Context) string {
+	method, _ := ctx.Value(AuthMethodContextKey).(string)
+	return method
 }

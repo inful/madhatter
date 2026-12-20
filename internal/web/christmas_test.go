@@ -14,22 +14,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestIsChristmasSeason pins the festive window: 1 December
-// through 25 December, inclusive. Both bounds are pinned
+// TestIsChristmasSeason pins the festive window: 18 December
+// through 24 December, inclusive. Both bounds are pinned
 // explicitly because they are the two boundaries most likely to
-// drift — the theme must be on for Christmas Day itself and off
-// again on the 26th.
+// drift — the theme must start seven days before Christmas Day and
+// switch off again on the 25th.
 func TestIsChristmasSeason(t *testing.T) {
 	tests := []struct {
 		name string
 		date time.Time
 		want bool
 	}{
-		{"FirstDay", time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC), true},
-		{"MidWindow", time.Date(2026, time.December, 15, 12, 0, 0, 0, time.UTC), true},
-		{"ChristmasDay", time.Date(2026, time.December, 25, 23, 59, 0, 0, time.UTC), true},
-		{"DayAfterWindow", time.Date(2026, time.December, 26, 0, 0, 0, 0, time.UTC), false},
-		{"DayBeforeWindow", time.Date(2026, time.November, 30, 0, 0, 0, 0, time.UTC), false},
+		{"FirstDay", time.Date(2026, time.December, 18, 0, 0, 0, 0, time.UTC), true},
+		{"MidWindow", time.Date(2026, time.December, 20, 12, 0, 0, 0, time.UTC), true},
+		{"LastDay", time.Date(2026, time.December, 24, 23, 59, 0, 0, time.UTC), true},
+		{"DayAfterWindow", time.Date(2026, time.December, 25, 0, 0, 0, 0, time.UTC), false},
+		{"DayBeforeWindow", time.Date(2026, time.December, 17, 0, 0, 0, 0, time.UTC), false},
 		{"January", time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC), false},
 	}
 
@@ -86,7 +86,7 @@ func bodyClassOf(t *testing.T, body string) string {
 // on a day inside the festive window the page carries the
 // .is-christmas body class and the greeting banner.
 func TestChristmasTheme_RendersInsideSeason(t *testing.T) {
-	body := renderBaseForChristmas(t, "2026-12-01")
+	body := renderBaseForChristmas(t, "2026-12-18")
 
 	assert.Contains(t, bodyClassOf(t, body), "is-christmas",
 		"the body must carry the festive class inside the season")
@@ -102,7 +102,7 @@ func TestChristmasTheme_RendersInsideSeason(t *testing.T) {
 // whole document) because the CSS rules name the class all year
 // round.
 func TestChristmasTheme_AbsentOutsideSeason(t *testing.T) {
-	for _, day := range []string{"2026-11-30", "2026-12-26", "2027-01-01"} {
+	for _, day := range []string{"2026-12-17", "2026-12-25", "2027-01-01"} {
 		body := renderBaseForChristmas(t, day)
 
 		assert.NotContains(t, bodyClassOf(t, body), "is-christmas",
@@ -112,18 +112,34 @@ func TestChristmasTheme_AbsentOutsideSeason(t *testing.T) {
 	}
 }
 
-// TestChristmasTheme_EnvGateDisablesTheme pins the operator
-// kill-switch: with CHRISTMAS_THEME_ENABLED=false the theme is
-// off even in the middle of December.
-func TestChristmasTheme_EnvGateDisablesTheme(t *testing.T) {
-	t.Setenv("CHRISTMAS_THEME_ENABLED", "false")
+// TestChristmasTheme_EnvGate pins the operator kill-switch:
+// with CHRISTMAS_THEME_ENABLED=false the theme is off even in the
+// middle of the window.
+//
+// The positive case matters as much as the negative one: the window
+// alone must not decide the outcome, or the negative case would pass
+// on a date outside the window and prove nothing. Both cases render
+// the same day inside the window.
+func TestChristmasTheme_EnvGate(t *testing.T) {
+	t.Run("the gate off switches the theme off inside the window", func(t *testing.T) {
+		t.Setenv("CHRISTMAS_THEME_ENABLED", "false")
 
-	body := renderBaseForChristmas(t, "2026-12-15")
+		body := renderBaseForChristmas(t, "2026-12-20")
 
-	assert.NotContains(t, bodyClassOf(t, body), "is-christmas",
-		"the operator gate must switch the festive class off")
-	assert.NotContains(t, body, "Merry Christmas!",
-		"the operator gate must switch the greeting banner off")
+		assert.NotContains(t, bodyClassOf(t, body), "is-christmas",
+			"the operator gate must switch the festive class off")
+		assert.NotContains(t, body, "Merry Christmas!",
+			"the operator gate must switch the greeting banner off")
+	})
+
+	t.Run("the gate on leaves the theme on inside the window", func(t *testing.T) {
+		body := renderBaseForChristmas(t, "2026-12-20")
+
+		assert.Contains(t, bodyClassOf(t, body), "is-christmas",
+			"the theme must be on inside the window when the gate is on")
+		assert.Contains(t, body, "Merry Christmas!",
+			"the greeting banner must render inside the window when the gate is on")
+	})
 }
 
 // TestChristmasTheme_UnparseableDateFallsBackToServerClock pins
@@ -132,10 +148,10 @@ func TestChristmasTheme_EnvGateDisablesTheme(t *testing.T) {
 //
 // The clock is pinned inside the festive window: the fallback reads
 // the real clock, so without the pin this test only passes between
-// 1 and 25 December and fails on every other day of the year.
+// 18 and 24 December and fails on every other day of the year.
 func TestChristmasTheme_UnparseableDateFallsBackToServerClock(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		testutil.PinClock(t, time.Date(2026, 12, 15, 9, 0, 0, 0, time.Local))
+		testutil.PinClock(t, time.Date(2026, 12, 18, 9, 0, 0, 0, time.Local))
 
 		tmpl, err := parseTemplates()
 		require.NoError(t, err)
@@ -160,7 +176,7 @@ func TestChristmasTheme_UnparseableDateFallsBackToServerClock(t *testing.T) {
 // into /static/css/base.css, so the test reads the stylesheet
 // instead of the rendered page.
 func TestChristmasTheme_SantaHatRulePresent(t *testing.T) {
-	body := renderBaseForChristmas(t, "2026-12-01")
+	body := renderBaseForChristmas(t, "2026-12-18")
 
 	assert.Contains(t, body, "/static/css/base.css",
 		"the base template must link the stylesheet that carries the festive rules")

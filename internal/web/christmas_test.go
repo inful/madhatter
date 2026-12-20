@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/inful/madhatter/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -125,16 +127,24 @@ func TestChristmasTheme_EnvGateDisablesTheme(t *testing.T) {
 // TestChristmasTheme_UnparseableDateFallsBackToServerClock pins
 // the fallback: a page that renders no usable date still gets the
 // right season from the server clock rather than erroring out.
+//
+// The clock is pinned inside the festive window: the fallback reads
+// the real clock, so without the pin this test only passes between
+// 1 and 25 December and fails on every other day of the year.
 func TestChristmasTheme_UnparseableDateFallsBackToServerClock(t *testing.T) {
-	tmpl, err := parseTemplates()
-	require.NoError(t, err)
+	synctest.Test(t, func(t *testing.T) {
+		testutil.PinClock(t, time.Date(2026, 12, 15, 9, 0, 0, 0, time.Local))
 
-	var buf bytes.Buffer
-	require.NoError(t, tmpl.Template.ExecuteTemplate(&buf, "base", map[string]any{"Today": "not-a-date"}))
-	body := buf.String()
+		tmpl, err := parseTemplates()
+		require.NoError(t, err)
 
-	assert.Contains(t, body, "is-christmas",
-		"an unparseable date must fall back to the server clock, not disable the theme")
+		var buf bytes.Buffer
+		require.NoError(t, tmpl.Template.ExecuteTemplate(&buf, "base", map[string]any{"Today": "not-a-date"}))
+		body := buf.String()
+
+		assert.Contains(t, body, "is-christmas",
+			"an unparseable date must fall back to the server clock, not disable the theme")
+	})
 }
 
 // TestChristmasTheme_SantaHatRulePresent pins the festive hat.

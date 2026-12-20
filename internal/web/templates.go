@@ -193,7 +193,8 @@ func parseTemplates() (*pageTemplates, error) {
 // use currentDayFromDataForTemplate so the meta tag matches
 // the rest of the page's date arithmetic.
 func currentDayForTemplate() string {
-	return time.Now().Format("2006-01-02")
+	// UTC: the app's day is the UTC day (see the dashboard's "today").
+	return time.Now().UTC().Format("2006-01-02")
 }
 
 // xmasThemeForTemplate returns the template helper that reports

@@ -3,6 +3,7 @@ package calendar
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +11,29 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// recordingCoPresenceWriter records the dates the calendar asks it to
+// write co-presence history for.
+type recordingCoPresenceWriter struct {
+	dates []string
+}
+
+func (w *recordingCoPresenceWriter) WriteCoPresenceForPastDate(_ context.Context, date string) (int, error) {
+	w.dates = append(w.dates, date)
+	return 1, nil
+}
+
+// icsUIDs returns the UID property values of a serialized ICS.
+func icsUIDs(ics string) []string {
+	var uids []string
+	for line := range strings.SplitSeq(ics, "\n") {
+		trimmed := strings.TrimRight(line, "\r")
+		if value, ok := strings.CutPrefix(trimmed, "UID:"); ok {
+			uids = append(uids, value)
+		}
+	}
+	return uids
+}
 
 // TestGenerateICalForTokenWithOptions_IncludesOwnLeaveEvents pins the
 // leave events on the per-member feed. The feed used to carry duty
@@ -194,4 +218,194 @@ func TestGenerateICalForTokenWithOptions_LeaveTemplateSeesStartDateSnapshot(t *t
 	assert.Contains(t, icsStr,
 		"CUSTOM LEAVE Alice from "+start.Format("2006-01-02")+" on "+start.Format("2006-01-02"),
 		"the leave event must carry the snapshot of the day the leave starts")
+}
+
+// TestGenerateICalForTokenWithOptions_LeaveUIDsAreUniquePerRecord pins
+// the UID of the leave events. The UID used to be built from the
+// member name and the start date, so two leave rows that start on the
+// same day produced the same UID — per RFC 5545 that is one event, and
+// the second leave silently disappears from the subscriber's calendar.
+func TestGenerateICalForTokenWithOptions_LeaveUIDsAreUniquePerRecord(t *testing.T) {
+	ctx := context.Background()
+	db := newCalendarTestDB(t)
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	start := time.Now().UTC().AddDate(0, 0, 2)
+	_, err = db.CreateLeaveRecord(ctx, aliceID, start.Format("2006-01-02"), start.Format("2006-01-02"), database.LeaveTypeLeave)
+	require.NoError(t, err)
+	_, err = db.CreateLeaveRecord(ctx, aliceID, start.Format("2006-01-02"), start.Format("2006-01-02"), database.LeaveTypeConference)
+	require.NoError(t, err)
+
+	token, err := db.CreateCalendarSubscription(ctx, aliceID)
+	require.NoError(t, err)
+
+	icsStr, err := GenerateICalForTokenWithOptions(ctx, db, token, 14, SupportCalendarOptions{})
+	require.NoError(t, err)
+
+	uids := icsUIDs(icsStr)
+	assert.Len(t, uids, 2, "the two leave rows must both reach the feed")
+	unique := map[string]struct{}{}
+	for _, uid := range uids {
+		unique[uid] = struct{}{}
+	}
+	assert.Len(t, unique, 2, "the two leave events must carry distinct UIDs, got %v", uids)
+}
+
+// TestGenerateICalForTokenWithOptions_NoCoPresenceWriteForPastLeave
+// pins the side effects of a public feed download. The leave query is
+// an overlap query, so a leave that started before today and ends
+// inside the window comes back with the feed — and building its
+// snapshot wrote the co-presence history for that past day, from
+// today's member list. An unauthenticated download must not write
+// history.
+func TestGenerateICalForTokenWithOptions_NoCoPresenceWriteForPastLeave(t *testing.T) {
+	ctx := context.Background()
+	db := newCalendarTestDB(t)
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	// A leave that started five days ago and ends in five days: the
+	// overlap query returns it, but its start date is in the past.
+	start := time.Now().UTC().AddDate(0, 0, -5)
+	end := time.Now().UTC().AddDate(0, 0, 5)
+	_, err = db.CreateLeaveRecord(ctx, aliceID, start.Format("2006-01-02"), end.Format("2006-01-02"), database.LeaveTypeLeave)
+	require.NoError(t, err)
+
+	token, err := db.CreateCalendarSubscription(ctx, aliceID)
+	require.NoError(t, err)
+
+	writer := &recordingCoPresenceWriter{}
+	_, err = GenerateICalForTokenWithOptions(ctx, db, token, 14, SupportCalendarOptions{
+		WFHCopresenceWriter: writer,
+	})
+	require.NoError(t, err)
+
+	assert.Empty(t, writer.dates,
+		"a feed download must not write co-presence history for a past day")
+}
+
+// TestGenerateICalForTokenWithOptions_ExcludesLeaveStatusTheEngineNeverWrites
+// pins the leave-status rule to the one the engine applies. The engine
+// writes "pending" (the insert) and "assigned" (once a cover is found);
+// "approved" is the leave-proposal status, not a leave record's, so a
+// record in that state is not an absence the rota acts on.
+func TestGenerateICalForTokenWithOptions_ExcludesLeaveStatusTheEngineNeverWrites(t *testing.T) {
+	ctx := context.Background()
+	db := newCalendarTestDB(t)
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	leaveDate := time.Now().UTC().AddDate(0, 0, 2)
+	leaveID, err := db.CreateLeaveRecord(ctx, aliceID, leaveDate.Format("2006-01-02"), leaveDate.Format("2006-01-02"), database.LeaveTypeLeave)
+	require.NoError(t, err)
+	require.NoError(t, db.UpdateLeaveStatus(ctx, leaveID, "approved"))
+
+	token, err := db.CreateCalendarSubscription(ctx, aliceID)
+	require.NoError(t, err)
+
+	icsStr, err := GenerateICalForTokenWithOptions(ctx, db, token, 14, SupportCalendarOptions{})
+	require.NoError(t, err)
+
+	assert.NotContains(t, icsStr, "SUMMARY:Alice - Leave",
+		"a leave the engine does not treat as active is not an absence")
+}
+
+// TestGenerateOthersICalForTokenWithOptions_SkipsDepartedMembersLeave
+// pins the team feed's handling of a leave row whose member is no
+// longer active. The record used to render as "Unknown - Leave", so
+// every subscriber's team calendar carried a junk all-day event for a
+// colleague who had left.
+func TestGenerateOthersICalForTokenWithOptions_SkipsDepartedMembersLeave(t *testing.T) {
+	ctx := context.Background()
+	db := newCalendarTestDB(t)
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	require.NoError(t, err)
+
+	start := time.Now().UTC().AddDate(0, 0, 2)
+	_, err = db.CreateLeaveRecord(ctx, bobID, start.Format("2006-01-02"), start.Format("2006-01-02"), database.LeaveTypeLeave)
+	require.NoError(t, err)
+
+	// Bob's login is deleted: the member row is deactivated and the
+	// leave row stays.
+	_, err = db.ExecContext(ctx, "UPDATE team_members SET is_active = 0 WHERE id = ?", bobID)
+	require.NoError(t, err)
+
+	token, err := db.CreateCalendarSubscription(ctx, aliceID)
+	require.NoError(t, err)
+
+	icsStr, err := GenerateOthersICalForTokenWithOptions(ctx, db, token, 14, SupportCalendarOptions{})
+	require.NoError(t, err)
+
+	assert.NotContains(t, icsStr, "Unknown - Leave",
+		"a departed member's leave must be skipped, not named Unknown")
+}
+
+// TestGenerateICalForTokenWithOptions_LeaveWindowStopsAtTheRotaHorizon
+// pins the window of the leave events to the rota's own horizon. The
+// feed's lookahead is 90 days, but the rota only maintains 14: beyond
+// that the feed published every absence date (and the leave type in
+// the summary) for three months.
+func TestGenerateICalForTokenWithOptions_LeaveWindowStopsAtTheRotaHorizon(t *testing.T) {
+	ctx := context.Background()
+	db := newCalendarTestDB(t)
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	// Inside the rota horizon, and well beyond it.
+	near := time.Now().UTC().AddDate(0, 0, 5)
+	far := time.Now().UTC().AddDate(0, 0, 40)
+	_, err = db.CreateLeaveRecord(ctx, aliceID, near.Format("2006-01-02"), near.Format("2006-01-02"), database.LeaveTypeLeave)
+	require.NoError(t, err)
+	_, err = db.CreateLeaveRecord(ctx, aliceID, far.Format("2006-01-02"), far.Format("2006-01-02"), database.LeaveTypeConference)
+	require.NoError(t, err)
+
+	token, err := db.CreateCalendarSubscription(ctx, aliceID)
+	require.NoError(t, err)
+
+	icsStr, err := GenerateICalForTokenWithOptions(ctx, db, token, 90, SupportCalendarOptions{})
+	require.NoError(t, err)
+
+	assert.Contains(t, icsStr, "SUMMARY:Alice - Leave",
+		"a leave inside the rota horizon must reach the feed")
+	assert.NotContains(t, icsStr, "SUMMARY:Alice - Conference",
+		"a leave beyond the rota horizon must not reach the feed")
+}
+
+// TestGenerateOthersICalForTokenWithOptions_LeaveWindowStopsAtTheRotaHorizon
+// is the team feed's half of the same rule: a colleague's absence
+// dates are just as sensitive as the duty days.
+func TestGenerateOthersICalForTokenWithOptions_LeaveWindowStopsAtTheRotaHorizon(t *testing.T) {
+	ctx := context.Background()
+	db := newCalendarTestDB(t)
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	require.NoError(t, err)
+
+	near := time.Now().UTC().AddDate(0, 0, 5)
+	far := time.Now().UTC().AddDate(0, 0, 40)
+	_, err = db.CreateLeaveRecord(ctx, bobID, near.Format("2006-01-02"), near.Format("2006-01-02"), database.LeaveTypeLeave)
+	require.NoError(t, err)
+	_, err = db.CreateLeaveRecord(ctx, bobID, far.Format("2006-01-02"), far.Format("2006-01-02"), database.LeaveTypeConference)
+	require.NoError(t, err)
+
+	token, err := db.CreateCalendarSubscription(ctx, aliceID)
+	require.NoError(t, err)
+
+	icsStr, err := GenerateOthersICalForTokenWithOptions(ctx, db, token, 90, SupportCalendarOptions{})
+	require.NoError(t, err)
+
+	assert.Contains(t, icsStr, "SUMMARY:Bob - Leave",
+		"a colleague's leave inside the rota horizon must reach the team feed")
+	assert.NotContains(t, icsStr, "SUMMARY:Bob - Conference",
+		"a colleague's leave beyond the rota horizon must not reach the team feed")
 }

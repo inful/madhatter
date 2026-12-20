@@ -18,6 +18,16 @@ import (
 // for invalid tokens, but with a "couldn't verify" message so the
 // caller doesn't get a different error from a forged token.
 func (h *Handler) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
+	// Without a secret no token is valid. The token is an HMAC, and
+	// an HMAC keyed on the empty string is one anybody can reproduce:
+	// a forged token would unsubscribe any member.
+	if h.unsubscribeSecret == "" {
+		h.renderUnsubscribePage(w, unsubscribeOutcome{
+			Status: unsubscribeStatusInvalid,
+		})
+		return
+	}
+
 	token := r.URL.Query().Get("token")
 	if token == "" {
 		h.renderUnsubscribePage(w, unsubscribeOutcome{
@@ -64,6 +74,14 @@ func (h *Handler) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 // notifications for a member. Same token-based auth, but the
 // action is "resume" instead of "stop".
 func (h *Handler) handleUnsubscribeResume(w http.ResponseWriter, r *http.Request) {
+	// Without a secret no token is valid (see handleUnsubscribe).
+	if h.unsubscribeSecret == "" {
+		h.renderUnsubscribePage(w, unsubscribeOutcome{
+			Status: unsubscribeStatusInvalid,
+		})
+		return
+	}
+
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return

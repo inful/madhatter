@@ -6,6 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/inful/madhatter/internal/auth"
+	"github.com/inful/madhatter/internal/rota"
 )
 
 type GenerateScheduleInput struct {
@@ -46,6 +47,19 @@ func (s *Server) handleGenerateSchedule(ctx context.Context, input *GenerateSche
 	endDate, err := time.Parse("2006-01-02", input.Body.EndDate)
 	if err != nil {
 		return nil, huma.Error400BadRequest("Invalid end date format")
+	}
+
+	// The engine writes one assignment per business day, so an
+	// unbounded range writes one row per day for the whole span,
+	// outside a transaction and against the single SQLite writer. The
+	// web form and the CLI refuse the same range; the bound lives in
+	// one place (rota.MaxScheduleRangeDays) so the three surfaces
+	// cannot drift.
+	if endDate.Before(startDate) {
+		return nil, huma.Error400BadRequest("The end date must not be before the start date")
+	}
+	if endDate.Sub(startDate) > rota.MaxScheduleRangeDays*24*time.Hour {
+		return nil, huma.Error400BadRequest("The range is too long — at most a year")
 	}
 
 	err = s.engine.GenerateSchedule(ctx, startDate, endDate)

@@ -18,6 +18,7 @@ import (
 	"github.com/inful/madhatter/internal/holiday"
 	"github.com/inful/madhatter/internal/notify"
 	"github.com/inful/madhatter/internal/rota"
+	"github.com/inful/madhatter/internal/version"
 	"github.com/inful/madhatter/internal/wfh"
 )
 
@@ -67,6 +68,8 @@ func dbPath() (string, error) {
 }
 
 var CLI struct {
+	Version struct{} `cmd:"" help:"Print the build identity of this binary"`
+
 	Serve struct {
 		Port           string `default:"8080" arg:""`
 		Development    bool   `default:"false" help:"Enable development mode using fake OAuth to bypass full OAuth setup for local development"`
@@ -155,6 +158,16 @@ func Execute() {
 	// Route through the migrate-status path before the New() call.
 	if command == "migrate status" {
 		migrateStatusCommand(ctxBg)
+		return
+	}
+
+	// The version command reads no state. It is dispatched before
+	// the database is opened so it cannot create an empty
+	// support_rota.db in the working directory just to answer
+	// "which build is this?" — the CI runs it as the proof that
+	// the artifact it built actually starts.
+	if command == "version" {
+		versionCommand()
 		return
 	}
 
@@ -323,6 +336,22 @@ func serveCommand(ctx context.Context, db *database.DB) {
 			_ = serverLock.Release()
 		}
 		os.Exit(1)
+	}
+}
+
+// versionCommand prints the build identity of the binary.
+//
+// The values come from internal/version, which the release pipeline
+// fills through ldflags. Before this command existed the identity
+// was unreachable from a shell: the CI's "does the artifact run"
+// check was `./madhatter version || ./madhatter --help`, and the
+// first half always failed (there was no `version` command), so the
+// check was really "does --help exit 0" — green for any binary at
+// all, including one that cannot start.
+func versionCommand() {
+	_, _ = fmt.Fprintf(os.Stdout, "madhatter %s\n", version.Current())
+	if version.BuildTime != "" {
+		_, _ = fmt.Fprintf(os.Stdout, "built: %s\n", version.BuildTime)
 	}
 }
 

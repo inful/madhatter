@@ -573,6 +573,23 @@
         margin-left: auto;
     }
 
+    /* The account rows are two columns: the name and the actions.
+       Side by side they are wider than a phone — the actions row is
+       a fixed set of buttons — so the page scrolls sideways. Stack
+       the columns on a narrow screen and let the buttons wrap. */
+    @media (max-width: 768px) {
+        .member-card .columns {
+            display: block;
+        }
+    }
+
+    .member-card .column.is-narrow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.35rem;
+    }
+
     .member-actions form {
         margin: 0;
     }

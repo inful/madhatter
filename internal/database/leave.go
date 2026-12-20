@@ -248,7 +248,25 @@ func (db *DB) UpdateLeaveRecord(ctx context.Context, leaveID, memberID, startDat
 		ID:        leaveID,
 	}
 
+	params.Status = reopenStatusIfFuture(status, endTime)
+
 	return db.queries.UpdateLeaveRecord(ctx, params)
+}
+
+// reopenStatusIfFuture returns the status a leave carries after an
+// edit.
+//
+// A completed leave that the edit moves into the future is an absence
+// again: the rota still names the member for those days, so a cover
+// must be assigned. Keeping it completed would leave the day
+// uncovered with nobody to say so. An edit that leaves the leave in
+// the past keeps it completed.
+func reopenStatusIfFuture(status string, endTime time.Time) string {
+	today := time.Now().UTC().Truncate(hoursPerDay * time.Hour)
+	if status == LeaveStatusCompleted && !endTime.Before(today) {
+		return LeaveStatusPending
+	}
+	return status
 }
 
 func (db *DB) DeleteLeaveRecord(ctx context.Context, leaveID string) error {
@@ -276,6 +294,12 @@ const leaveRetentionDays = 90
 // away" must not report it. The row itself stays — it is the record
 // of who was away, and when.
 const LeaveStatusCompleted = "completed"
+
+// LeaveStatusPending is the status a leave carries while it waits
+// for a cover. An edit that moves a leave into the future puts it
+// back to this: the engine assigns the cover and sets it to
+// "assigned".
+const LeaveStatusPending = "pending"
 
 // CompleteEndedLeaveRecords marks the absences that have ended as
 // completed.

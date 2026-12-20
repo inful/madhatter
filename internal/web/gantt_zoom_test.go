@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -32,7 +33,11 @@ func TestGantt_ZoomIsSharedBetweenThePages(t *testing.T) {
 
 	// Assert — the page shows the month view and remembers it.
 	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
-	assert.Contains(t, rr.Body.String(), `href="/leave/requests?zoom=month" aria-current="page"`,
+	// The zoom links carry the window the page is showing, the same
+	// way they carry the status filter: a click must not throw away
+	// what the reader chose.
+	assert.Contains(t, rr.Body.String(),
+		fmt.Sprintf(`href="/leave/requests?from=%s&amp;zoom=month" aria-current="page"`, requestsWindowStart(req)),
 		"the requests page must show the level the reader asked for")
 
 	zoomCookie := findCookie(rr, ganttZoomCookieName)
@@ -71,7 +76,8 @@ func TestGantt_ZoomParameterWinsOverTheCookie(t *testing.T) {
 	h.handleLeaveRequests(rr, req)
 
 	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
-	assert.Contains(t, rr.Body.String(), `href="/leave/requests?zoom=day" aria-current="page"`,
+	assert.Contains(t, rr.Body.String(),
+		fmt.Sprintf(`href="/leave/requests?from=%s&amp;zoom=day" aria-current="page"`, requestsWindowStart(req)),
 		"the level in the URL wins over the remembered one")
 
 	zoomCookie := findCookie(rr, ganttZoomCookieName)

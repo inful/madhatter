@@ -182,6 +182,17 @@
         </p>
     </header>
     <div class="card-content">
+        <form method="GET" action="/swaps" class="mb-4">
+            <div class="field is-grouped">
+                <div class="control">
+                <label class="label" for="swap-from">From</label>
+                <input id="swap-from" class="input" type="date" name="from" value="{{.From}}">
+                </div>
+                <div class="control">
+                    <button type="submit" class="button is-light">Show</button>
+                </div>
+            </div>
+        </form>
         {{if .Others}}
             <div class="table-container">
                 <table class="table is-fullwidth is-striped is-hoverable">

@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strings"
+	"time"
 
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
@@ -40,11 +42,40 @@ func (h *Handler) handleLeavePlanningRedirect(w http.ResponseWriter, r *http.Req
 	http.Redirect(w, r, target, http.StatusMovedPermanently)
 }
 
-// handleLeaveRequests renders every leave request at once: who asked
-// for it, which days, and what became of it.
+// requestsWindowMonths is how far back the requests page looks by
+// default.
+//
+// The page is the one every member of the team visits, and it used
+// to render every request the team has ever filed: at twenty people
+// filing two requests a year that is forty rows a year, never
+// removed — two hundred rows after five years, six hundred after
+// fifteen. A year of history is the useful part; the rest is
+// reachable with ?from=.
+const requestsWindowMonths = 12
+
+// requestsWindowStart returns the date the requests list starts at:
+// a year back by default, or the ?from= parameter when it carries a
+// date the app can read.
+//
+// A bad ?from= is ignored rather than refused: the page still works,
+// it just shows the default window.
+func requestsWindowStart(r *http.Request) string {
+	if raw := strings.TrimSpace(r.URL.Query().Get("from")); raw != "" {
+		if _, err := time.Parse("2006-01-02", raw); err == nil {
+			return raw
+		}
+	}
+	return time.Now().UTC().AddDate(0, -requestsWindowMonths, 0).Format("2006-01-02")
+}
+
+// handleLeaveRequests renders the leave requests: who asked for it,
+// which days, and what became of it.
 //
 // Every member can read it — the planning board already shows the
 // whole team's requests — so the history belongs to everyone too.
+//
+// The list starts a year back; ?from= moves the window's start for
+// anyone who wants older history.
 func (h *Handler) handleLeaveRequests(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -56,7 +87,8 @@ func (h *Handler) handleLeaveRequests(w http.ResponseWriter, r *http.Request) {
 	isAdmin := auth.IsAdminSession(user)
 	selfMemberID := h.resolveMemberID(ctx, user.Email)
 
-	requests, err := h.db.ListLeaveProposals(ctx)
+	from := requestsWindowStart(r)
+	requests, err := h.db.ListLeaveProposalsSince(ctx, from)
 	if err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
@@ -84,6 +116,7 @@ func (h *Handler) handleLeaveRequests(w http.ResponseWriter, r *http.Request) {
 	if status != "" {
 		keep.Set("status", status)
 	}
+	keep.Set("from", from)
 	gantt.ZoomLevels = ganttZoomLinks("/leave/requests", zoom, keep)
 	gantt.FillPeriodLinks("/leave/requests", keep)
 
@@ -96,6 +129,7 @@ func (h *Handler) handleLeaveRequests(w http.ResponseWriter, r *http.Request) {
 		"MyRows":        myRows,
 		"OtherRows":     otherRows,
 		"Status":        status,
+		"From":          from,
 		"PendingCount":  countRequestsByStatus(rows, database.LeaveProposalStatusProposed),
 		"ApprovedCount": countRequestsByStatus(rows, database.LeaveProposalStatusApproved),
 		"DeniedCount":   countRequestsByStatus(rows, database.LeaveProposalStatusDenied),

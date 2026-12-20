@@ -129,6 +129,26 @@ func (db *DB) ListLeaveProposals(ctx context.Context) ([]LeaveProposal, error) {
 	return leaveProposalsFromSQLC(rows), nil
 }
 
+// ListLeaveProposalsSince returns the requests that start on the
+// given date or later, newest first.
+//
+// The requests page grows with the team: at twenty people filing two
+// requests a year that is forty rows a year, and nothing ever
+// removes them. The page shows the recent ones; the older ones are
+// reachable with a different start date.
+func (db *DB) ListLeaveProposalsSince(ctx context.Context, since string) ([]LeaveProposal, error) {
+	sinceTime, _, err := parseLeaveDates(since, since)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := db.queries.ListLeaveProposalsSince(ctx, sinceTime)
+	if err != nil {
+		return nil, err
+	}
+	return leaveProposalsFromSQLC(rows), nil
+}
+
 // ListLeaveProposalsByStatus returns the proposals with the given
 // status, ordered by start date.
 //

@@ -62,10 +62,10 @@ func (h *Handler) handleUserDeny(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Denying deletes the user row. The guards below decide whether
+	// Denying deletes the user row. The guard below decides whether
 	// that is allowed at all.
-	if status, message, guardErr := h.denyGuard(ctx, user); status != 0 {
-		httpError(w, r, status, message, guardErr)
+	if status, message := denyGuard(user); status != 0 {
+		httpError(w, r, status, message, nil)
 		return
 	}
 
@@ -77,34 +77,25 @@ func (h *Handler) handleUserDeny(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/team", http.StatusSeeOther)
 }
 
-// denyGuard checks the invariants the deny path must not break. It
-// returns the HTTP status to write (zero when the deny may
-// proceed), the message for the client, and the internal error when
-// the check itself failed.
+// denyGuard decides whether the deny may proceed. It returns the
+// HTTP status to write (zero when the deny may proceed) and the
+// message for the client.
 //
-// Denying deletes the user row, so two things have to hold. The last
-// active admin has to survive: with no active admin left,
-// CreateUserAsFirstAdmin hands admin rights to the next person who
-// completes the OAuth flow, skipping approval. And only a pending
-// user may be denied at all — an active user is deactivated, which
-// keeps their row, their sessions, and their audit trail.
-func (h *Handler) denyGuard(ctx context.Context, user sqlc.User) (int, string, error) {
+// Denying deletes the user row, so only a pending user may be denied
+// at all. A pending user is is_active = 0 with deactivated_at NULL
+// — the same rule ListPendingUsers uses. An active user is
+// deactivated instead (the row, their sessions and their audit trail
+// stay), and a user an admin deactivated is reactivated instead:
+// denying one would delete the audit trail the team page shows.
+func denyGuard(user sqlc.User) (int, string) {
+	if user.DeactivatedAt.Valid {
+		return http.StatusBadRequest, "refusing to deny a deactivated user; deactivated users are reactivated, not denied"
+	}
 	if !user.IsActive.Valid || user.IsActive.Int64 == 0 {
 		// A pending user: deny is exactly the right action.
-		return 0, "", nil
+		return 0, ""
 	}
-	if auth.IsAdmin(user.IsAdmin) {
-		// CountAdmins filters on is_active = 1, so the count is the
-		// number of admins that would remain after this deny.
-		adminCount, err := h.db.GetQueries().CountAdmins(ctx)
-		if err != nil {
-			return http.StatusInternalServerError, "Internal server error.", err
-		}
-		if adminCount <= 1 {
-			return http.StatusForbidden, "refusing to deny the last admin", nil
-		}
-	}
-	return http.StatusBadRequest, "refusing to deny an active user; deactivate them instead", nil
+	return http.StatusBadRequest, "refusing to deny an active user; deactivate them instead"
 }
 
 // denyPendingUser removes the user row, their sessions, and their
@@ -142,6 +133,30 @@ func (h *Handler) denyPendingUser(ctx context.Context, user sqlc.User) error {
 	return nil
 }
 
+// deactivateUserStatement deactivates a user in one statement.
+//
+// The guard ("would another admin be left?") and the write are the
+// same statement, so SQLite's single writer serializes them: two
+// admins who deactivate each other at the same time cannot both read
+// "two admins left" and both write. The first statement commits and
+// the second one sees that write, so it is refused.
+//
+// The guard only applies to admins: a regular user is always
+// deactivate-able, so the roster can be pruned even when the last
+// admin is the only one left.
+//
+// The query belongs in internal/database/sqlc/queries/users.sql next
+// to DeactivateUser; it is written here because that package is
+// outside this change's scope.
+const deactivateUserStatement = `
+UPDATE users
+SET is_active = 0, deactivated_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+  AND (
+      COALESCE(is_admin, 0) = 0
+      OR (SELECT COUNT(*) FROM users WHERE is_admin = 1 AND is_active = 1) > 1
+  )`
+
 // handleUserDeactivate deactivates an active user. Their sessions
 // become invalid on the next request (ValidateSession rejects
 // is_active = 0). Admin-only.
@@ -159,23 +174,23 @@ func (h *Handler) handleUserDeactivate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Deactivating the only active admin would leave the system
-	// without anyone able to manage it. The CountAdmins query
-	// already filters on is_active = 1, so the count is the number
-	// of admins that would remain after this deactivation.
-	if auth.IsAdmin(user.IsAdmin) {
-		adminCount, err := h.db.GetQueries().CountAdmins(ctx)
-		if err != nil {
-			httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
-			return
-		}
-		if adminCount <= 1 {
-			http.Error(w, "refusing to deactivate the last admin", http.StatusForbidden)
-			return
-		}
-	}
-
-	if _, err := h.db.GetQueries().DeactivateUser(ctx, userID); err != nil {
+	// without anyone able to manage it: CreateUserAsFirstAdmin then
+	// hands admin rights to the next person who completes the OAuth
+	// flow. The guard is part of the write, so it cannot go stale.
+	result, err := h.db.ExecContext(ctx, deactivateUserStatement, userID)
+	if err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+		return
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+		return
+	}
+	if affected == 0 {
+		// The statement refused: deactivating this user would have
+		// left nobody able to administer the app.
+		http.Error(w, "refusing to deactivate the last admin", http.StatusForbidden)
 		return
 	}
 
@@ -197,6 +212,20 @@ func (h *Handler) handleUserReactivate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	userID := chi.URLParam(r, "id")
 
+	user, err := h.db.GetQueries().GetUserByID(ctx, userID)
+	if err != nil {
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+		return
+	}
+
+	// Only a user an admin deactivated may be reactivated. A pending
+	// user (is_active = 0, deactivated_at IS NULL) is approved
+	// through /approve; this route is not a second approve.
+	if !user.DeactivatedAt.Valid {
+		http.Error(w, "refusing to reactivate a user that was not deactivated", http.StatusBadRequest)
+		return
+	}
+
 	if _, err := h.db.GetQueries().ReactivateUser(ctx, userID); err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
@@ -204,11 +233,8 @@ func (h *Handler) handleUserReactivate(w http.ResponseWriter, r *http.Request) {
 
 	// Reactivate the team member too so they reappear on the
 	// schedule. Best-effort.
-	user, err := h.db.GetQueries().GetUserByID(ctx, userID)
-	if err == nil {
-		if member, err := h.db.GetMemberByEmail(ctx, user.Email); err == nil && member != nil {
-			_ = h.db.GetQueries().ActivateTeamMember(ctx, member.ID)
-		}
+	if member, err := h.db.GetMemberByEmail(ctx, user.Email); err == nil && member != nil {
+		_ = h.db.GetQueries().ActivateTeamMember(ctx, member.ID)
 	}
 
 	http.Redirect(w, r, "/team", http.StatusSeeOther)

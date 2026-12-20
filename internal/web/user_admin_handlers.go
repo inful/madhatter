@@ -62,12 +62,49 @@ func (h *Handler) handleUserDeny(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Denying deletes the user row. The guards below decide whether
+	// that is allowed at all.
+	if status, message, guardErr := h.denyGuard(ctx, user); status != 0 {
+		httpError(w, r, status, message, guardErr)
+		return
+	}
+
 	if err := h.denyPendingUser(ctx, user); err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}
 
 	http.Redirect(w, r, "/team", http.StatusSeeOther)
+}
+
+// denyGuard checks the invariants the deny path must not break. It
+// returns the HTTP status to write (zero when the deny may
+// proceed), the message for the client, and the internal error when
+// the check itself failed.
+//
+// Denying deletes the user row, so two things have to hold. The last
+// active admin has to survive: with no active admin left,
+// CreateUserAsFirstAdmin hands admin rights to the next person who
+// completes the OAuth flow, skipping approval. And only a pending
+// user may be denied at all — an active user is deactivated, which
+// keeps their row, their sessions, and their audit trail.
+func (h *Handler) denyGuard(ctx context.Context, user sqlc.User) (int, string, error) {
+	if !user.IsActive.Valid || user.IsActive.Int64 == 0 {
+		// A pending user: deny is exactly the right action.
+		return 0, "", nil
+	}
+	if auth.IsAdmin(user.IsAdmin) {
+		// CountAdmins filters on is_active = 1, so the count is the
+		// number of admins that would remain after this deny.
+		adminCount, err := h.db.GetQueries().CountAdmins(ctx)
+		if err != nil {
+			return http.StatusInternalServerError, "Internal server error.", err
+		}
+		if adminCount <= 1 {
+			return http.StatusForbidden, "refusing to deny the last admin", nil
+		}
+	}
+	return http.StatusBadRequest, "refusing to deny an active user; deactivate them instead", nil
 }
 
 // denyPendingUser removes the user row, their sessions, and their

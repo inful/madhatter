@@ -68,11 +68,11 @@ func TestSettle_ConcurrentSettlementsRespectTheOnSiteFloor(t *testing.T) {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			errs[0] = service.settleDate(ctx, day, pending[:1])
+			_, errs[0] = service.settleDate(ctx, day, pending[:1])
 		}()
 		go func() {
 			defer wg.Done()
-			errs[1] = service.settleDate(ctx, day, pending[1:])
+			_, errs[1] = service.settleDate(ctx, day, pending[1:])
 		}()
 		wg.Wait()
 
@@ -129,7 +129,8 @@ func TestSettle_TheSettlementOfADateIsExclusive(t *testing.T) {
 		service.settleMu.Lock()
 		done := make(chan error, 1)
 		go func() {
-			done <- service.settleDate(ctx, day, rows)
+			_, settleErr := service.settleDate(ctx, day, rows)
+			done <- settleErr
 		}()
 		// Give the settlement every chance to run: it must not get
 		// past the lock.
@@ -187,7 +188,8 @@ func TestSettle_ADecidedRequestIsNotDecidedAgain(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, rows, 1)
 
-		require.NoError(t, service.settleDate(ctx, day, rows))
+		_, err = service.settleDate(ctx, day, rows)
+		require.NoError(t, err)
 		settled, err := db.GetWFHRequestsByDate(ctx, day)
 		require.NoError(t, err)
 		require.Len(t, settled, 1)
@@ -199,7 +201,8 @@ func TestSettle_ADecidedRequestIsNotDecidedAgain(t *testing.T) {
 		// different settled time.
 		time.Sleep(time.Minute)
 
-		require.NoError(t, service.settleDate(ctx, day, rows))
+		_, err = service.settleDate(ctx, day, rows)
+		require.NoError(t, err)
 
 		settled, err = db.GetWFHRequestsByDate(ctx, day)
 		require.NoError(t, err)

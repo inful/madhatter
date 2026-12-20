@@ -62,6 +62,7 @@ type Server struct {
 	api            huma.API
 	db             *database.DB
 	engine         *rota.Engine
+	maintenance    *rota.ScheduleMaintenance
 	authManager    *auth.AuthManager
 	authMiddleware *auth.Middleware
 	sessionManager *auth.SessionManager
@@ -142,10 +143,20 @@ func NewServer(db *database.DB, development bool) (*Server, error) {
 		engine.SetHolidayChecker(holidayService.ShouldSkipDate)
 	}
 
+	// One maintenance service for the server's lifetime. It owns the
+	// engine, and with it the rotation cursor and the lock that
+	// serializes the cover passes: a fresh service per request would
+	// run two unsynchronized passes over the same leave set.
+	maintenance := rota.NewScheduleMaintenance(db)
+	if holidayService != nil {
+		maintenance.SetHolidayChecker(holidayService.ShouldSkipDate)
+	}
+
 	s := &Server{
 		router:         router,
 		db:             db,
 		engine:         engine,
+		maintenance:    maintenance,
 		authManager:    authManager,
 		authMiddleware: authMiddleware,
 		sessionManager: sessionManager,
@@ -257,8 +268,11 @@ func (s *Server) setupNotifier(db *database.DB) error {
 	if s.wfhService != nil {
 		s.wfhService.SetNotifier(s.notifier)
 	}
-	if s.engine != nil {
-		s.engine.SetNotifier(rotaCoverAdapter{inner: s.notifier})
+	// The cover notification is fired by the engine inside the
+	// maintenance service — that is the engine the leave approval
+	// path uses — so the notifier goes there.
+	if s.maintenance != nil {
+		s.maintenance.SetNotifier(rota.NewCoverNotifier(s.notifier))
 	}
 	if s.authManager != nil {
 		s.authManager.SetNotifier(s.notifier)
@@ -281,13 +295,14 @@ func (s *Server) setupSessionCleanup(ctx context.Context) {
 	}
 }
 
+// newScheduleMaintenance returns the server's maintenance service. It
+// is built once, at startup: the service owns the engine, and with it
+// the rotation cursor and the lock that serializes the cover passes.
+// A fresh service per request would run two unsynchronized passes over
+// the same leave set, and the cover that survives would be whichever
+// pass wrote last.
 func (s *Server) newScheduleMaintenance() *rota.ScheduleMaintenance {
-	maintenance := rota.NewScheduleMaintenance(s.db)
-	if s.holidayService != nil {
-		maintenance.SetHolidayChecker(s.holidayService.ShouldSkipDate)
-	}
-
-	return maintenance
+	return s.maintenance
 }
 
 // HolidayChecker returns the server's holiday checker, or nil when
@@ -844,28 +859,6 @@ func (r dbRecipientResolver) ListActiveAdmins(ctx context.Context) ([]notify.Adm
 		refs = append(refs, notify.AdminRef{ID: member.ID, Name: member.Name})
 	}
 	return refs, nil
-}
-
-// rotaCoverAdapter bridges rota.CoverNotifier (which uses a local
-// CoverEvent) to notify.ChannelNotifier (which uses the production
-// CoverEvent). The two structs have identical fields but live in
-// different packages to avoid an import cycle.
-type rotaCoverAdapter struct {
-	inner *notify.ChannelNotifier
-}
-
-// CoverAssigned implements rota.CoverNotifier.
-func (a rotaCoverAdapter) CoverAssigned(ctx context.Context, e rota.CoverEvent) {
-	a.inner.CoverAssigned(ctx, notify.CoverEvent{
-		LeaveID:         e.LeaveID,
-		LeaveMemberID:   e.LeaveMemberID,
-		LeaveMemberName: e.LeaveMemberName,
-		CoverMemberID:   e.CoverMemberID,
-		CoverMemberName: e.CoverMemberName,
-		StartDate:       e.StartDate,
-		EndDate:         e.EndDate,
-		ResolvedBy:      e.ResolvedBy,
-	})
 }
 
 // generateSecureToken generates a cryptographically secure API token.

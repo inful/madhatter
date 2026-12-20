@@ -54,3 +54,6 @@ config.yml
 madhatter
 support-rota
 .tokensave
+
+# Local QA screenshots and scratch output
+.tmp/

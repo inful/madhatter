@@ -92,7 +92,8 @@ This file provides guidance to agents when working with code in this repository.
 ### Date Handling
 - All dates use Go's reference format `"2006-01-02"` for parsing and formatting
 - Database stores dates as DATE strings
-- Weekend skipping: `date.Weekday() == time.Saturday || date.Weekday() == time.Sunday`
+- Weekend skipping: `dates.IsWeekend(t)` (internal/dates) — one rule for the whole app
+- **The app's day is the UTC day**: read it with `time.Now().UTC().Format("2006-01-02")`, never `time.Now()`. The WFH service, the calendar feeds and the database's own `date('now')` all work in UTC; a server in another timezone would otherwise schedule a different day from the leave rules
 
 ### Round-Robin Scheduling
 - Engine uses round-robin assignment with weekend skipping

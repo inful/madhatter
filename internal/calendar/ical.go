@@ -200,20 +200,6 @@ func (g *ICalGenerator) WithAlarm() *ICalGenerator {
 	return g
 }
 
-// WithShuffleSeed is a no-op kept for API stability. The shuffle seed
-// is read from SupportCalendarOptions by the public generator
-// functions.
-func (g *ICalGenerator) WithShuffleSeed(string) *ICalGenerator { return g }
-
-// WithWFHMaterialiser is a no-op kept for API stability. The materializer
-// is read from SupportCalendarOptions by the public generator
-// functions.
-func (g *ICalGenerator) WithWFHMaterialiser(WFHMaterialiser) *ICalGenerator { return g }
-
-// WithHolidayLookup is a no-op kept for API stability. The lookup is
-// read from SupportCalendarOptions by the public generator functions.
-func (g *ICalGenerator) WithHolidayLookup(HolidayLookup) *ICalGenerator { return g }
-
 // WithSupportAssignmentTemplate loads the operator's text and HTML
 // templates for the support-assignment event kind. Both arguments may
 // be empty, in which case the built-in defaults are used.
@@ -852,10 +838,7 @@ func GenerateICalFromAssignmentsWithOptions(assignments []database.RotaAssignmen
 // every public generator function in this file.
 func newSupportGenerator(opts SupportCalendarOptions) (*ICalGenerator, error) {
 	generator := NewICalGenerator().
-		WithSupportDayLinks(opts.SupportDayLinks).
-		WithShuffleSeed(opts.ShuffleSeed).
-		WithWFHMaterialiser(opts.WFHMaterialiser).
-		WithHolidayLookup(opts.HolidayLookup)
+		WithSupportDayLinks(opts.SupportDayLinks)
 	if opts.WithAlarm {
 		generator = generator.WithAlarm()
 	}

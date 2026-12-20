@@ -3,7 +3,8 @@ package api
 import (
 	"context"
 	"net/http"
-	"strings"
+
+	"github.com/inful/madhatter/internal/web"
 )
 
 // defaultAPIBaseURL is the origin used when there is no request to
@@ -39,57 +40,15 @@ func requestFromContext(ctx context.Context) *http.Request {
 // The X-Forwarded-* and Forwarded headers take precedence because the
 // app is deployed behind a reverse proxy that terminates TLS: the
 // request the app sees is plain HTTP on an internal host.
+//
+// The rule itself lives in the web package, which the API already
+// depends on: the two surfaces used to carry their own copy of it,
+// and one helper means one answer.
 func apiBaseURL(ctx context.Context) string {
 	r := requestFromContext(ctx)
 	if r == nil {
 		return defaultAPIBaseURL
 	}
 
-	host := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
-	if host == "" {
-		host = r.Host
-	}
-
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-	if forwarded := strings.TrimSpace(r.Header.Get("Forwarded")); forwarded != "" {
-		proto, forwardedHost := parseForwardedHeader(forwarded)
-		if proto != "" {
-			scheme = proto
-		}
-		if forwardedHost != "" {
-			host = forwardedHost
-		}
-	} else if proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); proto != "" {
-		scheme, _, _ = strings.Cut(proto, ",")
-		scheme = strings.TrimSpace(scheme)
-	}
-
-	if host == "" {
-		host = "localhost"
-	}
-	return scheme + "://" + host
-}
-
-// parseForwardedHeader extracts the proto and the host from a
-// `Forwarded:` header value (RFC 7239). The first element wins; the
-// header's other parameters (for=, by=) are not used.
-func parseForwardedHeader(value string) (proto, host string) {
-	first, _, _ := strings.Cut(value, ",")
-	for part := range strings.SplitSeq(first, ";") {
-		key, val, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if !ok {
-			continue
-		}
-		val = strings.Trim(strings.TrimSpace(val), `"`)
-		switch strings.ToLower(strings.TrimSpace(key)) {
-		case "proto":
-			proto = val
-		case "host":
-			host = val
-		}
-	}
-	return proto, host
+	return web.BaseURLFromRequest(r)
 }

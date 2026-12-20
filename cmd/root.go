@@ -103,7 +103,7 @@ var CLI struct {
 	Calendar struct {
 		Subscribe struct {
 			Email string `help:"Member email" arg:""`
-		} `cmd:"" help:"Create calendar subscription"`
+		} `cmd:"" help:"Create calendar subscription. The printed URL uses the app's public origin (NOTIFY_PUBLIC_BASE_URL, falling back to NOTIFY_BASE_URL), so it points at the server rather than at this machine."`
 
 		Export struct {
 			Email  string `help:"Member email" arg:""`
@@ -508,8 +508,14 @@ func calendarSubscribeCommand(ctx context.Context, db *database.DB) {
 		os.Exit(1)
 	}
 
+	// The URL has to point at the server the subscriber's calendar
+	// client can reach, not at this machine's localhost. The app's
+	// public origin is NOTIFY_PUBLIC_BASE_URL (it falls back to
+	// NOTIFY_BASE_URL).
+	base := strings.TrimSuffix(notify.LoadConfigFromEnv().PublicBaseURL, "/")
+
 	log.Printf("Calendar subscription created for %s\n", CLI.Calendar.Subscribe.Email)
-	log.Printf("Calendar URL: http://localhost:8080/calendar/%s/ics\n", token)
+	log.Printf("Calendar URL: %s/calendar/%s/ics\n", base, token)
 	log.Printf("Subscribe in your calendar app using this URL\n")
 }
 
@@ -521,12 +527,10 @@ func calendarExportCommand(ctx context.Context, db *database.DB) {
 		os.Exit(1)
 	}
 
-	// Get subscription token (needed for ICS generation)
-	_, err = db.CreateCalendarSubscription(ctx, member.ID)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
-	}
+	// The ICS is generated from the member's assignments, so it needs
+	// no subscription token. The export used to create one and throw
+	// the token away, leaving an unused live credential in
+	// calendar_subscriptions on every run.
 
 	// Generate ICS content
 	const defaultLookaheadDays = 90

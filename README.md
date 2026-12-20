@@ -612,6 +612,12 @@ refused range exits 1 with the reason and writes nothing.
 ./support-rota calendar export email@example.com output.ics
 ```
 
+`calendar subscribe` prints the feed URL built from the app's public
+origin (`NOTIFY_PUBLIC_BASE_URL`, falling back to `NOTIFY_BASE_URL`),
+so the URL points at the server the subscriber's calendar client can
+reach — not at the machine the command ran on. `calendar export` writes
+an .ics file from the member's assignments and creates no subscription.
+
 ### WFH Management
 ```bash
 # Dry-run by default; prints the cutoff and how many rows would be deleted.

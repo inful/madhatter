@@ -20,9 +20,9 @@ import (
 // setSubscriptionURLs populates the calendar/meetings URL template data for a given token.
 func setSubscriptionURLs(r *http.Request, token string, data map[string]any) {
 	data["Token"] = token
-	data["CalendarURL"] = baseURLFromRequest(r) + "/calendar/" + token + "/ics"
-	data["TeamCalendarURL"] = baseURLFromRequest(r) + "/calendar/" + token + "/team.ics"
-	data["MeetingsCalendarURL"] = baseURLFromRequest(r) + "/calendar/" + token + "/meetings.ics"
+	data["CalendarURL"] = BaseURLFromRequest(r) + "/calendar/" + token + "/ics"
+	data["TeamCalendarURL"] = BaseURLFromRequest(r) + "/calendar/" + token + "/team.ics"
+	data["MeetingsCalendarURL"] = BaseURLFromRequest(r) + "/calendar/" + token + "/meetings.ics"
 	data["CalendarWebcalURL"] = webcalSubscriptionURL(r, "/calendar/"+token+"/ics")
 	data["TeamCalendarWebcalURL"] = webcalSubscriptionURL(r, "/calendar/"+token+"/team.ics")
 	data["MeetingsCalendarWebcalURL"] = webcalSubscriptionURL(r, "/calendar/"+token+"/meetings.ics")
@@ -132,7 +132,7 @@ func webcalSubscriptionURL(r *http.Request, path string) template.URL {
 	webcalBase, err := url.Parse(webcalBaseURL)
 	if err != nil || webcalBase.Scheme != "webcal" || webcalBase.Host == "" || webcalBase.User != nil {
 		// Fall back to the normal base URL rather than emitting a broken link.
-		fallbackBase, err := url.Parse(baseURLFromRequest(r))
+		fallbackBase, err := url.Parse(BaseURLFromRequest(r))
 		if err != nil {
 			return ""
 		}
@@ -153,7 +153,7 @@ func webcalSubscriptionURL(r *http.Request, path string) template.URL {
 }
 
 func outlookSubscriptionURL(r *http.Request, path string, calendarName string) template.URL {
-	base, err := url.Parse(baseURLFromRequest(r))
+	base, err := url.Parse(BaseURLFromRequest(r))
 	if err != nil || base.Host == "" || base.User != nil {
 		return ""
 	}
@@ -411,7 +411,18 @@ func (h *Handler) handleTeamCalendarICS(w http.ResponseWriter, r *http.Request) 
 	_, _ = w.Write([]byte(icsContent)) // #nosec G705 -- ICS content is generated server-side and served as text/calendar.
 }
 
-func baseURLFromRequest(r *http.Request) string {
+// BaseURLFromRequest returns the externally visible origin of the
+// request: the scheme and the host the client used, so an absolute
+// URL handed back to the client points at the server it talked to.
+//
+// The X-Forwarded-* and Forwarded headers take precedence because the
+// app is deployed behind a reverse proxy that terminates TLS: the
+// request the app sees is plain HTTP on an internal host.
+//
+// It is exported because the API surface builds absolute URLs from the
+// same request and used to carry its own copy of this logic. One
+// helper, one answer.
+func BaseURLFromRequest(r *http.Request) string {
 	host := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
 	if host == "" {
 		host = r.Host
@@ -443,7 +454,7 @@ func baseURLFromRequest(r *http.Request) string {
 }
 
 func webcalBaseURLFromRequest(r *http.Request) string {
-	baseURL := baseURLFromRequest(r)
+	baseURL := BaseURLFromRequest(r)
 	u, err := url.Parse(baseURL)
 	if err != nil {
 		return "webcal://" + strings.TrimPrefix(strings.TrimPrefix(baseURL, "https://"), "http://")

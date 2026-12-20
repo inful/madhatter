@@ -357,7 +357,7 @@ func (am *AuthManager) HandleLogout(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		_ = am.sessionManager.DestroySession(r.Context(), token)
 	}
-	am.sessionManager.ClearSessionCookie(w)
+	am.sessionManager.ClearSessionCookie(w, IsSecureRequest(r))
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 

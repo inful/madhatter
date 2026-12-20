@@ -397,17 +397,6 @@ func leaveListCommand(ctx context.Context, db *database.DB) {
 	}
 }
 
-// maxScheduleRangeDays bounds the range the schedule generator may be
-// asked for.
-//
-// The engine writes one assignment per day, so an unbounded range
-// writes one row per day for the whole span: a start date that fails
-// to parse used to become the zero time, and the engine walked
-// ~740,000 days from year 1 and wrote ~480,000 assignment rows for
-// dates in years 1-1970 — then reported success. The web form
-// refuses the same range. A year of rota is plenty.
-const maxScheduleRangeDays = 366
-
 // dateLayout is the date format every CLI date argument uses.
 const dateLayout = "2006-01-02"
 
@@ -431,8 +420,8 @@ func parseScheduleRange(start, end string) (time.Time, time.Time, error) {
 	if endDate.Before(startDate) {
 		return time.Time{}, time.Time{}, errors.New("the end date must not be before the start date")
 	}
-	if endDate.Sub(startDate) > maxScheduleRangeDays*24*time.Hour {
-		return time.Time{}, time.Time{}, fmt.Errorf("the range is too long — at most %d days", maxScheduleRangeDays)
+	if endDate.Sub(startDate) > rota.MaxScheduleRangeDays*24*time.Hour {
+		return time.Time{}, time.Time{}, fmt.Errorf("the range is too long — at most %d days", rota.MaxScheduleRangeDays)
 	}
 
 	return startDate, endDate, nil

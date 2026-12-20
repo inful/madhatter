@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/auth"
+	"github.com/inful/madhatter/internal/rota"
 )
 
 func (h *Handler) handleScheduleGenerate(w http.ResponseWriter, r *http.Request) {
@@ -121,16 +122,6 @@ func (h *Handler) validateTeamMembers(ctx context.Context, w http.ResponseWriter
 	return true
 }
 
-// maxScheduleRangeDays bounds the range the schedule generator may
-// be asked for.
-//
-// "Regenerate" deletes every assignment in the range and writes one
-// per day, so an unbounded range deletes the whole rota and then tries
-// to rebuild seventy thousand days of it: the request dies at the
-// server's write timeout with the rota half rebuilt. A year of rota
-// is plenty.
-const maxScheduleRangeDays = 366
-
 func (h *Handler) parseDateRange(w http.ResponseWriter, r *http.Request) (time.Time, time.Time, bool) {
 	startDate := r.FormValue("start_date")
 	endDate := r.FormValue("end_date")
@@ -151,7 +142,7 @@ func (h *Handler) parseDateRange(w http.ResponseWriter, r *http.Request) (time.T
 		http.Error(w, "The end date must not be before the start date", http.StatusBadRequest)
 		return time.Time{}, time.Time{}, false
 	}
-	if end.Sub(start) > maxScheduleRangeDays*24*time.Hour {
+	if end.Sub(start) > rota.MaxScheduleRangeDays*24*time.Hour {
 		http.Error(w, "The range is too long — at most a year", http.StatusBadRequest)
 		return time.Time{}, time.Time{}, false
 	}

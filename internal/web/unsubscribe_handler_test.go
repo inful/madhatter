@@ -165,6 +165,34 @@ func TestUnsubscribe_URLFunc_EmptyWithoutConfig(t *testing.T) {
 	})
 }
 
+// TestUnsubscribe_PageOffersTheResumeButton pins the page the member
+// sees after clicking the one-click link: it must offer a way back.
+//
+// The page is rendered by its own template — no session, no chrome —
+// and it calls the csrfToken helper, which takes the request's data
+// map. Calling it without an argument made the template engine fail
+// in the middle of the page: the body was written up to the error and
+// stopped there, so the "Resume notifications" button never rendered.
+// The member was unsubscribed with no way back from the browser.
+func TestUnsubscribe_PageOffersTheResumeButton(t *testing.T) {
+	t.Parallel()
+	h, _, memberID := newUnsubscribeHandler(t)
+
+	token := notify.NewUnsubscribeToken(memberID, testUnsubscribeSecret).String()
+
+	getReq := httptest.NewRequestWithContext(context.Background(), http.MethodGet,
+		"/unsubscribe?token="+token, nil)
+	getRec := httptest.NewRecorder()
+	h.Router().ServeHTTP(getRec, getReq)
+	require.Equal(t, http.StatusOK, getRec.Code)
+
+	body := getRec.Body.String()
+	assert.Contains(t, body, "Resume notifications",
+		"the page must offer a way back")
+	assert.Contains(t, body, "</html>",
+		"the page must be complete, not cut off mid-form")
+}
+
 // TestUnsubscribe_ResumeButtonWorksThroughTheRouter is the regression
 // test for the broken button: the rendered page must carry both the
 // signed token and a CSRF field, so a member who unsubscribed can

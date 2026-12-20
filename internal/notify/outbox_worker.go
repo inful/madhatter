@@ -20,13 +20,22 @@ const MaxBackoff = time.Hour
 // traffic.
 const drainBatchSize = 32
 
+// maxSendDuration bounds how long one send can take. It mirrors the
+// email channel's deadline (channels/email.sendTimeout, 30s), which
+// is refreshed once before the data transfer — the slow part — so a
+// send can take two of those windows.
+const maxSendDuration = 60 * time.Second
+
 // outboxLeaseSeconds is how long a claimed row is hidden from the
-// next claim. It must be longer than the poll interval and than the
-// SMTP timeout, so a row that is still being sent is never handed
-// out twice. When the lease expires the row becomes due again, so a
-// send that never completed (the process was killed mid-send) is
-// retried rather than lost.
-const outboxLeaseSeconds = 300
+// next claim. It must be longer than the poll interval and longer
+// than the worst-case drain of one batch: the rows of a batch are
+// claimed together and the last one is only sent after the others
+// have waited for their timeout, so a shorter lease lets the worker
+// re-claim — and re-send — a row it is still sending.
+//
+// The worst case is drainBatchSize sends of maxSendDuration each
+// (32 x 60s = 1920s), plus a minute of slack.
+const outboxLeaseSeconds = int(drainBatchSize*maxSendDuration/time.Second) + 60
 
 // channelResolver returns the Channel registered under the given name.
 // The production resolver is a static map; tests can inject a custom
@@ -45,9 +54,9 @@ func (r staticChannelResolver) Resolve(name string) (channels.Channel, bool) {
 	return ch, ok
 }
 
-// Worker drains the notification_outbox table. It is the production
-// counterpart to LogNotifier: LogNotifier calls channels directly,
-// while Worker writes to the outbox and dispatches them later.
+// Worker drains the notification_outbox table. The producer side
+// (ChannelNotifier) writes the rows; the worker claims the due ones
+// and dispatches them to the registered channel.
 type Worker struct {
 	db       *database.DB
 	resolver channelResolver
@@ -150,18 +159,34 @@ func (w *Worker) dispatch(ctx context.Context, row database.OutboxEntry) {
 	err := ch.Send(ctx, msg)
 	if err == nil {
 		if markErr := w.db.MarkOutboxSent(ctx, row.ID); markErr != nil {
+			// The message went out, but the row still says pending:
+			// the next poll would send it again. Count the attempt
+			// so the backoff and the dead-letter ceiling apply —
+			// otherwise the same mail goes out on every poll, for
+			// ever.
 			w.logger.Warn("notify worker: mark sent failed",
 				slog.String("id", row.ID),
 				slog.String("err", markErr.Error()))
+			w.reschedule(ctx, row, row.Attempts+1,
+				"delivered but not marked: "+markErr.Error())
 		}
 		return
 	}
 
 	// Transient failure: increment attempts and reschedule with
 	// exponential backoff. If attempts has hit the max, mark dead.
-	attempts := row.Attempts + 1
+	w.reschedule(ctx, row, row.Attempts+1, err.Error())
+}
+
+// reschedule records a failed attempt: the attempt counter grows by
+// one, the row is pushed to the backoff window, and a row that hit
+// the attempt ceiling is marked dead instead.
+//
+// It is used for both failure modes: the send failed, and the send
+// worked but the row could not be marked as sent.
+func (w *Worker) reschedule(ctx context.Context, row database.OutboxEntry, attempts int, reason string) {
 	if attempts >= w.cfg.MaxAttempts {
-		_ = w.db.MarkOutboxDead(ctx, row.ID, err.Error(), time.Now())
+		_ = w.db.MarkOutboxDead(ctx, row.ID, reason, time.Now())
 		// A dead row is a notification that will not be delivered —
 		// there is no other place it is reported, and the row itself
 		// is kept (the purge only removes delivered rows) so the
@@ -171,12 +196,12 @@ func (w *Worker) dispatch(ctx context.Context, row database.OutboxEntry) {
 			slog.String("id", row.ID),
 			slog.String("channel", row.Channel),
 			slog.Int("attempts", attempts),
-			slog.String("err", err.Error()),
+			slog.String("err", reason),
 		)
 		return
 	}
 	next := w.computeNextAttempt(attempts)
-	if markErr := w.db.MarkOutboxFailed(ctx, row.ID, err.Error(), next); markErr != nil {
+	if markErr := w.db.MarkOutboxFailed(ctx, row.ID, reason, next); markErr != nil {
 		w.logger.Warn("notify worker: mark failed",
 			slog.String("id", row.ID),
 			slog.String("err", markErr.Error()))
@@ -187,7 +212,7 @@ func (w *Worker) dispatch(ctx context.Context, row database.OutboxEntry) {
 		slog.String("channel", row.Channel),
 		slog.Int("attempts", attempts),
 		slog.Duration("next_in", time.Until(next)),
-		slog.String("err", err.Error()),
+		slog.String("err", reason),
 	)
 }
 

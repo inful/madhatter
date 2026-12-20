@@ -79,9 +79,10 @@ func (h *Handler) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.renderUnsubscribePage(w, unsubscribeOutcome{
-		Status:   unsubscribeStatusDisabled,
-		MemberID: memberID,
-		Token:    token,
+		Status:    unsubscribeStatusDisabled,
+		MemberID:  memberID,
+		Token:     token,
+		CSRFToken: csrfTokenFor(r),
 	})
 }
 
@@ -112,8 +113,9 @@ func (h *Handler) handleUnsubscribeResume(w http.ResponseWriter, r *http.Request
 		return
 	}
 	h.renderUnsubscribePage(w, unsubscribeOutcome{
-		Status:   unsubscribeStatusResumed,
-		MemberID: memberID,
+		Status:    unsubscribeStatusResumed,
+		MemberID:  memberID,
+		CSRFToken: csrfTokenFor(r),
 	})
 }
 
@@ -129,6 +131,10 @@ const (
 type unsubscribeOutcome struct {
 	Status   unsubscribeStatus
 	MemberID string
+	// CSRFToken is the token the resume form must carry. The page
+	// has no session, so the token comes from the request's CSRF
+	// cookie.
+	CSRFToken string
 	// Token is the verified raw token, echoed into the "Resume
 	// notifications" form so the POST can re-verify it. Without it the
 	// form posted an empty token and the button could never work.
@@ -138,10 +144,11 @@ type unsubscribeOutcome struct {
 // unsubscribePageTmpl is the standalone page for the public
 // unsubscribe endpoints. It is not part of the shared template set
 // because these routes have no session and no chrome — but it still
-// needs the csrfToken helper, because the global CSRF middleware
-// requires the field on the resume POST.
+// needs the CSRF token, because the global CSRF middleware requires
+// the field on the resume POST. The token travels in the outcome
+// (CSRFToken): the csrfToken helper reads it from the page's data
+// map, and this page has no such map.
 var unsubscribePageTmpl = template.Must(template.New("unsubscribe").
-	Funcs(template.FuncMap{"csrfToken": csrfToken}).
 	Parse(`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -167,7 +174,7 @@ var unsubscribePageTmpl = template.Must(template.New("unsubscribe").
   <p>You won't receive any more email notifications from MadHatter Rota.</p>
   <form method="post" action="/unsubscribe/resume">
     <input type="hidden" name="token" value="{{ .Token }}">
-    <input type="hidden" name="csrf_token" value="{{ csrfToken }}">
+    <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
     <p>Changed your mind?
       <button type="submit">Resume notifications</button>
     </p>
@@ -192,5 +199,10 @@ func (h *Handler) renderUnsubscribePage(w http.ResponseWriter, o unsubscribeOutc
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	_ = unsubscribePageTmpl.Execute(w, o)
+	if err := unsubscribePageTmpl.Execute(w, o); err != nil {
+		// The page is already half written, so there is nothing to
+		// say to the reader — but a template failure must not be
+		// silent: it cuts the page off mid-form.
+		slog.Error("unsubscribe: failed to render the confirmation page", "error", err)
+	}
 }

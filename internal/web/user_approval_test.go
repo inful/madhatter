@@ -316,6 +316,105 @@ func buildDeactivateRequest(userID string) *http.Request {
 	return req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, routeCtx))
 }
 
+// buildDenyRequest builds the POST request that handleUserDeny
+// expects: the userID wired into chi's route context so
+// chi.URLParam resolves it.
+func buildDenyRequest(userID string) *http.Request {
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/team/users/"+userID+"/deny", nil)
+	routeCtx := chi.NewRouteContext()
+	routeCtx.URLParams.Add("id", userID)
+	return req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, routeCtx))
+}
+
+// TestHandleUserDeny_RefusesLastAdmin pins the admin-bootstrap
+// invariant on the deny path. Denying deletes the user row, so
+// denying the only admin leaves the system with no administrator:
+// CreateUserAsFirstAdmin then makes the next person to complete the
+// OAuth flow a full admin, skipping approval entirely. The deny path
+// must refuse, exactly like the deactivate path does.
+func TestHandleUserDeny_RefusesLastAdmin(t *testing.T) {
+	db, cleanup := setupApprovalTestDB(t)
+	defer cleanup()
+	h, _ := newApprovalHandler(t, db)
+	ctx := context.Background()
+
+	soloAdmin, err := db.GetQueries().CreateActiveUser(ctx, activeUserParams("solo-admin-deny", "solo-deny@example.com", "Solo", 1))
+	require.NoError(t, err)
+
+	req := buildDenyRequest(soloAdmin.ID)
+	req = withAdminContext(req, soloAdmin.ID)
+	rec := httptest.NewRecorder()
+	h.handleUserDeny(rec, req)
+
+	require.Equal(t, http.StatusForbidden, rec.Code,
+		"the only admin must not be deny-able (body %q)", rec.Body.String())
+
+	// The row must survive: a deleted admin is a deleted
+	// administrator.
+	post, err := db.GetQueries().GetUserByID(ctx, soloAdmin.ID)
+	require.NoError(t, err, "the admin's row must not be deleted")
+	assert.Equal(t, int64(1), post.IsActive.Int64)
+	assert.Equal(t, int64(1), post.IsAdmin.Int64)
+
+	admins, err := db.GetQueries().CountAdmins(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), admins, "an active admin must remain")
+}
+
+// TestHandleUserDeny_RefusesActiveUser pins the other half of the
+// rule: deny is the action for a *pending* user. An active user is
+// deactivated, not deleted, so the deny path must refuse them —
+// deleting a colleague's row would also drop their admin flag and
+// re-arm the bootstrap.
+func TestHandleUserDeny_RefusesActiveUser(t *testing.T) {
+	db, cleanup := setupApprovalTestDB(t)
+	defer cleanup()
+	h, _ := newApprovalHandler(t, db)
+	ctx := context.Background()
+
+	admin, err := db.GetQueries().CreateActiveUser(ctx, activeUserParams("admin-deny-1", "admin-deny-1@example.com", "Admin", 1))
+	require.NoError(t, err)
+	active, err := db.GetQueries().CreateActiveUser(ctx, activeUserParams("active-deny-1", "active-deny-1@example.com", "Active", 0))
+	require.NoError(t, err)
+
+	req := buildDenyRequest(active.ID)
+	req = withAdminContext(req, admin.ID)
+	rec := httptest.NewRecorder()
+	h.handleUserDeny(rec, req)
+
+	require.Equal(t, http.StatusBadRequest, rec.Code,
+		"denying an active user must be refused (body %q)", rec.Body.String())
+
+	post, err := db.GetQueries().GetUserByID(ctx, active.ID)
+	require.NoError(t, err, "the active user's row must not be deleted")
+	assert.Equal(t, int64(1), post.IsActive.Int64)
+}
+
+// TestHandleUserDeny_DeletesPendingUser keeps the happy path: a
+// pending user is denied, their row is gone, and the admin stays.
+func TestHandleUserDeny_DeletesPendingUser(t *testing.T) {
+	db, cleanup := setupApprovalTestDB(t)
+	defer cleanup()
+	h, _ := newApprovalHandler(t, db)
+	ctx := context.Background()
+
+	admin, err := db.GetQueries().CreateActiveUser(ctx, activeUserParams("admin-deny-2", "admin-deny-2@example.com", "Admin", 1))
+	require.NoError(t, err)
+	pending, err := db.GetQueries().CreateUser(ctx, pendingUserParams("pending-deny-2", "pending-deny-2@example.com", "Pending"))
+	require.NoError(t, err)
+
+	req := buildDenyRequest(pending.ID)
+	req = withAdminContext(req, admin.ID)
+	rec := httptest.NewRecorder()
+	h.handleUserDeny(rec, req)
+
+	require.Equal(t, http.StatusSeeOther, rec.Code,
+		"denying a pending user must redirect (body %q)", rec.Body.String())
+
+	_, err = db.GetQueries().GetUserByID(ctx, pending.ID)
+	require.Error(t, err, "the pending user's row must be deleted")
+}
+
 // TestHandleUserDeactivate_PermitsNonAdmin locks in the contract that
 // deactivating a non-admin user is always allowed. The last-admin
 // guard fires only for the only remaining admin — ordinary users

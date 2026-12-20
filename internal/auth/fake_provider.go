@@ -15,6 +15,9 @@ import (
 )
 
 const (
+	// FakeProviderName is the name the development fake provider
+	// registers under.
+	FakeProviderName = "fake"
 	// SessionExpiryDuration is the duration for which sessions remain valid.
 	SessionExpiryDuration = 24 * time.Hour
 	// SchemeHTTPS is the HTTPS URL scheme.
@@ -68,7 +71,7 @@ func NewFakeProviderWithUserStore(config ProviderConfig, resolver FakeUserResolv
 
 // Name returns the provider name.
 func (f *FakeProvider) Name() string {
-	return "fake"
+	return FakeProviderName
 }
 
 // GetAuthURL returns a fake authorization URL.
@@ -100,8 +103,8 @@ func (f *FakeProvider) ExchangeCode(ctx context.Context, code string) (*oauth2.T
 
 var fakeUser = &UserInfo{
 	ID:        "dev-user-1",
-	Email:     "dev@example.com",
-	Name:      "Development User",
+	Email:     DefaultDevelopmentUserEmail,
+	Name:      DefaultDevelopmentUserName,
 	Username:  "devuser",
 	AvatarURL: "",
 }

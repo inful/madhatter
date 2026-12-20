@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+
+	"github.com/inful/madhatter/internal/auth"
 )
 
 // csrfCookieName is the name of the double-submit CSRF
@@ -234,18 +236,12 @@ func setCSRFCookie(w http.ResponseWriter, r *http.Request, token string) {
 }
 
 // isForwardedHTTPS reports whether a trusted reverse proxy
-// is telling us the original request was HTTPS. We honor
-// the X-Forwarded-Proto header (the de-facto convention
-// used by AWS ALB, GCP LB, nginx, traefik) and require the
-// request also carry X-Forwarded-For so a direct client
-// can't trivially spoof the header.
+// is telling us the original request was HTTPS. The rule lives in
+// internal/auth (IsSecureRequest) so that every cookie decision in
+// the app — the session cookie, the OAuth state cookie, and this CSRF
+// cookie — agrees on what "over HTTPS" means.
 func isForwardedHTTPS(r *http.Request) bool {
-	if r.TLS != nil {
-		return true
-	}
-	proto := r.Header.Get("X-Forwarded-Proto")
-	forwardedFor := r.Header.Get("X-Forwarded-For")
-	return proto == "https" && forwardedFor != ""
+	return auth.IsSecureRequest(r)
 }
 
 // csrfTokensMatch reports whether two CSRF tokens compare

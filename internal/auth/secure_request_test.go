@@ -1,0 +1,119 @@
+package auth
+
+import (
+	"context"
+	"crypto/tls"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// TestIsSecureRequest_TLSIsTheFactTheHeaderIsTheClaim pins the
+// rule the cookie decisions follow: a real TLS connection decides,
+// the forwarded header only fills in for a request that came through
+// a proxy.
+//
+// Before the fix the header alone decided, so a client with a real
+// TLS connection that sent "X-Forwarded-Proto: http" got a session
+// cookie issued without the Secure attribute, and a proxy that
+// appends to the header ("http, https") was read as "http" for the
+// same reason.
+func TestIsSecureRequest_TLSIsTheFactTheHeaderIsTheClaim(t *testing.T) {
+	cases := []struct {
+		name    string
+		tls     bool
+		proto   string
+		forward string
+		want    bool
+	}{
+		{name: "plain http", want: false},
+		{name: "tls without headers", tls: true, want: true},
+		{
+			name:  "tls with a lying forwarded header",
+			tls:   true,
+			proto: "http",
+			want:  true,
+		},
+		{
+			name:  "tls with an appended forwarded header",
+			tls:   true,
+			proto: "http, https",
+			want:  true,
+		},
+		{
+			name:    "proxied https",
+			proto:   "https",
+			forward: "203.0.113.7",
+			want:    true,
+		},
+		{
+			name:  "proxied https without a forwarded-for",
+			proto: "https",
+			want:  false,
+		},
+		{
+			name:    "proxied http",
+			proto:   "http",
+			forward: "203.0.113.7",
+			want:    false,
+		},
+		{
+			name:    "proxied https with an appended header",
+			proto:   "https, http",
+			forward: "203.0.113.7",
+			want:    false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/auth/callback", nil)
+			if tc.tls {
+				req.TLS = &tls.ConnectionState{HandshakeComplete: true}
+			}
+			if tc.proto != "" {
+				req.Header.Set("X-Forwarded-Proto", tc.proto)
+			}
+			if tc.forward != "" {
+				req.Header.Set("X-Forwarded-For", tc.forward)
+			}
+			assert.Equal(t, tc.want, IsSecureRequest(req))
+		})
+	}
+}
+
+// TestHandleCallback_SessionCookieIsSecureOverTLS pins the end of
+// the chain: a callback that arrives over a real TLS connection gets
+// a session cookie with the Secure attribute, even when the request
+// claims to be plain HTTP.
+func TestHandleCallback_SessionCookieIsSecureOverTLS(t *testing.T) {
+	am := newCallbackTestManager(t)
+
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet,
+		"/auth/callback?code=test-code&state=test-state&provider=fake", nil)
+	req.TLS = &tls.ConnectionState{HandshakeComplete: true}
+	req.Header.Set("X-Forwarded-Proto", "http")
+	req.AddCookie(&http.Cookie{ //nolint:gosec // G124 false positive: cookie has all required security attributes (HttpOnly, Secure, SameSite); gosec source analysis cannot see through AddCookie call site
+		Name:     "oauth_state",
+		Value:    "test-state",
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   false,
+		SameSite: http.SameSiteLaxMode,
+	})
+	w := httptest.NewRecorder()
+
+	am.HandleCallback(w, req)
+	require.Equal(t, http.StatusSeeOther, w.Code)
+
+	for _, c := range w.Result().Cookies() {
+		if c.Name == "session_token" {
+			assert.True(t, c.Secure,
+				"the session cookie must be Secure when the request arrived over TLS")
+			return
+		}
+	}
+	t.Fatal("no session cookie was set")
+}

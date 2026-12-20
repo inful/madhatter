@@ -7,7 +7,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
@@ -164,4 +167,34 @@ func TestHandleMeetingsDayHTML_UnknownTokenReturns404(t *testing.T) {
 	rr := doCalendar(t, h, "/calendar/no-such-token/meetings/2026-01-13.html")
 
 	assert.Equal(t, http.StatusNotFound, rr.Code)
+}
+
+// TestHandleCalendarICS_LeaveTemplateOverrideApplies proves the
+// documented LEAVE_TEMPLATE_TEXT_PATH env var reaches the rendered
+// feed. The env var was read into the calendar options, but the feed
+// carried no leave events, so the operator's template never rendered
+// anything.
+func TestHandleCalendarICS_LeaveTemplateOverrideApplies(t *testing.T) {
+	db, cleanup := setupSwapTestDB(t)
+	defer cleanup()
+	h := newCalendarTestHandler(t, db)
+
+	ctx := context.Background()
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	leaveDate := time.Now().UTC().AddDate(0, 0, 2)
+	_, err = db.CreateLeaveRecord(ctx, memberID, leaveDate.Format("2006-01-02"), leaveDate.Format("2006-01-02"), database.LeaveTypeLeave)
+	require.NoError(t, err)
+	token, err := db.CreateCalendarSubscription(ctx, memberID)
+	require.NoError(t, err)
+
+	tmplPath := filepath.Join(t.TempDir(), "leave.txt.tmpl")
+	require.NoError(t, os.WriteFile(tmplPath, []byte("CUSTOM LEAVE {{.MemberName}} is away"), 0o600))
+	t.Setenv("LEAVE_TEMPLATE_TEXT_PATH", tmplPath)
+
+	rr := doCalendar(t, h, "/calendar/"+token+"/ics")
+
+	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+	assert.Contains(t, rr.Body.String(), "CUSTOM LEAVE Alice is away",
+		"the operator's leave template must reach the rendered feed")
 }

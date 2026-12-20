@@ -16,12 +16,14 @@ import (
 )
 
 // TestLogout_ClearsSessionCookie walks the auth logout flow:
-// login, hit /auth/logout, then verify the dashboard no longer
+// login, submit the logout form, then verify the dashboard no longer
 // recognises the session by checking that a follow-up GET on /
 // is forced back to /login.
 //
 // Refactoring risk coverage:
-//   - chi router mount of GET /auth/logout
+//   - chi router mount of POST /auth/logout
+//   - the logout form in the user menu (base.html) carrying the CSRF
+//     token
 //   - authManager.HandleLogout clearing the session cookie
 //   - the auth middleware still recognises "no session → redirect
 //     to /login" after the cookie is gone
@@ -40,11 +42,18 @@ func TestLogout_ClearsSessionCookie(t *testing.T) {
 		t.Fatalf("post-login dashboard visit: %v", err)
 	}
 
-	// Hit the logout endpoint. /auth/logout is itself auth-gated
-	// (the session must be valid to log out); the handler deletes
-	// the cookie + session row, then redirects to /login.
+	// Hit the logout endpoint. Logout is a POST (a GET would let a
+	// cross-site link log the user out, because the session cookie is
+	// SameSite=Lax), so the test submits the form the user menu
+	// renders; the handler deletes the cookie + session row, then
+	// redirects to /login.
 	if err := chromedp.Run(ctx,
-		chromedp.Navigate(harness.BaseURL+"/auth/logout"),
+		chromedp.Navigate(harness.BaseURL+"/"),
+		chromedp.WaitReady(`body`, chromedp.ByQuery),
+		chromedp.Evaluate(
+			`(()=>{const f=document.querySelector('form[action="/auth/logout"]');if(!f)return 'no-form';f.requestSubmit();return 'submitted';})()`,
+			nil,
+		),
 		// Logout redirects to /login; wait for that.
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
 		chromedp.Sleep(300*time.Millisecond),

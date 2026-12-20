@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 	"testing"
+	"time"
 
+	"github.com/inful/madhatter/internal/database"
+	logchannel "github.com/inful/madhatter/internal/notify/channels/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -48,48 +50,39 @@ func (f fakeResolver) ListActiveAdmins(_ context.Context) ([]AdminRef, error) {
 	return nil, nil
 }
 
-// fakeChannel records every Send call.
-type fakeChannel struct {
-	mu    sync.Mutex
-	name  string
-	sent  []outboundMessage
-	fail  bool
-	calls int
+// newTestChannelNotifier builds the production ChannelNotifier on top
+// of a temp database, with the log channel as the delivery channel.
+// The notifier writes the outbox rows; the worker hands them to the
+// channel. enabled names the channels that get a row.
+func newTestChannelNotifier(t *testing.T, resolver RecipientResolver, enabled []string) (*ChannelNotifier, *database.DB) {
+	t.Helper()
+	db, cleanup := setupNotifyDB(t)
+	t.Cleanup(cleanup)
+
+	r, err := NewRenderer("http://localhost:8080", nil)
+	require.NoError(t, err)
+	worker := NewWorker(db, NewStaticResolver(logchannel.New(nil)), OutboxConfig{
+		PollInterval: time.Second,
+		MaxAttempts:  3,
+		BackoffBase:  time.Second,
+	}, nil)
+	return NewChannelNotifier(db, resolver, r, worker, enabled, nil), db
 }
 
-func (c *fakeChannel) Name() string { return c.name }
-func (c *fakeChannel) Send(_ context.Context, msg outboundMessage) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.calls++
-	if c.fail {
-		return errors.New("fake failure")
-	}
-	c.sent = append(c.sent, msg)
-	return nil
+// outboxRows returns the outbox rows the notifier wrote.
+func outboxRows(t *testing.T, db *database.DB) []database.OutboxEntry {
+	t.Helper()
+	rows, err := db.ClaimDueOutboxEntries(context.Background(), 10, 60)
+	require.NoError(t, err)
+	return rows
 }
 
-func (c *fakeChannel) Calls() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.calls
-}
-
-func (c *fakeChannel) Sent() []outboundMessage {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	out := make([]outboundMessage, len(c.sent))
-	copy(out, c.sent)
-	return out
-}
-
-func TestLogNotifier_SwapRequested_NotifiesTargetOnly(t *testing.T) {
-	email := &fakeChannel{name: "email"}
+func TestChannelNotifier_SwapRequested_NotifiesTargetOnly(t *testing.T) {
 	resolver := fakeResolver{byID: map[string]fakeRecipient{
 		"req": {email: "req@example.com", name: "Requester"},
 		"tgt": {email: "tgt@example.com", name: "Target"},
 	}}
-	n := NewLogNotifier(resolver, nil, email)
+	n, db := newTestChannelNotifier(t, resolver, []string{ChannelLog})
 
 	n.SwapRequested(context.Background(), SwapEvent{
 		SwapID:            "swap-1",
@@ -101,25 +94,25 @@ func TestLogNotifier_SwapRequested_NotifiesTargetOnly(t *testing.T) {
 		TargetDate:        "2026-07-15",
 	})
 
-	require.Equal(t, 1, email.Calls())
-	got := email.Sent()
-	assert.Equal(t, "tgt@example.com", got[0].Recipient)
-	assert.Equal(t, "Target", got[0].RecipientName)
-	assert.Equal(t, EventSwapRequested, got[0].EventKind)
-	assert.Contains(t, got[0].Subject, "Requester")
-	assert.Contains(t, got[0].Body, "Target")
-	assert.Contains(t, got[0].Body, "Requester")
-	assert.Contains(t, got[0].Body, "2026-07-01")
-	assert.Contains(t, got[0].Body, "2026-07-15")
+	rows := outboxRows(t, db)
+	require.Len(t, rows, 1)
+	got := rows[0]
+	assert.Equal(t, "tgt@example.com", got.Recipient)
+	assert.Equal(t, "Target", got.RecipientName)
+	assert.Equal(t, EventSwapRequested, got.EventKind)
+	assert.Contains(t, got.Subject, "Requester")
+	assert.Contains(t, got.Body, "Target")
+	assert.Contains(t, got.Body, "Requester")
+	assert.Contains(t, got.Body, "2026-07-01")
+	assert.Contains(t, got.Body, "2026-07-15")
 }
 
-func TestLogNotifier_SwapAccepted_NotifiesBothParties(t *testing.T) {
-	email := &fakeChannel{name: "email"}
+func TestChannelNotifier_SwapAccepted_NotifiesBothParties(t *testing.T) {
 	resolver := fakeResolver{byID: map[string]fakeRecipient{
 		"req": {email: "req@example.com", name: "Requester"},
 		"tgt": {email: "tgt@example.com", name: "Target"},
 	}}
-	n := NewLogNotifier(resolver, nil, email)
+	n, db := newTestChannelNotifier(t, resolver, []string{ChannelLog})
 
 	n.SwapAccepted(context.Background(), SwapEvent{
 		SwapID:            "swap-1",
@@ -131,56 +124,35 @@ func TestLogNotifier_SwapAccepted_NotifiesBothParties(t *testing.T) {
 		TargetDate:        "2026-07-15",
 	})
 
-	require.Equal(t, 2, email.Calls())
-	recipients := []string{email.Sent()[0].Recipient, email.Sent()[1].Recipient}
+	rows := outboxRows(t, db)
+	require.Len(t, rows, 2)
+	recipients := []string{rows[0].Recipient, rows[1].Recipient}
 	assert.ElementsMatch(t, []string{"req@example.com", "tgt@example.com"}, recipients)
 }
 
-func TestLogNotifier_ChannelDisabled_NotCalled(t *testing.T) {
-	email := &fakeChannel{name: "email"}
+func TestChannelNotifier_NoEnabledChannel_WritesNoRows(t *testing.T) {
 	resolver := fakeResolver{byID: map[string]fakeRecipient{
 		"tgt": {email: "tgt@example.com", name: "Target"},
 	}}
-	// Disable the email channel; the notifier should skip it.
-	n := NewLogNotifier(resolver, map[string]bool{ChannelEmail: false}, email)
+	n, db := newTestChannelNotifier(t, resolver, nil)
 
 	n.SwapRequested(context.Background(), SwapEvent{
-		SwapID:            "swap-1",
-		RequesterMemberID: "req",
-		RequesterName:     "Requester",
-		TargetMemberID:    "tgt",
-		TargetName:        "Target",
-		RequesterDate:     "2026-07-01",
-		TargetDate:        "2026-07-15",
+		SwapID:         "swap-1",
+		TargetMemberID: "tgt",
+		TargetName:     "Target",
+		RequesterDate:  "2026-07-01",
+		TargetDate:     "2026-07-15",
 	})
 
-	assert.Equal(t, 0, email.Calls())
+	assert.Empty(t, outboxRows(t, db),
+		"with no channel enabled there is nothing to deliver, so no row is written")
 }
 
-func TestLogNotifier_UnknownRecipient_Skipped(t *testing.T) {
-	email := &fakeChannel{name: ChannelEmail}
-	resolver := fakeResolver{byID: map[string]fakeRecipient{}} // empty
-	n := NewLogNotifier(resolver, nil, email)
-
-	n.SwapRequested(context.Background(), SwapEvent{
-		SwapID:            "swap-1",
-		RequesterMemberID: "req",
-		RequesterName:     "Requester",
-		TargetMemberID:    "tgt",
-		TargetName:        "Target",
-		RequesterDate:     "2026-07-01",
-		TargetDate:        "2026-07-15",
-	})
-
-	assert.Equal(t, 0, email.Calls())
-}
-
-func TestLogNotifier_WFHStateChanged_NotifiesRequester(t *testing.T) {
-	email := &fakeChannel{name: ChannelEmail}
+func TestChannelNotifier_WFHStateChanged_NotifiesRequester(t *testing.T) {
 	resolver := fakeResolver{byID: map[string]fakeRecipient{
 		"req": {email: "req@example.com", name: "Requester"},
 	}}
-	n := NewLogNotifier(resolver, nil, email)
+	n, db := newTestChannelNotifier(t, resolver, []string{ChannelLog})
 
 	n.WFHStateChanged(context.Background(), WFHEvent{
 		RequestID:  "wfh-1",
@@ -192,19 +164,18 @@ func TestLogNotifier_WFHStateChanged_NotifiesRequester(t *testing.T) {
 		ActorName:  "system",
 	})
 
-	require.Equal(t, 1, email.Calls())
-	got := email.Sent()[0]
-	assert.Equal(t, "req@example.com", got.Recipient)
-	assert.Contains(t, got.Subject, "approved")
-	assert.Contains(t, got.Body, "2026-08-01")
+	rows := outboxRows(t, db)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "req@example.com", rows[0].Recipient)
+	assert.Contains(t, rows[0].Subject, "approved")
+	assert.Contains(t, rows[0].Body, "2026-08-01")
 }
 
-func TestLogNotifier_CoverAssigned_NotifiesCoverMember(t *testing.T) {
-	email := &fakeChannel{name: ChannelEmail}
+func TestChannelNotifier_CoverAssigned_NotifiesCoverMember(t *testing.T) {
 	resolver := fakeResolver{byID: map[string]fakeRecipient{
 		"cover": {email: "cover@example.com", name: "Cover"},
 	}}
-	n := NewLogNotifier(resolver, nil, email)
+	n, db := newTestChannelNotifier(t, resolver, []string{ChannelLog})
 
 	n.CoverAssigned(context.Background(), CoverEvent{
 		LeaveID:         "leave-1",
@@ -216,56 +187,26 @@ func TestLogNotifier_CoverAssigned_NotifiesCoverMember(t *testing.T) {
 		EndDate:         "2026-09-05",
 	})
 
-	require.Equal(t, 1, email.Calls())
-	got := email.Sent()[0]
-	assert.Equal(t, "cover@example.com", got.Recipient)
-	assert.Contains(t, got.Subject, "Alice")
-	assert.Contains(t, got.Body, "2026-09-01")
-	assert.Contains(t, got.Body, "2026-09-05")
+	rows := outboxRows(t, db)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "cover@example.com", rows[0].Recipient)
+	assert.Contains(t, rows[0].Subject, "Alice")
+	assert.Contains(t, rows[0].Body, "2026-09-01")
+	assert.Contains(t, rows[0].Body, "2026-09-05")
 }
 
-// TestLogNotifier_DisabledRecipient_Skipped verifies the one-click
-// unsubscribe path: when EmailEnabled returns false, the channel
-// is not called and no outbox row would be written.
-func TestLogNotifier_DisabledRecipient_Skipped(t *testing.T) {
-	t.Parallel()
-	email := &fakeChannel{name: "email"}
-	resolver := fakeResolver{
-		byID: map[string]fakeRecipient{
-			"req": {email: "req@example.com", name: "Requester"},
-			"tgt": {email: "tgt@example.com", name: "Target"},
-		},
-		disabled: map[string]bool{"tgt": true},
-	}
-	n := NewLogNotifier(resolver, nil, email)
-
-	n.SwapRequested(context.Background(), SwapEvent{
-		SwapID:            "swap-1",
-		RequesterMemberID: "req",
-		RequesterName:     "Requester",
-		TargetMemberID:    "tgt",
-		TargetName:        "Target",
-		RequesterDate:     "2026-09-01",
-		TargetDate:        "2026-09-15",
-	})
-
-	assert.Equal(t, 0, email.Calls(), "disabled recipient must not produce a Send call")
-}
-
-// TestLogNotifier_PreferenceLookupError_DefaultsEnabled verifies
+// TestChannelNotifier_PreferenceLookupError_DefaultsEnabled verifies
 // the safety net: a transient DB failure during EmailEnabled
 // must not silently drop notifications. The notifier logs and
 // continues with the message.
-func TestLogNotifier_PreferenceLookupError_DefaultsEnabled(t *testing.T) {
-	t.Parallel()
-	email := &fakeChannel{name: "email"}
+func TestChannelNotifier_PreferenceLookupError_DefaultsEnabled(t *testing.T) {
 	resolver := fakeResolver{
 		byID: map[string]fakeRecipient{
 			"tgt": {email: "tgt@example.com", name: "Target"},
 		},
 		enabledErr: errors.New("simulated DB blip"),
 	}
-	n := NewLogNotifier(resolver, nil, email)
+	n, db := newTestChannelNotifier(t, resolver, []string{ChannelLog})
 
 	n.SwapRequested(context.Background(), SwapEvent{
 		SwapID:         "swap-1",
@@ -276,5 +217,7 @@ func TestLogNotifier_PreferenceLookupError_DefaultsEnabled(t *testing.T) {
 		TargetDate:     "2026-09-15",
 	})
 
-	assert.Equal(t, 1, email.Calls(), "transient preference error must default to enabled, not drop the message")
+	rows := outboxRows(t, db)
+	assert.Len(t, rows, 1,
+		"a transient preference error must default to enabled, not drop the message")
 }

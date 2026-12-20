@@ -119,7 +119,7 @@ func (am *AuthManager) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Determine if the current request is using HTTPS (directly or via proxy)
-	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	secure := IsSecureRequest(r)
 
 	// Store state in cookie (short-lived)
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124 false positive: cookie has all required security attributes (HttpOnly, Secure, SameSite); gosec source analysis cannot see through AddCookie call site
@@ -262,16 +262,7 @@ func (am *AuthManager) HandleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Set session cookie
-	scheme := r.Header.Get("X-Forwarded-Proto")
-	if scheme == "" {
-		if r.TLS != nil {
-			scheme = "https"
-		} else {
-			scheme = "http"
-		}
-	}
-	isSecure := scheme == "https"
-	am.sessionManager.SetSessionCookie(w, sessionToken, isSecure)
+	am.sessionManager.SetSessionCookie(w, sessionToken, IsSecureRequest(r))
 
 	// Redirect to dashboard
 	http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -281,21 +272,13 @@ func (am *AuthManager) HandleCallback(w http.ResponseWriter, r *http.Request) {
 // the pending-user branch so a stale cookie from a different OAuth
 // attempt can't accidentally satisfy a future callback.
 func (am *AuthManager) clearOAuthStateCookie(w http.ResponseWriter, r *http.Request) {
-	scheme := r.Header.Get("X-Forwarded-Proto")
-	if scheme == "" {
-		if r.TLS != nil {
-			scheme = "https"
-		} else {
-			scheme = "http"
-		}
-	}
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124 false positive: cookie has all required security attributes
 		Name:     "oauth_state",
 		Value:    "",
 		Path:     "/auth/callback",
 		MaxAge:   -1,
 		HttpOnly: true,
-		Secure:   scheme == "https",
+		Secure:   IsSecureRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/holiday"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -147,6 +148,58 @@ func TestICalGenerator_AddHoliday(t *testing.T) {
 
 	assert.Contains(t, icalStr, "Office Closed - New Year")
 	assert.Contains(t, icalStr, "CANCELLED")
+}
+
+// storeHolidayLookup adapts a holiday.Store to the calendar's
+// HolidayLookup interface. The web package's adapter cannot be used
+// here: internal/web imports internal/calendar.
+type storeHolidayLookup struct {
+	store *holiday.Store
+}
+
+func (l storeHolidayLookup) GetHoliday(dateStr string) (string, bool) {
+	h, ok := l.store.GetHoliday(dateStr)
+	if !ok {
+		return "", false
+	}
+	return h.Name, true
+}
+
+// TestGenerateICalForTokenWithOptions_WorkingDateHasNoOfficeClosedEvent
+// pins that a date the operator declared a working day produces no
+// "Office Closed" event, while a date that is not on the working list
+// still does.
+//
+// The public feed calls 24 and 31 December holidays; the workplace
+// works them, so the calendar must not say the office is closed.
+func TestGenerateICalForTokenWithOptions_WorkingDateHasNoOfficeClosedEvent(t *testing.T) {
+	ctx := context.Background()
+	db := newCalendarTestDB(t)
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	token, err := db.CreateCalendarSubscription(ctx, aliceID)
+	require.NoError(t, err)
+
+	working := nextWeekday(time.Now().UTC().AddDate(0, 0, 3))
+	closed := nextWeekday(time.Now().UTC().AddDate(0, 0, 4))
+
+	store := holiday.NewStore()
+	store.UpdateFeed("https://national", []holiday.Holiday{
+		{Date: working.Format(time.DateOnly), Name: "Working Day Holiday"},
+		{Date: closed.Format(time.DateOnly), Name: "Real Holiday"},
+	})
+	store.SetWorkingDates(holiday.ParseWorkingDates(working.Format("01-02")))
+
+	icsStr, err := GenerateICalForTokenWithOptions(ctx, db, token, 14, SupportCalendarOptions{
+		HolidayLookup: storeHolidayLookup{store: store},
+	})
+	require.NoError(t, err)
+
+	assert.NotContains(t, icsStr, "Office Closed - Working Day Holiday",
+		"a working day must not close the office")
+	assert.Contains(t, icsStr, "Office Closed - Real Holiday",
+		"a holiday that is not on the working list still closes the office")
 }
 
 func TestICalGenerator_Serialize(t *testing.T) {

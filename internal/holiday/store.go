@@ -2,7 +2,6 @@ package holiday
 
 import (
 	"fmt"
-	"maps"
 	"sort"
 	"sync"
 	"time"
@@ -28,6 +27,7 @@ type Store struct {
 	mu       sync.RWMutex
 	feeds    map[string]map[string]Holiday // feed URL -> date -> holiday
 	holidays map[string]Holiday            // the feeds merged
+	working  WorkingDates                  // dates the operator calls working days
 }
 
 // NewStore creates a new holiday store.
@@ -72,9 +72,23 @@ func (s *Store) RetainFeeds(urls []string) {
 	s.rebuildLocked()
 }
 
+// SetWorkingDates sets the dates the operator has declared to be
+// working days even though a feed lists them as holidays, and rebuilds
+// the merged view. The merged set never holds a working day, so every
+// reader of it is correct at once.
+func (s *Store) SetWorkingDates(working WorkingDates) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.working = working
+	s.rebuildLocked()
+}
+
 // rebuildLocked recomputes the merged view from the feeds. The feed
 // URLs are walked in a fixed order, so a date two feeds both claim
-// always resolves to the same holiday.
+// always resolves to the same holiday. A date the operator declared a
+// working day is dropped: the office is open, so the day must not
+// read as a holiday.
 func (s *Store) rebuildLocked() {
 	urls := make([]string, 0, len(s.feeds))
 	for url := range s.feeds {
@@ -84,7 +98,12 @@ func (s *Store) rebuildLocked() {
 
 	merged := make(map[string]Holiday)
 	for _, url := range urls {
-		maps.Copy(merged, s.feeds[url])
+		for date, holiday := range s.feeds[url] {
+			if s.working.containsDate(date) {
+				continue
+			}
+			merged[date] = holiday
+		}
 	}
 	s.holidays = merged
 }

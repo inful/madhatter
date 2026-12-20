@@ -319,7 +319,9 @@ This is implemented in:
 - API endpoints for status and refresh
 
 **Environment Variables**:
-- `HOLIDAY_URLS` - Comma-separated iCal URLs. The only holiday env var the application reads; `HOLIDAY_FETCH_INTERVAL` and `HOLIDAY_LOOKAHEAD` are not exposed (the scheduler is configured in code).
+- `HOLIDAY_URLS` - Comma-separated iCal URLs.
+- `HOLIDAY_WORKING_DATES` - Comma-separated dates (`MM-DD` for every year, `YYYY-MM-DD` for one date) that are working days even when a feed lists them as holidays. The store's merged view drops them, so the rota, the calendar, the WFH service and the dashboard all treat them as ordinary working days.
+- `HOLIDAY_FETCH_INTERVAL` and `HOLIDAY_LOOKAHEAD` are not exposed (the scheduler is configured in code).
 
 **Components**:
 - `service.go` - Main service coordinating store and scheduler

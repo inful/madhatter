@@ -22,6 +22,11 @@ type Service struct {
 // NewService creates a new holiday service.
 func NewService(db *database.DB) *Service {
 	store := NewStore()
+	working := WorkingDatesFromEnv()
+	store.SetWorkingDates(working)
+	if working.Len() > 0 {
+		slog.Info("holiday working dates configured", "dates", working.String(), "count", working.Len())
+	}
 	urls := LoadHolidayURLsFromEnv()
 	scheduler := NewScheduler(store, urls)
 

@@ -1416,3 +1416,37 @@ func TestHandleWFHList_RecurringRowsRenderComingInInsteadButton(t *testing.T) {
 	assert.NotContains(t, body, ">Withdraw<",
 		"recurring-WFH button must not use the generic single-word 'Withdraw' label")
 }
+
+// TestHandleWFHRequestPost_DisabledServiceWritesNothing pins the
+// disabled-feature guard on the request form. With the WFH service
+// missing (WFH_ENABLED=false) the horizon and quota checks were
+// wrapped in `if h.wfhService != nil`, so the row was written anyway:
+// a pending request three years out that nothing would ever settle
+// or clean up.
+func TestHandleWFHRequestPost_DisabledServiceWritesNothing(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupSwapTestDB(t)
+	defer cleanup()
+
+	memberID, err := db.AddTeamMember(ctx, "alice@example.com", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	h, err := NewHandler(db, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
+	require.NoError(t, err)
+	require.Nil(t, h.wfhService, "the WFH feature is off in this test")
+
+	form := url.Values{}
+	form.Set("date", "2029-12-20")
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/wfh/request", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req = withUser(req, "alice@example.com", "Alice", false)
+	rr := httptest.NewRecorder()
+	h.handleWFHRequest(rr, req)
+
+	assert.Equal(t, http.StatusServiceUnavailable, rr.Code,
+		"a disabled WFH feature must refuse the request, body=%s", rr.Body.String())
+
+	rows, err := db.GetWFHRequestsByMember(ctx, memberID)
+	require.NoError(t, err)
+	assert.Empty(t, rows, "a disabled WFH feature must not write rows")
+}

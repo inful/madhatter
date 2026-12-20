@@ -76,6 +76,14 @@ func (h *Handler) handleWFHSwapForm(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := chi.URLParam(r, "id")
 
+	// The feature switch comes before anything else: the swap form
+	// needs the service to list the eligible targets, and a disabled
+	// feature must not touch the database at all.
+	if h.wfhService == nil || !h.wfhService.IsEnabled() {
+		http.Error(w, "WFH service is not enabled", http.StatusServiceUnavailable)
+		return
+	}
+
 	user := mustGetUser(ctx)
 	memberID := h.resolveMemberID(ctx, user.Email)
 	if memberID == "" {
@@ -92,13 +100,13 @@ func (h *Handler) handleWFHSwapForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, errNotTeamMember, http.StatusForbidden)
 		return
 	}
-	if wfh.Origin != "assigned" && wfh.Origin != "swap" {
+	if !swapFormOriginAllowed(wfh.Origin) {
 		http.Error(w, "Only assigned or swap WFHs can be re-swapped", http.StatusConflict)
 		return
 	}
 
 	targets, err := h.wfhService.EligibleSwapTargets(ctx, wfh.Date, memberID)
-	if err != nil || h.wfhService == nil {
+	if err != nil {
 		http.Error(w, "Failed to load swap targets", http.StatusInternalServerError)
 		return
 	}
@@ -120,6 +128,14 @@ func (h *Handler) handleWFHSwapForm(w http.ResponseWriter, r *http.Request) {
 	if err := h.tmpl.ExecuteTemplate(w, "wfh_swap.html", data); err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 	}
+}
+
+// swapFormOriginAllowed reports whether the row's origin makes the
+// swap form meaningful: only an assigned or a swap row can be
+// swapped — a voluntary (ad_hoc) WFH is the member's own and has no
+// swap button.
+func swapFormOriginAllowed(origin string) bool {
+	return origin == "assigned" || origin == "swap"
 }
 
 // handleWFHSwapCreate processes the swap-request POST.

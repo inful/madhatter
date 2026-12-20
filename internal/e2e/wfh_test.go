@@ -160,8 +160,8 @@ func TestSignalOnSiteToday_SingleDay(t *testing.T) {
 // "I'll be in on [date]" picker:
 //   - With recurring WFH rows seeded for today, +3 business days,
 //     and +7 business days, the dashboard surfaces:
-//     * the today-button (today row)
-//     * the picker with two future options (+3 and +7)
+//   - the today-button (today row)
+//   - the picker with two future options (+3 and +7)
 //   - Selecting +3 in the picker and submitting POSTs
 //     /wfh/on-site?date=+3, the +3 row flips to withdrawn, and
 //     the redirect carries wfh_signal_on_site_future=ok with the

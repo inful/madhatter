@@ -6,7 +6,6 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,7 +14,6 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
 	"github.com/inful/madhatter/internal/database/sqlc"
 	"github.com/inful/madhatter/internal/notify"
 )
@@ -119,7 +117,7 @@ func (am *AuthManager) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Determine if the current request is using HTTPS (directly or via proxy)
-	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	secure := IsSecureRequest(r)
 
 	// Store state in cookie (short-lived)
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124 false positive: cookie has all required security attributes (HttpOnly, Secure, SameSite); gosec source analysis cannot see through AddCookie call site
@@ -147,6 +145,13 @@ func (am *AuthManager) HandleCallback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid state", http.StatusBadRequest)
 		return
 	}
+
+	// The state cookie is single-use: clear it on every attempt, not
+	// only on the successful one. Before this, a callback that failed
+	// (a wrong code, a provider error) left the cookie in place, so
+	// one captured state stayed valid for the whole cookie lifetime
+	// and the callback could be replayed — or hammered — with it.
+	am.clearOAuthStateCookie(w, r)
 
 	queryState := r.URL.Query().Get("state")
 	if !validateState(stateCookie.Value, queryState) {
@@ -224,7 +229,6 @@ func (am *AuthManager) HandleCallback(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Internal server error.", http.StatusInternalServerError)
 			return
 		}
-		am.clearOAuthStateCookie(w, r)
 		am.notifyPendingApproval(ctx, user, providerName)
 		am.renderPendingApproval(w, userInfo.Email, providerName, am.baseURL(r))
 		return
@@ -256,51 +260,24 @@ func (am *AuthManager) HandleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Set session cookie
-	scheme := r.Header.Get("X-Forwarded-Proto")
-	if scheme == "" {
-		if r.TLS != nil {
-			scheme = "https"
-		} else {
-			scheme = "http"
-		}
-	}
-	isSecure := scheme == "https"
-	am.sessionManager.SetSessionCookie(w, sessionToken, isSecure)
-
-	// Clear state cookie
-	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124 false positive: cookie has all required security attributes (HttpOnly, Secure, SameSite); gosec source analysis cannot see through AddCookie call site
-		Name:     "oauth_state",
-		Value:    "",
-		Path:     "/auth/callback",
-		MaxAge:   -1,
-		HttpOnly: true,
-		Secure:   isSecure,
-		SameSite: http.SameSiteLaxMode,
-	})
+	am.sessionManager.SetSessionCookie(w, sessionToken, IsSecureRequest(r))
 
 	// Redirect to dashboard
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-// clearOAuthStateCookie invalidates the OAuth state cookie. Used in
-// the pending-user branch so a stale cookie from a different OAuth
-// attempt can't accidentally satisfy a future callback.
+// clearOAuthStateCookie invalidates the OAuth state cookie. The
+// callback calls it on every attempt, so a stale cookie from a
+// different OAuth attempt can't satisfy a future callback and a
+// captured state can't be replayed.
 func (am *AuthManager) clearOAuthStateCookie(w http.ResponseWriter, r *http.Request) {
-	scheme := r.Header.Get("X-Forwarded-Proto")
-	if scheme == "" {
-		if r.TLS != nil {
-			scheme = "https"
-		} else {
-			scheme = "http"
-		}
-	}
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124 false positive: cookie has all required security attributes
 		Name:     "oauth_state",
 		Value:    "",
 		Path:     "/auth/callback",
 		MaxAge:   -1,
 		HttpOnly: true,
-		Secure:   scheme == "https",
+		Secure:   IsSecureRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 }
@@ -472,209 +449,4 @@ func capitalizeProviderName(provider string) string {
 		}
 		return strings.ToUpper(provider[:1]) + provider[1:]
 	}
-}
-
-// tokenResponse is the JSON wire shape returned by
-// HandleGenerateAPIToken. Using a struct (rather than a map[string]string)
-// makes the field-name contract explicit at compile time.
-type tokenResponse struct {
-	Token string `json:"token"`
-}
-
-// apiTokenResponse is the JSON wire shape returned by
-// writeTokensResponse. Field names match the historical contract
-// that callers depend on; introducing a new field here requires
-// bumping the API version.
-type apiTokenResponse struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	CreatedAt string `json:"created_at"`
-	IsActive  bool   `json:"is_active"`
-}
-
-// HandleGenerateAPIToken generates a new API token for the authenticated user.
-func (am *AuthManager) HandleGenerateAPIToken(w http.ResponseWriter, r *http.Request) {
-	// Get user from session
-	session, err := am.sessionManager.GetSessionCookie(r)
-	if err != nil {
-		http.Error(w, "Authentication required", http.StatusUnauthorized)
-		return
-	}
-
-	userSession, err := am.sessionManager.ValidateSession(r.Context(), session)
-	if err != nil {
-		http.Error(w, "Invalid session", http.StatusUnauthorized)
-		return
-	}
-
-	// Generate token
-	token, err := generateSecureToken()
-	if err != nil {
-		http.Error(w, "Failed to generate token", http.StatusInternalServerError)
-		return
-	}
-
-	// Hash token for storage
-	hashedToken := hashToken(token)
-
-	// Generate unique ID for the token
-	tokenID := uuid.New().String()
-
-	// Get token name from query parameter
-	tokenName := r.URL.Query().Get("name")
-	if tokenName == "" {
-		http.Error(w, "Token name is required", http.StatusBadRequest)
-		return
-	}
-
-	// Store token in database
-	_, err = am.sessionManager.db.CreateAPIToken(r.Context(), sqlc.CreateAPITokenParams{
-		ID:        tokenID,
-		UserID:    userSession.UserID,
-		Name:      tokenName,
-		TokenHash: hashedToken,
-		IsActive:  sql.NullInt64{Int64: 1, Valid: true},
-	})
-	if err != nil {
-		http.Error(w, "Failed to store token", http.StatusInternalServerError)
-		return
-	}
-
-	// Return token to user (only time it's shown). The token is a
-	// base64-url-safe string with no JSON-special characters, but we
-	// route through json.Marshal anyway so the contract is enforced
-	// by the type system rather than by remembering to escape.
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(tokenResponse{Token: token}); err != nil {
-		http.Error(w, "Failed to write response", http.StatusInternalServerError)
-		return
-	}
-}
-
-// HandleListAPITokens lists all API tokens for the authenticated user.
-func (am *AuthManager) HandleListAPITokens(w http.ResponseWriter, r *http.Request) {
-	// Get user from session
-	session, err := am.sessionManager.GetSessionCookie(r)
-	if err != nil {
-		http.Error(w, "Authentication required", http.StatusUnauthorized)
-		return
-	}
-
-	userSession, err := am.sessionManager.ValidateSession(r.Context(), session)
-	if err != nil {
-		http.Error(w, "Invalid session", http.StatusUnauthorized)
-		return
-	}
-
-	// Get tokens
-	tokens, err := am.sessionManager.db.GetAPITokensByUser(r.Context(), userSession.UserID)
-	if err != nil {
-		http.Error(w, "Failed to get tokens", http.StatusInternalServerError)
-		return
-	}
-
-	// Return tokens (without sensitive data)
-	w.Header().Set("Content-Type", "application/json")
-	am.writeTokensResponse(w, tokens)
-}
-
-// writeTokensResponse writes the tokens as JSON to the response. The
-// token Name comes from a URL query parameter on the generate side,
-// so we use json.Marshal-style encoding to make sure quote /
-// backslash / control characters in the name cannot break the JSON
-// payload.
-func (am *AuthManager) writeTokensResponse(w http.ResponseWriter, tokens []sqlc.ApiToken) {
-	resp := make([]apiTokenResponse, len(tokens))
-	for i := range tokens {
-		createdAt := ""
-		if tokens[i].CreatedAt.Valid {
-			createdAt = tokens[i].CreatedAt.Time.Format("2006-01-02T15:04:05Z")
-		}
-		resp[i] = apiTokenResponse{
-			ID:        tokens[i].ID,
-			Name:      tokens[i].Name,
-			CreatedAt: createdAt,
-			IsActive:  tokens[i].IsActive.Valid && tokens[i].IsActive.Int64 == 1,
-		}
-	}
-	if err := json.NewEncoder(w).Encode(resp); err != nil {
-		http.Error(w, "Failed to write response", http.StatusInternalServerError)
-		return
-	}
-}
-
-// HandleCleanupExpiredTokens removes expired API tokens (admin only).
-func (am *AuthManager) HandleCleanupExpiredTokens(w http.ResponseWriter, r *http.Request) {
-	// Get user from session
-	session, err := am.sessionManager.GetSessionCookie(r)
-	if err != nil {
-		http.Error(w, "Authentication required", http.StatusUnauthorized)
-		return
-	}
-
-	userSession, err := am.sessionManager.ValidateSession(r.Context(), session)
-	if err != nil {
-		http.Error(w, "Invalid session", http.StatusUnauthorized)
-		return
-	}
-
-	// Check admin privileges (handle sql.NullInt64)
-	if !IsAdminSession(userSession) {
-		http.Error(w, "Admin privileges required", http.StatusForbidden)
-		return
-	}
-
-	// Cleanup expired tokens
-	_, err = am.sessionManager.db.CleanupExpiredTokens(r.Context())
-	if err != nil {
-		http.Error(w, "Failed to cleanup tokens", http.StatusInternalServerError)
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// HandleRevokeAPIToken revokes an API token.
-func (am *AuthManager) HandleRevokeAPIToken(w http.ResponseWriter, r *http.Request) {
-	// Get user from session
-	session, err := am.sessionManager.GetSessionCookie(r)
-	if err != nil {
-		http.Error(w, "Authentication required", http.StatusUnauthorized)
-		return
-	}
-
-	userSession, err := am.sessionManager.ValidateSession(r.Context(), session)
-	if err != nil {
-		http.Error(w, "Invalid session", http.StatusUnauthorized)
-		return
-	}
-
-	// Get token ID from URL
-	tokenID := chi.URLParam(r, "id")
-	if tokenID == "" {
-		http.Error(w, "Token ID required", http.StatusBadRequest)
-		return
-	}
-
-	// Verify token belongs to user
-	token, err := am.sessionManager.db.GetAPITokenByID(r.Context(), tokenID)
-	if err != nil {
-		http.Error(w, "Token not found", http.StatusNotFound)
-		return
-	}
-
-	// Check ownership
-	if token.UserID != userSession.UserID {
-		http.Error(w, "Not authorized", http.StatusForbidden)
-		return
-	}
-
-	// Delete token
-	_, err = am.sessionManager.db.DeleteAPIToken(r.Context(), tokenID)
-	if err != nil {
-		http.Error(w, "Failed to delete token", http.StatusInternalServerError)
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
 }

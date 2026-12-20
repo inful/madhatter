@@ -1,7 +1,8 @@
 // Package log provides a Channel implementation that records every
 // outbound message to the structured logger and returns nil. It is
-// used by LogNotifier for --development mode and by tests that want to
-// assert on what the notifier tried to send.
+// the delivery channel for deployments that run without email
+// (--development mode, or NOTIFY_EMAIL_ENABLED=false), and for tests
+// that want to assert on what the notifier tried to send.
 package log
 
 import (

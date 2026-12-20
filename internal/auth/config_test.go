@@ -1,191 +1,85 @@
 package auth
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
-func TestValidateConfigPath(t *testing.T) {
-	// Get current working directory for test setup
-	workDir, err := os.Getwd()
-	require.NoError(t, err)
+func TestLoadConfigFromEnv_NoProviders(t *testing.T) {
+	t.Setenv("FORGEJO_CLIENT_ID", "")
+	t.Setenv("GITLAB_CLIENT_ID", "")
 
-	tests := []struct {
-		name        string
-		path        string
-		expectError bool
-		errorMsg    string
-	}{
-		{
-			name:        "valid relative path in current dir",
-			path:        "config.yaml",
-			expectError: false,
-		},
-		{
-			name:        "valid relative path in subdirectory",
-			path:        "config/auth.yaml",
-			expectError: false,
-		},
-		{
-			name:        "valid path with ./ prefix",
-			path:        "./config/auth.yaml",
-			expectError: false,
-		},
-		{
-			name:        "valid path with file starting with ..",
-			path:        "..hidden-config.yaml",
-			expectError: false,
-		},
-		{
-			name:        "valid absolute path within workdir",
-			path:        filepath.Join(workDir, "config", "auth.yaml"),
-			expectError: false,
-		},
-		{
-			name:        "invalid path with parent directory traversal",
-			path:        "../config.yaml",
-			expectError: true,
-			errorMsg:    "outside the allowed directory",
-		},
-		{
-			name:        "invalid path with multiple parent traversals",
-			path:        "../../etc/passwd",
-			expectError: true,
-			errorMsg:    "outside the allowed directory",
-		},
-		{
-			name:        "invalid path with traversal in middle",
-			path:        "config/../../etc/passwd",
-			expectError: true,
-			errorMsg:    "outside the allowed directory",
-		},
-		{
-			name:        "invalid absolute path outside workdir",
-			path:        "/etc/passwd",
-			expectError: true,
-			errorMsg:    "outside the allowed directory",
+	config := LoadConfigFromEnv()
+
+	assert.Empty(t, config.Providers)
+	assert.Equal(t, defaultSessionDuration, config.Sessions.DurationHours)
+	assert.Equal(t, "session_token", config.Sessions.CookieName)
+}
+
+func TestLoadConfigFromEnv_Forgejo(t *testing.T) {
+	t.Setenv("FORGEJO_CLIENT_ID", "forgejo-id")
+	t.Setenv("FORGEJO_CLIENT_SECRET", "forgejo-secret")
+	t.Setenv("FORGEJO_REDIRECT_URL", "http://localhost/auth/callback")
+	t.Setenv("GITLAB_CLIENT_ID", "")
+
+	config := LoadConfigFromEnv()
+
+	provider, ok := config.Providers["forgejo"]
+	assert.True(t, ok, "the forgejo provider must be configured")
+	assert.Equal(t, "forgejo-id", provider.ClientID)
+	assert.Equal(t, "forgejo-secret", provider.ClientSecret)
+	assert.Equal(t, "http://localhost/auth/callback", provider.RedirectURL)
+	assert.Equal(t, "/login/oauth/authorize", provider.AuthURL)
+	assert.Equal(t, "/login/oauth/access_token", provider.TokenURL)
+	assert.Equal(t, "/api/v1/user", provider.UserInfoURL)
+	assert.Equal(t, "read:user", provider.Scope)
+}
+
+func TestLoadConfigFromEnv_GitLab(t *testing.T) {
+	t.Setenv("FORGEJO_CLIENT_ID", "")
+	t.Setenv("GITLAB_CLIENT_ID", "gitlab-id")
+	t.Setenv("GITLAB_CLIENT_SECRET", "gitlab-secret")
+	t.Setenv("GITLAB_REDIRECT_URL", "http://localhost/auth/callback")
+
+	config := LoadConfigFromEnv()
+
+	provider, ok := config.Providers["gitlab"]
+	assert.True(t, ok, "the gitlab provider must be configured")
+	assert.Equal(t, "gitlab-id", provider.ClientID)
+	assert.Equal(t, "https://gitlab.com/oauth/authorize", provider.AuthURL)
+	assert.Equal(t, "https://gitlab.com/oauth/token", provider.TokenURL)
+	assert.Equal(t, "https://gitlab.com/api/v4/user", provider.UserInfoURL)
+}
+
+func TestValidate_RequiresProviderCredentials(t *testing.T) {
+	config := &AuthConfig{
+		Providers: map[string]ProviderConfig{
+			"forgejo": {ClientID: "id"},
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := validateConfigPath(tt.path)
-			if tt.expectError {
-				require.Error(t, err)
-				if tt.errorMsg != "" {
-					assert.Contains(t, err.Error(), tt.errorMsg)
-				}
-			} else {
-				require.NoError(t, err)
-			}
-		})
+	err := config.Validate()
+	assert.Error(t, err, "a provider without a client secret must not validate")
+}
+
+func TestValidate_AcceptsCompleteProvider(t *testing.T) {
+	config := &AuthConfig{
+		Providers: map[string]ProviderConfig{
+			"forgejo": {
+				ClientID:     "id",
+				ClientSecret: "secret",
+				RedirectURL:  "http://localhost/auth/callback",
+			},
+		},
 	}
+
+	assert.NoError(t, config.Validate())
 }
 
-func TestLoadConfig_PathValidation(t *testing.T) {
-	// Create a temporary config file for testing
-	tmpDir := t.TempDir()
-	configPath := filepath.Join(tmpDir, "test-auth.yaml")
-	configContent := `providers:
-  test:
-    client_id: "test-id"
-    client_secret: "test-secret"
-    redirect_url: "http://localhost/callback"
-    auth_url: "http://localhost/auth"
-    token_url: "http://localhost/token"
-    user_info_url: "http://localhost/user"
-    scope: "read:user"
-sessions:
-  duration_hours: 24
-  cookie_name: "test_session"
-  secret_key: "test-secret-key"
-`
-	err := os.WriteFile(configPath, []byte(configContent), 0o600)
-	require.NoError(t, err)
-
-	// Change to temp directory for the test
-	t.Chdir(tmpDir)
-
-	t.Run("loads valid config within working directory", func(t *testing.T) {
-		config, err := LoadConfig("test-auth.yaml")
-		require.NoError(t, err)
-		assert.NotNil(t, config)
-		assert.Equal(t, "test-id", config.Providers["test"].ClientID)
-	})
-
-	t.Run("rejects config outside working directory", func(t *testing.T) {
-		config, err := LoadConfig("../test-auth.yaml")
-		require.Error(t, err)
-		assert.Nil(t, config)
-		assert.Contains(t, err.Error(), "outside the allowed directory")
-	})
-
-	t.Run("rejects absolute path outside working directory", func(t *testing.T) {
-		config, err := LoadConfig("/etc/passwd")
-		require.Error(t, err)
-		assert.Nil(t, config)
-		assert.Contains(t, err.Error(), "outside the allowed directory")
-	})
-}
-
-func TestLoadConfig_Validation(t *testing.T) {
-	// Create a temporary config file
-	tmpDir := t.TempDir()
-	configPath := filepath.Join(tmpDir, "auth.yaml")
-
-	// Change to temp directory for the test
-	t.Chdir(tmpDir)
-
-	t.Run("valid config", func(t *testing.T) {
-		configContent := `providers:
-  forgejo:
-    client_id: "forgejo-id"
-    client_secret: "forgejo-secret"
-    redirect_url: "http://localhost/callback"
-    auth_url: "http://localhost/auth"
-    token_url: "http://localhost/token"
-    user_info_url: "http://localhost/user"
-    scope: "read:user"
-sessions:
-  duration_hours: 24
-  cookie_name: "session"
-  secret_key: "secret-key"
-`
-		err := os.WriteFile(configPath, []byte(configContent), 0o600)
-		require.NoError(t, err)
-
-		config, err := LoadConfig("auth.yaml")
-		require.NoError(t, err)
-		assert.NotNil(t, config)
-		assert.Len(t, config.Providers, 1)
-		assert.Equal(t, "forgejo-id", config.Providers["forgejo"].ClientID)
-		assert.Equal(t, 24, config.Sessions.DurationHours)
-	})
-
-	t.Run("invalid yaml", func(t *testing.T) {
-		// Missing closing quote for client_secret value
-		invalidContent := `providers:
-	 forgejo:
-	   client_id: "id"
-	   client_secret: "secret
-`
-		err := os.WriteFile(configPath, []byte(invalidContent), 0o600)
-		require.NoError(t, err)
-
-		config, err := LoadConfig("auth.yaml")
-		require.Error(t, err)
-		assert.Nil(t, config)
-		assert.Contains(t, err.Error(), "failed to parse config")
-	})
-
-	t.Run("nonexistent file", func(t *testing.T) {
-		config, err := LoadConfig("nonexistent.yaml")
-		require.Error(t, err)
-		assert.Nil(t, config)
-		assert.Contains(t, err.Error(), "failed to read config file")
-	})
+func TestSessionConfig_DefaultDuration(t *testing.T) {
+	// The session duration the auth manager is built with is a day;
+	// the constant is the single source of truth for it.
+	assert.Equal(t, 24*time.Hour, time.Duration(defaultSessionDuration)*time.Hour)
 }

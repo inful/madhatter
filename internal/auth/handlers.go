@@ -266,9 +266,10 @@ func (am *AuthManager) HandleCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-// clearOAuthStateCookie invalidates the OAuth state cookie. Used in
-// the pending-user branch so a stale cookie from a different OAuth
-// attempt can't accidentally satisfy a future callback.
+// clearOAuthStateCookie invalidates the OAuth state cookie. The
+// callback calls it on every attempt, so a stale cookie from a
+// different OAuth attempt can't satisfy a future callback and a
+// captured state can't be replayed.
 func (am *AuthManager) clearOAuthStateCookie(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124 false positive: cookie has all required security attributes
 		Name:     "oauth_state",

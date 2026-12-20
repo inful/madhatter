@@ -2,7 +2,8 @@ package web
 
 import (
 	"net/http"
-	"strings"
+
+	"github.com/inful/madhatter/internal/auth"
 )
 
 // securityHeadersMiddleware adds the defensive HTTP response headers
@@ -65,30 +66,17 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 				"base-uri 'self'")
 
 		// HSTS only when the request reached us over HTTPS (direct or
-		// via a trusted proxy's X-Forwarded-Proto). Sending HSTS over
-		// HTTP leaks the directive to network observers and can lock
-		// users out of misconfigured origins.
-		if isHTTPSRequest(r) {
+		// via a trusted proxy). The decision is the app's one rule
+		// (auth.IsSecureRequest), the same one the session cookie,
+		// the OAuth state cookie and the CSRF cookie use: the header
+		// and the cookie flags cannot disagree about what "over
+		// HTTPS" means. Sending HSTS over HTTP leaks the directive to
+		// network observers and can lock users out of misconfigured
+		// origins.
+		if auth.IsSecureRequest(r) {
 			h.Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
 		}
 
 		next.ServeHTTP(w, r)
 	})
-}
-
-// isHTTPSRequest reports whether the inbound request reached the
-// server over TLS — either via a direct TLS termination, or via a
-// trusted reverse proxy that set X-Forwarded-Proto. The proxy
-// header is honored only when the request also carries a standard
-// Forwarded header (RFC 7239) so a direct client cannot spoof TLS.
-func isHTTPSRequest(r *http.Request) bool {
-	if r.TLS != nil {
-		return true
-	}
-	if proto := r.Header.Get("X-Forwarded-Proto"); strings.EqualFold(proto, "https") {
-		if r.Header.Get("Forwarded") != "" || r.Header.Get("X-Forwarded-For") != "" {
-			return true
-		}
-	}
-	return false
 }

@@ -305,18 +305,12 @@ func validateState(cookie, query string) bool {
 }
 
 // baseURL derives the request's base URL (scheme + host) for use
-// in the pending-approval page and notification emails. The
-// X-Forwarded-Proto / X-Forwarded-Host headers are honored when
-// present so a reverse proxy gets a usable URL in the email.
+// in the pending-approval page and notification emails. The scheme
+// comes from the shared rule (RequestScheme), so a link names the
+// origin the user is on; the host is taken from the
+// X-Forwarded-Host header when a proxy sets it.
 func (am *AuthManager) baseURL(r *http.Request) string {
-	scheme := r.Header.Get("X-Forwarded-Proto")
-	if scheme == "" {
-		if r.TLS != nil {
-			scheme = "https"
-		} else {
-			scheme = "http"
-		}
-	}
+	scheme := RequestScheme(r)
 	host := r.Header.Get("X-Forwarded-Host")
 	if host == "" {
 		host = r.Host

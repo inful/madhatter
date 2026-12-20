@@ -2,11 +2,13 @@ package web
 
 import (
 	"context"
+	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/inful/madhatter/internal/auth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -148,6 +150,59 @@ func TestSecurityHeadersMiddleware_NoHSTSLeakOnHTTP(t *testing.T) {
 	v := rec.Header().Get("Strict-Transport-Security")
 	require.False(t, strings.HasPrefix(v, "max-age="),
 		"HSTS leaked over plain HTTP: %q", v)
+}
+
+// TestSecurityHeadersMiddleware_HSTSMatchesTheCookieFlag pins that
+// the HSTS header and the Secure attribute of the cookies follow one
+// rule.
+//
+// The two had their own: a proxy that sent X-Forwarded-Proto and
+// Forwarded but no X-Forwarded-For got HSTS (the header rule) and
+// cookies without Secure (the cookie rule) — the response told the
+// browser to insist on HTTPS while the cookie would have traveled
+// over plain HTTP.
+func TestSecurityHeadersMiddleware_HSTSMatchesTheCookieFlag(t *testing.T) {
+	cases := []struct {
+		name      string
+		tls       bool
+		proto     string
+		forward   string
+		forwarded string
+	}{
+		{name: "plain http"},
+		{name: "tls", tls: true},
+		{name: "proxied https", proto: "https", forward: "203.0.113.7"},
+		{name: "proxied http", proto: "http", forward: "203.0.113.7"},
+		{name: "proxied https with an appended list", proto: "https, http", forward: "203.0.113.7"},
+		{name: "proxied https with the rfc 7239 header", forwarded: "for=203.0.113.7;proto=https"},
+		{name: "the scheme claim alone", proto: "https"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://example.com/", nil)
+			if tc.tls {
+				req.TLS = &tls.ConnectionState{HandshakeComplete: true}
+			}
+			if tc.proto != "" {
+				req.Header.Set("X-Forwarded-Proto", tc.proto)
+			}
+			if tc.forward != "" {
+				req.Header.Set("X-Forwarded-For", tc.forward)
+			}
+			if tc.forwarded != "" {
+				req.Header.Set("Forwarded", tc.forwarded)
+			}
+
+			rec := httptest.NewRecorder()
+			securityHeadersMiddleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(rec, req)
+
+			hsts := rec.Header().Get("Strict-Transport-Security") != ""
+			secure := auth.IsSecureRequest(req)
+			assert.Equal(t, secure, hsts,
+				"the HSTS header and the Secure cookie flag must agree")
+		})
+	}
 }
 
 // TestSecurityHeadersMiddleware_NoCDNHostsInCSP locks in the

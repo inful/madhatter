@@ -27,7 +27,7 @@ func TestFakeCallbackHandler_HandleLogin_SecureOnTLS(t *testing.T) {
 
 	handler.HandleLogin(w, req)
 
-	cookie := findCookie(w, "oauth_state")
+	cookie := findCookie(w)
 	require.NotNil(t, cookie, "oauth_state cookie should be set on the fake-login response")
 	assert.True(t, cookie.Secure,
 		"the fake-login oauth_state cookie must be Secure when the request reached the server over TLS")
@@ -39,7 +39,31 @@ func TestFakeCallbackHandler_HandleLogin_SecureOnTLS(t *testing.T) {
 // X-Forwarded-Proto=https, the cookie must also be Secure. This
 // mirrors the production AuthManager.HandleLogin behavior so
 // the fake provider matches it.
+//
+// The proxy marker travels with it: a scheme claim on its own is a
+// spoof attempt, and the shared rule (auth.IsSecureRequest) refuses
+// it for the fake provider exactly as it does for the real one.
 func TestFakeCallbackHandler_HandleLogin_SecureBehindTLSProxy(t *testing.T) {
+	handler := NewFakeCallbackHandler()
+
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/auth/fake/login", nil)
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("X-Forwarded-For", "203.0.113.7")
+	w := httptest.NewRecorder()
+
+	handler.HandleLogin(w, req)
+
+	cookie := findCookie(w)
+	require.NotNil(t, cookie, "oauth_state cookie should be set when behind a TLS proxy")
+	assert.True(t, cookie.Secure,
+		"the fake-login oauth_state cookie must be Secure when X-Forwarded-Proto=https")
+}
+
+// TestFakeCallbackHandler_HandleLogin_SpoofedProtoIgnored pins that
+// a direct client cannot make the state cookie Secure by sending
+// X-Forwarded-Proto on its own: the shared rule asks for the proxy
+// marker that travels with the claim.
+func TestFakeCallbackHandler_HandleLogin_SpoofedProtoIgnored(t *testing.T) {
 	handler := NewFakeCallbackHandler()
 
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/auth/fake/login", nil)
@@ -48,10 +72,10 @@ func TestFakeCallbackHandler_HandleLogin_SecureBehindTLSProxy(t *testing.T) {
 
 	handler.HandleLogin(w, req)
 
-	cookie := findCookie(w, "oauth_state")
-	require.NotNil(t, cookie, "oauth_state cookie should be set when behind a TLS proxy")
-	assert.True(t, cookie.Secure,
-		"the fake-login oauth_state cookie must be Secure when X-Forwarded-Proto=https")
+	cookie := findCookie(w)
+	require.NotNil(t, cookie)
+	assert.False(t, cookie.Secure,
+		"a scheme claim without the proxy marker must not make the cookie Secure")
 }
 
 // TestFakeCallbackHandler_HandleLogin_NotSecureOnPlainHTTP
@@ -69,19 +93,19 @@ func TestFakeCallbackHandler_HandleLogin_NotSecureOnPlainHTTP(t *testing.T) {
 
 	handler.HandleLogin(w, req)
 
-	cookie := findCookie(w, "oauth_state")
+	cookie := findCookie(w)
 	require.NotNil(t, cookie)
 	assert.False(t, cookie.Secure,
 		"the fake-login oauth_state cookie must NOT be Secure over plain HTTP (dev mode default)")
 }
 
-// findCookie is a small helper that returns the named cookie
-// from the response, or nil if absent. Keeps the three tests
-// above focused on the Secure-attribute pin rather than the
-// cookie-walking boilerplate.
-func findCookie(w *httptest.ResponseRecorder, name string) *http.Cookie {
+// findCookie is a small helper that returns the oauth_state cookie
+// from the response, or nil if absent. Keeps the tests above focused
+// on the Secure-attribute pin rather than the cookie-walking
+// boilerplate.
+func findCookie(w *httptest.ResponseRecorder) *http.Cookie {
 	for _, c := range w.Result().Cookies() {
-		if c.Name == name {
+		if c.Name == "oauth_state" {
 			return c
 		}
 	}

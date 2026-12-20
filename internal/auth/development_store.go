@@ -47,6 +47,10 @@ func NewDevelopmentUserStore(queries *sqlc.Queries) *DevelopmentUserStore {
 // is tried first and the team_members table second, so
 // pending-approval accounts are still pickable in development.
 //
+// The key is trimmed before it is looked up: the dev login page puts
+// the email in a form field, and a stray space must not send the
+// lookup down another path.
+//
 // When the key is the default development user and the database does
 // not have it yet, the user is created — with the same "first user
 // becomes admin" rule the OAuth path uses — so a fresh development
@@ -57,11 +61,12 @@ func (s *DevelopmentUserStore) Resolve(ctx context.Context, key string) (*UserIn
 		return nil, errors.New("selected user key is required")
 	}
 
-	user, err := s.queries.GetUserByEmail(ctx, key)
+	user, err := s.queries.GetUserByEmail(ctx, normalizedKey)
 	if err == nil {
-		if user.IsActive.Valid && user.IsActive.Int64 == 0 {
-			return nil, fmt.Errorf("user %q is inactive", normalizedKey)
-		}
+		// The row is returned as it is. A pending or deactivated
+		// user must not be able to log in, and the OAuth callback
+		// answers them with the pending-approval page — the same
+		// answer the production flow gives.
 		return userInfoFromUser(user), nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -113,20 +118,13 @@ func (s *DevelopmentUserStore) resolveTeamMember(ctx context.Context, normalized
 // path does. The lookup comes first, so a second call returns the
 // same user rather than a second one.
 //
-// A row that exists but is not active is activated again: the login
-// page offers the default user whenever the database has no active
-// user to offer, so the default has to be able to log in.
+// A row that exists is returned as it is. An admin who deactivated
+// the default user meant it: the row is not activated again, and the
+// callback answers with the pending-approval page.
 func (s *DevelopmentUserStore) resolveDefaultUser(ctx context.Context) (*UserInfo, error) {
 	user, err := s.queries.GetUserByEmail(ctx, DefaultDevelopmentUserEmail)
 	if err == nil {
-		if IsUserActive(&user) {
-			return userInfoFromUser(user), nil
-		}
-		active, reactivateErr := s.queries.ReactivateUser(ctx, user.ID)
-		if reactivateErr != nil {
-			return nil, fmt.Errorf("failed to activate the default development user: %w", reactivateErr)
-		}
-		return userInfoFromUser(active), nil
+		return userInfoFromUser(user), nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("failed to look up the default development user: %w", err)

@@ -18,7 +18,7 @@ func schemaVersionOf(t *testing.T, dbPath string) uint {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
 
-	status, err := database.GetMigrationStatus(sqlDB)
+	status, err := database.GetMigrationStatus(context.Background(), sqlDB)
 	require.NoError(t, err)
 	return status.Version
 }

@@ -851,7 +851,7 @@ func TestValidateRestoreCandidate_OlderBackupVersion_IsAccepted(t *testing.T) {
 	backupBytes, err := db.CreateBackup(ctx)
 	require.NoError(t, err)
 
-	liveVersion, _, err := GetMigrationVersion(db.db)
+	liveVersion, _, err := GetMigrationVersion(context.Background(), db.db)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, liveVersion, uint(1))
 

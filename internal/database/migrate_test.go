@@ -215,7 +215,7 @@ func TestGetMigrationVersion(t *testing.T) {
 		require.NoError(t, err)
 
 		// Get version
-		version, dirty, err := GetMigrationVersion(db)
+		version, dirty, err := GetMigrationVersion(context.Background(), db)
 		require.NoError(t, err)
 		assert.Equal(t, uint(2), version, "Should be at version 2 after running both migrations")
 		assert.False(t, dirty, "Database should not be in dirty state")
@@ -234,7 +234,7 @@ func TestGetMigrationVersion(t *testing.T) {
 		t.Setenv("MIGRATIONS_PATH", migrationsDir)
 
 		// Get version without running migrations
-		version, dirty, err := GetMigrationVersion(db)
+		version, dirty, err := GetMigrationVersion(context.Background(), db)
 		require.NoError(t, err)
 		assert.Equal(t, uint(0), version, "Empty database should have version 0")
 		assert.False(t, dirty)
@@ -264,7 +264,7 @@ func TestGetMigrationStatus(t *testing.T) {
 		require.NoError(t, err)
 
 		// Get status
-		status, err := GetMigrationStatus(db)
+		status, err := GetMigrationStatus(context.Background(), db)
 		require.NoError(t, err)
 		require.NotNil(t, status)
 		assert.Equal(t, uint(2), status.Version)
@@ -285,13 +285,14 @@ func TestGetMigrationStatus(t *testing.T) {
 		t.Setenv("MIGRATIONS_PATH", migrationsDir)
 
 		// Get status without running migrations
-		status, err := GetMigrationStatus(db)
+		status, err := GetMigrationStatus(context.Background(), db)
 		require.NoError(t, err)
 		require.NotNil(t, status)
 		assert.Equal(t, uint(0), status.Version)
 		assert.False(t, status.Dirty)
-		// Applied is true because the migration instance creates the schema_migrations table
-		assert.True(t, status.Applied)
+		// Applied is false: the database carries no migration
+		// version, so nothing has been applied to it.
+		assert.False(t, status.Applied)
 	})
 }
 
@@ -318,7 +319,7 @@ func TestMigrateToVersion(t *testing.T) {
 		require.NoError(t, err)
 
 		// Verify version is 1
-		version, dirty, err := GetMigrationVersion(db)
+		version, dirty, err := GetMigrationVersion(context.Background(), db)
 		require.NoError(t, err)
 		assert.Equal(t, uint(1), version)
 		assert.False(t, dirty)
@@ -355,7 +356,7 @@ func TestMigrateToVersion(t *testing.T) {
 		require.NoError(t, err)
 
 		// Verify version is 2
-		version, dirty, err := GetMigrationVersion(db)
+		version, dirty, err := GetMigrationVersion(context.Background(), db)
 		require.NoError(t, err)
 		assert.Equal(t, uint(2), version)
 		assert.False(t, dirty)
@@ -365,7 +366,7 @@ func TestMigrateToVersion(t *testing.T) {
 		require.NoError(t, err)
 
 		// Verify version is 1
-		version, dirty, err = GetMigrationVersion(db)
+		version, dirty, err = GetMigrationVersion(context.Background(), db)
 		require.NoError(t, err)
 		assert.Equal(t, uint(1), version)
 		assert.False(t, dirty)
@@ -401,7 +402,7 @@ func TestMigrateToVersion(t *testing.T) {
 		require.NoError(t, err)
 
 		// Verify version is still 1
-		version, dirty, err := GetMigrationVersion(db)
+		version, dirty, err := GetMigrationVersion(context.Background(), db)
 		require.NoError(t, err)
 		assert.Equal(t, uint(1), version)
 		assert.False(t, dirty)
@@ -460,7 +461,7 @@ func TestMigrationEdgeCases(t *testing.T) {
 		require.Error(t, err, "Should fail with invalid SQL")
 
 		// Database should now be in dirty state
-		version, dirty, err := GetMigrationVersion(db)
+		version, dirty, err := GetMigrationVersion(context.Background(), db)
 		if err == nil {
 			// If we can get version, it should be dirty
 			if version > 0 {
@@ -612,7 +613,7 @@ func TestMigrationConcurrency(t *testing.T) {
 			require.NoError(t, err)
 			defer func() { _ = conn.Close() }()
 
-			version, dirty, err := GetMigrationVersion(conn)
+			version, dirty, err := GetMigrationVersion(context.Background(), conn)
 			require.NoError(t, err)
 			assert.Equal(t, uint(2), version, "Connection %d should see version 2", i)
 			assert.False(t, dirty, "Connection %d should not see dirty state", i)
@@ -647,7 +648,7 @@ func TestGetMigrationVersionHandlesNilVersion(t *testing.T) {
 	t.Setenv("MIGRATIONS_PATH", migrationsDir)
 
 	// Get version should return 0, false, nil for a fresh database
-	version, dirty, err := GetMigrationVersion(db)
+	version, dirty, err := GetMigrationVersion(context.Background(), db)
 	require.NoError(t, err)
 	assert.Equal(t, uint(0), version)
 	assert.False(t, dirty)
@@ -721,11 +722,71 @@ func TestGetMigrationStatusHandlesNilVersion(t *testing.T) {
 	t.Setenv("MIGRATIONS_PATH", migrationsDir)
 
 	// Get status should return version 0 for a fresh database
-	// Note: Applied is true because creating the migration instance creates schema_migrations table
-	status, err := GetMigrationStatus(db)
+	status, err := GetMigrationStatus(context.Background(), db)
 	require.NoError(t, err)
 	require.NotNil(t, status)
 	assert.Equal(t, uint(0), status.Version)
 	assert.False(t, status.Dirty)
-	assert.True(t, status.Applied)
+	assert.False(t, status.Applied,
+		"a database without a schema_migrations table has no applied migration")
+}
+
+// TestGetMigrationStatus_DoesNotWriteToTheDatabase pins the read-only
+// promise of the status inspection.
+//
+// The golang-migrate driver creates the schema_migrations table on
+// the database it inspects (ensureVersionTable issues a CREATE
+// TABLE IF NOT EXISTS), so every "read the migration version" call
+// was a write: every CLI command wrote to the live database, and a
+// database locked by another writer made the read-only commands fail
+// with "database is locked".
+//
+// The version is read straight out of the table instead, and a
+// database without the table simply has no migrations applied.
+func TestGetMigrationStatus_DoesNotWriteToTheDatabase(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "status.db")
+
+	db, err := sql.Open("sqlite3", dbPath)
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	status, err := GetMigrationStatus(context.Background(), db)
+	require.NoError(t, err)
+	assert.Equal(t, uint(0), status.Version)
+
+	assert.Equal(t, 0, countTables(t, db, "schema_migrations"),
+		"reading the migration status must not create the schema_migrations table")
+}
+
+// TestPendingMigrationCount_DoesNotWriteToTheDatabase pins the same
+// promise for the note every CLI command prints: "the schema is N
+// migrations behind". Counting the pending migrations must not
+// change the database it counts.
+func TestPendingMigrationCount_DoesNotWriteToTheDatabase(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "pending.db")
+
+	// Open, not New: the database has no migrations applied, so it
+	// has no schema_migrations table at all.
+	db, err := Open(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	pending, err := db.PendingMigrationCount(context.Background())
+	require.NoError(t, err)
+	assert.Positive(t, pending, "the project ships migrations the database has not applied")
+
+	assert.Equal(t, 0, countTables(t, db.db, "schema_migrations"),
+		"counting the pending migrations must not create the schema_migrations table")
+}
+
+// countTables returns how many tables with the given name the
+// database holds.
+func countTables(t *testing.T, db *sql.DB, name string) int {
+	t.Helper()
+	var count int
+	require.NoError(t, db.QueryRowContext(
+		context.Background(),
+		"SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?", name,
+	).Scan(&count))
+	return count
 }

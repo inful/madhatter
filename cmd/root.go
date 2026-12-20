@@ -188,7 +188,7 @@ func Execute() {
 	// The schema can be behind: only the server applies the pending
 	// migrations. Say so, so the "no such table" that a write command
 	// hits afterwards is explainable.
-	if pending, pendingErr := db.PendingMigrationCount(); pendingErr == nil && pending > 0 {
+	if pending, pendingErr := db.PendingMigrationCount(ctxBg); pendingErr == nil && pending > 0 {
 		fmt.Fprintf(os.Stderr,
 			"Note: the database schema is %d migration(s) behind — the server applies them when it starts.\n", pending)
 	}

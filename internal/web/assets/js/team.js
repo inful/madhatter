@@ -14,6 +14,11 @@
 //   - One Esc listener is attached at module-load time and guarded by
 //     a window-scoped flag so re-renders don't stack duplicate
 //     handlers.
+//
+// The functions stay private to this file: the page's buttons carry
+// the data-edit-team attribute and the delegated listener below
+// calls them. Nothing outside this file calls them, so they are not
+// published on window.
 (function () {
     function showEditModal(id, name, email, birthdate) {
         var modal = document.getElementById('editModal');
@@ -38,9 +43,6 @@
             modal.classList.remove('is-active');
         }
     }
-
-    window.showEditModal = showEditModal;
-    window.closeEditModal = closeEditModal;
 
     // Delegated handler for the data-edit-team action — the per-row
     // Edit button carries the row's id/name/email/birthdate as data-*

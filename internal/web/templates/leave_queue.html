@@ -56,43 +56,12 @@
         </p>
     </header>
     <div class="card-content">
-        {{if .Days}}
-        <div class="table-container">
-            <table class="table is-narrow is-size-7 leave-impact-table">
-                <caption class="is-sr-only">On-site headcount for the requested dates</caption>
-                <thead>
-                    <tr>
-                        <th scope="col">Day</th>
-                        <th scope="col" class="has-text-right">On site</th>
-                        <th scope="col" class="has-text-right">After</th>
-                        <th scope="col" class="has-text-right">Floor</th>
-                        <th scope="col">Verdict</th>
-                    </tr>
-                </thead>
-                <tbody>
-                {{range .Days}}
-                    <tr class="leave-impact-row leave-impact-{{.Verdict}}">
-                        <th scope="row">{{.Date}}</th>
-                        <td class="has-text-right">{{.OnSite}}</td>
-                        <td class="has-text-right">{{.OnSiteAfter}}</td>
-                        <td class="has-text-right">{{.Floor}}</td>
-                        <td>
-                            {{if eq .Verdict "below-floor"}}
-                                <span class="tag is-danger">below floor</span>
-                            {{else if eq .Verdict "warn"}}
-                                <span class="tag is-warning">{{.PendingOthers}} more waiting for a decision</span>
-                            {{else}}
-                                <span class="tag is-success">ok</span>
-                            {{end}}
-                        </td>
-                    </tr>
-                {{end}}
-                </tbody>
-            </table>
-        </div>
-        {{else}}
-        <p class="has-text-grey">These dates are not business days.</p>
-        {{end}}
+        {{/*
+            The impact strip is the shared fragment: the leave form's
+            HTMX preview renders the same one, so the admin approves
+            against the same numbers the requester saw.
+        */}}
+        {{template "leave_impact.html" (dict "Days" .Days "EmptyMessage" "These dates are not business days.")}}
 
         <div class="buttons mt-4">
             <form method="POST" action="/leave/proposals/{{.Proposal.ID}}/approve">

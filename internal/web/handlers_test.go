@@ -1530,6 +1530,50 @@ func TestPagesShipNoInlineCSS(t *testing.T) {
 		"the festive theme must stay scoped to the .is-christmas body class")
 }
 
+// TestModalScriptsDoNotExportDeadGlobals pins that the two modal
+// scripts do not publish their functions on window.
+//
+// team.js and leave-management.js each assigned window.showEditModal
+// and window.closeEditModal. Nothing in the repository calls them:
+// the templates use the delegated data-edit-team / data-edit-leave
+// attributes, and the pages' own buttons (the Cancel button, the
+// X) use data-close-modal, which common.js handles. The globals
+// were the pre-CSP pattern, left over.
+func TestModalScriptsDoNotExportDeadGlobals(t *testing.T) {
+	for _, name := range []string{"team.js", "leave-management.js"} {
+		t.Run(name, func(t *testing.T) {
+			//nolint:gosec // G304: the file name comes from the fixed list above, not from user input.
+			body, err := os.ReadFile(filepath.Join("assets", "js", name))
+			require.NoError(t, err)
+
+			assert.NotContains(t, string(body), "window.showEditModal",
+				"%s must not publish window.showEditModal — nothing calls it", name)
+			assert.NotContains(t, string(body), "window.closeEditModal",
+				"%s must not publish window.closeEditModal — nothing calls it", name)
+		})
+	}
+}
+
+// TestLeaveQueueRendersTheSharedImpactFragment pins that the
+// approval queue and the leave form share ONE copy of the impact
+// strip.
+//
+// The advisory impact table (the on-site headcount for each day of
+// the range, the floor, and the verdict) exists in two hand-kept
+// copies — leave_impact.html and leave_queue.html — and they had
+// already drifted: the caption said "proposed leave dates" in one
+// and "requested dates" in the other, and the empty state said two
+// different things. The queue now renders the shared fragment.
+func TestLeaveQueueRendersTheSharedImpactFragment(t *testing.T) {
+	body, err := os.ReadFile(filepath.Join("templates", "leave_queue.html"))
+	require.NoError(t, err)
+
+	assert.Contains(t, string(body), `{{template "leave_impact.html"`,
+		"the queue must render the shared impact fragment")
+	assert.NotContains(t, string(body), "<table",
+		"the queue must not restate the impact table — one copy lives in leave_impact.html")
+}
+
 // TestMatrixCSSHasNoDeadRules pins that the shared stylesheet
 // carries no rule nothing emits.
 //
@@ -1548,6 +1592,9 @@ func TestMatrixCSSHasNoDeadRules(t *testing.T) {
 		".mobile-schedule-cards",
 		".mobile-member-row",
 		".total-wfh",
+		".day-sub",
+		".status-proposed",
+		".at-floor",
 	}
 	var found []string
 	for _, rule := range dead {

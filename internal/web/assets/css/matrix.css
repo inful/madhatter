@@ -86,11 +86,6 @@ a.day-head-link:focus {
     text-decoration: underline;
 }
 
-.day-sub {
-    font-size: 0.76rem;
-    color: #718096;
-}
-
 .day-totals {
     margin-top: 0.25rem;
     display: flex;
@@ -223,21 +218,6 @@ td.status-cell[data-leave-type="conference"] .status-chip {
     background: #f8fafc;
     border-color: #e2e8f0;
     color: #64748b;
-}
-
-/* Pending proposal: the leave has been asked for but nobody has
-   decided yet. A dashed amber border says "not real yet" without
-   needing a label on every cell. */
-.status-proposed .status-chip {
-    background: #fffbeb;
-    border: 1px dashed #fcd34d;
-    color: #92400e;
-}
-
-/* The on-site count of a day that the pending proposals would take
-   under the floor. */
-.day-totals .at-floor {
-    color: #b91c1c;
 }
 
 .assignment-chip {

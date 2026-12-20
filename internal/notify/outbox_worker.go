@@ -54,9 +54,9 @@ func (r staticChannelResolver) Resolve(name string) (channels.Channel, bool) {
 	return ch, ok
 }
 
-// Worker drains the notification_outbox table. It is the production
-// counterpart to LogNotifier: LogNotifier calls channels directly,
-// while Worker writes to the outbox and dispatches them later.
+// Worker drains the notification_outbox table. The producer side
+// (ChannelNotifier) writes the rows; the worker claims the due ones
+// and dispatches them to the registered channel.
 type Worker struct {
 	db       *database.DB
 	resolver channelResolver

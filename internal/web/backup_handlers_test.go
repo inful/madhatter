@@ -7,6 +7,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -177,6 +178,70 @@ func TestHandleDatabaseRestore_PostAdmin_InvalidBackup(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "Validation failed")
+}
+
+// TestHandleDatabaseRestore_PostAdmin_ApplyRefusedWhileTheServerRuns
+// pins the guard on the web restore. The handler runs inside the
+// running server, and a restore rewrites every table of the live
+// database — so it would log everybody out, lose the queued
+// notifications and race the background jobs. The server holds the
+// lock, so the apply is refused and the database is left alone.
+//
+// The fixture uses a database on disk (not the in-memory one) because
+// the lock file lives next to the database file.
+func TestHandleDatabaseRestore_PostAdmin_ApplyRefusedWhileTheServerRuns(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "rota.db")
+	db, err := database.New(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	ctx := context.Background()
+	_, err = db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	backupBytes, err := db.CreateBackup(ctx)
+	require.NoError(t, err)
+
+	_, err = db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	require.NoError(t, err)
+
+	// The server holds the lock for its lifetime.
+	lock, err := database.AcquireServerLock(db.Path())
+	require.NoError(t, err)
+	defer func() { _ = lock.Release() }()
+
+	h, err := NewHandler(db, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
+	require.NoError(t, err)
+
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	part, err := writer.CreateFormFile("backup_file", "backup.db")
+	require.NoError(t, err)
+	_, err = part.Write(backupBytes)
+	require.NoError(t, err)
+	require.NoError(t, writer.WriteField("mode", "apply"))
+	require.NoError(t, writer.WriteField("confirm_overwrite", "on"))
+	require.NoError(t, writer.Close())
+
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/admin/database/restore", body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, &sqlc.GetSessionByTokenRow{
+		Email:   "admin@example.com",
+		Name:    "Admin",
+		IsAdmin: sql.NullInt64{Int64: 1, Valid: true},
+	}))
+
+	rec := httptest.NewRecorder()
+	h.handleDatabaseRestore(rec, req)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "Restore refused",
+		"the restore must be refused while the server runs")
+
+	members, err := db.GetActiveTeamMembers(ctx)
+	require.NoError(t, err)
+	assert.Len(t, members, 2,
+		"a refused restore must leave the live database untouched")
 }
 
 func TestHandleDatabaseRestore_PostAdmin_ApplyWithoutConfirmation(t *testing.T) {

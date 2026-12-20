@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/inful/madhatter/internal/auth"
+	"github.com/inful/madhatter/internal/database"
 )
 
 const (
@@ -145,6 +146,20 @@ func (h *Handler) readRestoreUpload(w http.ResponseWriter, r *http.Request) ([]b
 func (h *Handler) handleDatabaseRestoreApply(w http.ResponseWriter, r *http.Request, backupBytes []byte, validatedToken string) {
 	if r.FormValue("confirm_overwrite") != "on" {
 		h.renderDatabaseRestore(w, r, "Restore blocked: you must confirm overwrite before applying.", false, validatedToken)
+		return
+	}
+
+	// A restore rewrites every table of the live database — the
+	// sessions, the notification outbox, the WFH requests, the
+	// assignments. This handler runs inside the running server, so
+	// applying it here would log everybody out, lose the queued
+	// notifications and race the background jobs that keep writing
+	// into the database. The server holds the lock, so the restore
+	// is refused; the operator stops the server and restores with
+	// `support-rota restore <file> --apply`.
+	if err := database.CheckServerLock(h.db.Path()); err != nil {
+		h.renderDatabaseRestore(w, r, "Restore refused: "+err.Error()+
+			". Stop the server and run `support-rota restore <file> --apply`.", false, validatedToken)
 		return
 	}
 

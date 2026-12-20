@@ -173,6 +173,21 @@ func Execute() {
 		os.Exit(1)
 	}
 
+	// The server holds the database lock for its lifetime: a restore
+	// rewrites every table, and it must not do that under a running
+	// server.
+	if isServeCommand(command) {
+		lock, err := database.AcquireServerLock(dbFile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
+		serverLock = lock
+		defer func() {
+			_ = serverLock.Release()
+		}()
+	}
+
 	// Map command to handler
 	handlers := map[string]func(context.Context, *database.DB){
 		"serve":                            serveCommand,
@@ -219,6 +234,11 @@ func openCommandDatabase(dbFile, command string) (*database.DB, error) {
 	return database.Open(dbFile)
 }
 
+// serverLock is the lock the running server holds on its database
+// file. It is released when the server stops, so a restore can run
+// against a free database.
+var serverLock *database.ServerLock
+
 // isServeCommand reports whether the parsed command starts the
 // server. Kong spells it "serve" or "serve <port>" depending on
 // whether the port argument was given.
@@ -262,6 +282,11 @@ func serveCommand(ctx context.Context, db *database.DB) {
 	}
 	if err := server.Start(ctx, CLI.Serve.Port); err != nil {
 		log.Printf("Server error: %v\n", err)
+		// The lock is released here: the deferred release in Execute
+		// does not run when the process exits.
+		if serverLock != nil {
+			_ = serverLock.Release()
+		}
 		os.Exit(1)
 	}
 }

@@ -21,10 +21,21 @@ import (
 type DB struct {
 	queries *sqlc.Queries
 	db      *sql.DB
+	// path is the file the database lives in. It is empty for the
+	// in-memory database. The restore path needs it: the lock file
+	// that tells a running server from a free database sits next to
+	// it.
+	path string
 	// holidayChecker, if set, reports whether a given UTC date (year/month/day
 	// at midnight UTC) falls on a holiday. Used by feature layers to reject
 	// state that would be meaningless on non-working days.
 	holidayChecker func(time.Time) bool
+}
+
+// Path returns the file the database lives in. It is empty for the
+// in-memory database.
+func (db *DB) Path() string {
+	return db.path
 }
 
 // HolidayChecker is the function signature for checking whether a date is a holiday.
@@ -191,7 +202,7 @@ func open(path string) (*DB, error) {
 		return nil, err
 	}
 
-	return &DB{queries: sqlc.New(sqlDB), db: sqlDB}, nil
+	return &DB{queries: sqlc.New(sqlDB), db: sqlDB, path: path}, nil
 }
 
 // forceWALSiblings starts a read transaction so that SQLite creates

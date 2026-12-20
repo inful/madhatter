@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/database/sqlc"
 	"github.com/inful/madhatter/internal/dates"
 )
 
@@ -497,8 +498,10 @@ func (sm *ScheduleMaintenance) reconcileCoversForDateRange(ctx context.Context, 
 // longer be matched to a leave. Nobody can tell it is stale, and the
 // gap filler sees the day as staffed, so it would never be filled.
 //
-// A cover whose original member is no longer away that day is stale
-// too: the cover was needed for an absence that is over.
+// A cover whose original member was never away that day is stale: no
+// absence asked for it. A cover that served an absence which has
+// since ended is not stale — the index holds the finished absences
+// too, and the cover is the record of who covered for whom.
 func coverIsStale(assignment *database.RotaAssignment, assignments []database.RotaAssignment, leaveIndex map[string]map[string]bool) bool {
 	if assignment.OriginalAssignmentID == nil {
 		return true
@@ -520,8 +523,18 @@ func (sm *ScheduleMaintenance) buildLeaveIndex(ctx context.Context, startDate, e
 	// One query for the whole window: the dashboard asks for this on
 	// every page view, and a query per day made it cost fourteen
 	// round-trips against the single SQLite writer.
-	leaves, err := sm.db.GetLeaveRecordsInRange(ctx,
-		startDate.Format("2006-01-02"), endDate.Format("2006-01-02"))
+	//
+	// The finished absences are in the index too. A leave that has
+	// ended is still an absence, and the cover that served it is the
+	// history the rota keeps. An index without them judged that
+	// cover stale — "the original member is no longer away that day"
+	// — and deleted it on every server start, so the rota said the
+	// absent member was on duty on a day somebody else covered.
+	leaves, err := sm.db.GetQueries().GetLeaveRecordsInRangeIncludingCompleted(ctx,
+		sqlc.GetLeaveRecordsInRangeIncludingCompletedParams{
+			StartDate: startDate,
+			EndDate:   endDate,
+		})
 	if err != nil {
 		return nil, fmt.Errorf("failed to load leaves for %s..%s: %w",
 			startDate.Format("2006-01-02"), endDate.Format("2006-01-02"), err)

@@ -209,6 +209,13 @@ type Querier interface {
 	// appear, which silently swaps "range start" and "range end".
 	//
 	GetLeaveRecordsInRange(ctx context.Context, arg GetLeaveRecordsInRangeParams) ([]LeaveRecord, error)
+	// The same range query as GetLeaveRecordsInRange, but without the
+	// status filter: a leave that has ended is still an absence, and the
+	// cover that served it is the history the rota keeps. The cover
+	// reconciler asks whether the original member was away on the day of
+	// a cover, and an index without the finished absences judged that
+	// cover stale and deleted it.
+	GetLeaveRecordsInRangeIncludingCompleted(ctx context.Context, arg GetLeaveRecordsInRangeIncludingCompletedParams) ([]LeaveRecord, error)
 	GetMemberByEmail(ctx context.Context, email string) (TeamMember, error)
 	GetMemberByID(ctx context.Context, id string) (TeamMember, error)
 	GetMemberByToken(ctx context.Context, token string) (TeamMember, error)

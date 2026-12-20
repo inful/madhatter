@@ -16,6 +16,7 @@ import (
 	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/errreport"
 	"github.com/inful/madhatter/internal/holiday"
+	"github.com/inful/madhatter/internal/notify"
 	"github.com/inful/madhatter/internal/rota"
 	"github.com/inful/madhatter/internal/wfh"
 )
@@ -781,6 +782,30 @@ func runWFHPurge(ctx context.Context, db *database.DB, svc *wfh.Service, overrid
 	return svc.PurgePastPeriodsDryRun(ctx)
 }
 
+// buildCommandNotifier builds the notifier a CLI command uses to
+// record what happened. It only writes outbox rows: the running
+// server's worker is what delivers them.
+func buildCommandNotifier(db *database.DB) (notify.Notifier, error) {
+	cfg := notify.LoadConfigFromEnv()
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+
+	// The channel names decide which outbox rows are written; the
+	// server's worker owns the channels themselves.
+	secret := os.Getenv("SESSION_SECRET")
+	var unsubFn func(string) string
+	if secret != "" {
+		unsubFn = notify.UnsubscribeURLFactory(cfg.PublicBaseURL, secret)
+	}
+	r, err := notify.NewRenderer(cfg.BaseURL, unsubFn)
+	if err != nil {
+		return nil, fmt.Errorf("build renderer: %w", err)
+	}
+
+	return notify.NewChannelNotifier(db, notify.NewDBResolver(db), r, nil, cfg.EnabledChannels, nil), nil
+}
+
 // wfhReportTodayCommand is the CLI mirror of the dashboard "WFH
 // today" button. Resolves the member by ID or email, calls
 // Service.ReportToday (which creates + settles inline), and prints
@@ -795,6 +820,16 @@ func wfhReportTodayCommand(ctx context.Context, db *database.DB) {
 	}
 
 	memberID := resolveWFHReportMemberID(ctx, db, CLI.WFH.Report.MemberID)
+
+	// The member should be told. The notification goes to the outbox
+	// and the running server's worker delivers it — so a script that
+	// reports a WFH for someone away reaches them like any other
+	// notification.
+	if notifier, nErr := buildCommandNotifier(db); nErr == nil {
+		svc.SetNotifier(notifier)
+	} else {
+		log.Printf("WFH notification not wired: %v", nErr)
+	}
 
 	req, err := svc.ReportToday(ctx, memberID)
 	if err != nil {

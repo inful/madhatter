@@ -15,6 +15,10 @@ func (s *Server) registerWebRoutes(development bool) error {
 		Development:    development,
 		Notifier:       s.notifier,
 		WFHService:     s.wfhService,
+		// The server's own rota engine, so the web UI and the API
+		// share one cursor and one lock. Two engines would let a web
+		// approval and an API edit walk the same leave set at once.
+		Maintenance: s.maintenance,
 	}
 	if s.holidayService != nil {
 		cfg.HolidayChecker = s.holidayService.ShouldSkipDate

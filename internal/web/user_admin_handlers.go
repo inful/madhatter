@@ -133,30 +133,6 @@ func (h *Handler) denyPendingUser(ctx context.Context, user sqlc.User) error {
 	return nil
 }
 
-// deactivateUserStatement deactivates a user in one statement.
-//
-// The guard ("would another admin be left?") and the write are the
-// same statement, so SQLite's single writer serializes them: two
-// admins who deactivate each other at the same time cannot both read
-// "two admins left" and both write. The first statement commits and
-// the second one sees that write, so it is refused.
-//
-// The guard only applies to admins: a regular user is always
-// deactivate-able, so the roster can be pruned even when the last
-// admin is the only one left.
-//
-// The query belongs in internal/database/sqlc/queries/users.sql next
-// to DeactivateUser; it is written here because that package is
-// outside this change's scope.
-const deactivateUserStatement = `
-UPDATE users
-SET is_active = 0, deactivated_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-  AND (
-      COALESCE(is_admin, 0) = 0
-      OR (SELECT COUNT(*) FROM users WHERE is_admin = 1 AND is_active = 1) > 1
-  )`
-
 // handleUserDeactivate deactivates an active user. Their sessions
 // become invalid on the next request (ValidateSession rejects
 // is_active = 0). Admin-only.
@@ -177,22 +153,21 @@ func (h *Handler) handleUserDeactivate(w http.ResponseWriter, r *http.Request) {
 	// without anyone able to manage it: CreateUserAsFirstAdmin then
 	// hands admin rights to the next person who completes the OAuth
 	// flow. The guard is part of the write, so it cannot go stale.
-	result, err := h.db.ExecContext(ctx, deactivateUserStatement, userID)
-	if err != nil {
-		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
-		return
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
-		return
-	}
-	if affected == 0 {
+	// The guard and the write are one statement, so SQLite's single
+	// writer serializes them: two admins who deactivate each other at
+	// the same time cannot both write. The second one is refused.
+	deactivated, err := h.db.DeactivateUserUnlessLastAdmin(ctx, userID)
+	if errors.Is(err, sql.ErrNoRows) {
 		// The statement refused: deactivating this user would have
 		// left nobody able to administer the app.
 		http.Error(w, "refusing to deactivate the last admin", http.StatusForbidden)
 		return
 	}
+	if err != nil {
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+		return
+	}
+	_ = deactivated
 
 	// Also deactivate the team member so they don't show up on
 	// the active schedule. Best-effort.

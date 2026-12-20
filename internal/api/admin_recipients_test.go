@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/inful/madhatter/internal/database/sqlc"
+	"github.com/inful/madhatter/internal/notify"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -37,7 +38,7 @@ func TestListActiveAdmins_ReturnsTeamMemberIDs(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	resolver := dbRecipientResolver{db: server.db}
+	resolver := notify.NewDBResolver(server.db)
 	refs, err := resolver.ListActiveAdmins(ctx)
 	require.NoError(t, err)
 	require.Len(t, refs, 1, "the admin must be listed")

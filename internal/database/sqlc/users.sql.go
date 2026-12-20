@@ -227,6 +227,45 @@ func (q *Queries) DeactivateUser(ctx context.Context, id string) (User, error) {
 	return i, err
 }
 
+const deactivateUserUnlessLastAdmin = `-- name: DeactivateUserUnlessLastAdmin :one
+UPDATE users
+SET is_active = 0, deactivated_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+WHERE users.id = ?
+  AND (
+      COALESCE(users.is_admin, 0) = 0
+      OR (SELECT COUNT(*) FROM users AS admins WHERE admins.is_admin = 1 AND admins.is_active = 1) > 1
+  )
+RETURNING id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, created_at, updated_at
+`
+
+// Admin-initiated deactivation that keeps the installation
+// administrable. The guard ("would another admin be left?") and the
+// write are the same statement, so SQLite's single writer serializes
+// them: two admins who deactivate each other at the same time cannot
+// both read "two admins left" and both write. The first statement
+// commits and the second one sees that write, so it is refused.
+//
+// The guard only applies to admins: a regular user is always
+// deactivate-able, so the roster can be pruned even when the last
+// admin is the only one left.
+func (q *Queries) DeactivateUserUnlessLastAdmin(ctx context.Context, id string) (User, error) {
+	row := q.db.QueryRowContext(ctx, deactivateUserUnlessLastAdmin, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.Provider,
+		&i.ProviderID,
+		&i.IsAdmin,
+		&i.IsActive,
+		&i.DeactivatedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const deleteUser = `-- name: DeleteUser :exec
 DELETE FROM users WHERE id = ?
 `

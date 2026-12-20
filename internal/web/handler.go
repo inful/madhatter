@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -47,10 +45,6 @@ type Handler struct {
 	holidayChecker func(time.Time) bool
 	holidayLookup  calendar.HolidayLookup
 	development    bool
-	restoreMu      sync.Mutex
-	restoreBusy    atomic.Bool
-	pendingMu      sync.Mutex
-	pendingRestore map[string]pendingRestoreItem
 	wfhService     *wfh.Service
 	notifier       notify.Notifier
 
@@ -86,11 +80,6 @@ type Handler struct {
 	// Resolved at construction from LEAVE_PLANNING_MONTHS; zero
 	// means the default horizon.
 	leavePlanningMonths int
-}
-
-type pendingRestoreItem struct {
-	Path      string
-	CreatedAt time.Time
 }
 
 type presenceDay struct {
@@ -209,6 +198,13 @@ type HandlerConfig struct {
 	// approve). nil = the WFH routes return 503 / unsupported.
 	WFHService *wfh.Service
 
+	// Maintenance is the rota engine the server already holds. The
+	// web UI and the API must share one: the engine keeps the cover
+	// rotation's cursor, and two engines would let a web approval
+	// and an API edit walk the same leave set at once. nil = the
+	// handler builds its own.
+	Maintenance *rota.ScheduleMaintenance
+
 	// UnsubscribeSecret is the HMAC key used to sign and verify
 	// per-recipient one-click unsubscribe tokens. Empty disables
 	// the unsubscribe feature (the URL factory stays nil).
@@ -230,6 +226,30 @@ type HandlerConfig struct {
 // positional NewHandler is the back-compat shape and will be
 // deleted once all callers migrate (tracked by a follow-up
 // commit).
+// applyConfig applies the parts of the configuration the handler
+// constructor cannot take: the server's own rota engine, the
+// notifier and the holiday lookup.
+func (h *Handler) applyConfig(cfg HandlerConfig) {
+	if cfg.Maintenance != nil {
+		// The server's own rota engine: one cursor, one lock, shared
+		// by the web UI and the API.
+		h.maintenance = cfg.Maintenance
+		if cfg.HolidayChecker != nil {
+			h.maintenance.SetHolidayChecker(cfg.HolidayChecker)
+		}
+	}
+	if cfg.Notifier != nil {
+		h.notifier = cfg.Notifier
+	} else {
+		// Default to a no-op adapter so handlers can dispatch
+		// unconditionally without nil checks at every call site.
+		h.notifier = notifyNoop{}
+	}
+	if cfg.HolidayLookup != nil {
+		h.holidayLookup = cfg.HolidayLookup
+	}
+}
+
 func NewHandlerConfig(cfg HandlerConfig) (*Handler, error) {
 	h, err := NewHandler(
 		cfg.DB,
@@ -241,18 +261,7 @@ func NewHandlerConfig(cfg HandlerConfig) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	if cfg.Notifier != nil {
-		h.notifier = cfg.Notifier
-	} else {
-		// Default to a no-op adapter so handlers can dispatch
-		// unconditionally without nil checks at every call site.
-		// Migration away from notifyNoop happens alongside the
-		// setter removal in a follow-up commit.
-		h.notifier = notifyNoop{}
-	}
-	if cfg.HolidayLookup != nil {
-		h.holidayLookup = cfg.HolidayLookup
-	}
+	h.applyConfig(cfg)
 	if cfg.WFHService != nil {
 		h.wfhService = cfg.WFHService
 	}
@@ -320,7 +329,6 @@ func NewHandler(db *database.DB, authManager *auth.AuthManager, authMiddleware *
 		authMiddleware:          authMiddleware,
 		holidayChecker:          holidayChecker,
 		development:             development,
-		pendingRestore:          make(map[string]pendingRestoreItem),
 		authRateLimiter:         ratelimit.New(defaultAuthRateLimit, defaultAuthRateRefill),
 		confettiEnabled:         envutil.Bool("CONFETTI_ENABLED", true),
 		snowEnabled:             envutil.Bool("SNOW_ENABLED", true),

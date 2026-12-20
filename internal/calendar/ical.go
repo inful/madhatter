@@ -600,7 +600,7 @@ func (g *ICalGenerator) AddLeaveEventWithSnapshot(leaveID, memberName, leaveType
 	return nil
 }
 
-// AddWFHEvent adds a per-member WFH all-day event to the calendar
+// AddWFHEventWithSnapshot adds a per-member WFH all-day event to the calendar
 // using the built-in templates. The event is what makes a member's
 // own WFH days visible in the per-member calendar feed: each
 // upcoming approved (or recurring) WFH row renders as a
@@ -616,10 +616,6 @@ func (g *ICalGenerator) AddLeaveEventWithSnapshot(leaveID, memberName, leaveType
 // AddWFHEventWithSnapshot so the operator's HTML template can
 // reference the same on-site/leave/WFH lists that the leave and
 // HAT-assignment events use.
-func (g *ICalGenerator) AddWFHEvent(memberName string, date time.Time, origin string, adminMarked bool) error {
-	return g.AddWFHEventWithSnapshot(memberName, date, origin, adminMarked, &presenceSnapshot{Date: date.Format("2006-01-02")})
-}
-
 // AddWFHEventWithSnapshot renders a per-member WFH event with the
 // configured WFH templates. The snapshot is embedded in the
 // template data so operators can reference per-day fields

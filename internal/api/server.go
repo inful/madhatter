@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -795,7 +794,7 @@ func (s *Server) buildNotifier(db *database.DB) (*notify.ChannelNotifier, *notif
 
 	notifier := notify.NewChannelNotifier(
 		db,
-		dbRecipientResolver{db: db},
+		notify.NewDBResolver(db),
 		r,
 		worker,
 		cfg.EnabledChannels,
@@ -807,60 +806,6 @@ func (s *Server) buildNotifier(db *database.DB) (*notify.ChannelNotifier, *notif
 // dbRecipientResolver resolves a member_id to an email address and
 // display name by looking up team_members. Used by the production
 // ChannelNotifier.
-type dbRecipientResolver struct {
-	db *database.DB
-}
-
-// ResolveByID implements notify.RecipientResolver.
-func (r dbRecipientResolver) ResolveByID(ctx context.Context, memberID string) (string, string, error) {
-	if memberID == "" {
-		return "", "", errors.New("empty member id")
-	}
-	m, err := r.db.GetMemberByID(ctx, memberID)
-	if err != nil {
-		return "", "", err
-	}
-	if m == nil {
-		return "", "", errors.New("member not found: " + memberID)
-	}
-	return m.Email, m.Name, nil
-}
-
-// EmailEnabled implements notify.RecipientResolver. Returns true
-// when the member has not disabled email. A lookup error is
-// returned to the caller, which then defaults to "enabled" (so a
-// transient DB issue never silently drops notifications).
-func (r dbRecipientResolver) EmailEnabled(ctx context.Context, memberID string) (bool, error) {
-	if memberID == "" {
-		return true, nil
-	}
-	return r.db.IsNotificationEmailEnabled(ctx, memberID)
-}
-
-// ListActiveAdmins implements notify.RecipientResolver. Returns the
-// (id, name) pair for every active admin so events that fan out
-// to the admin group (e.g. a new user awaiting approval) can
-// resolve their recipients without a separate call site.
-func (r dbRecipientResolver) ListActiveAdmins(ctx context.Context) ([]notify.AdminRef, error) {
-	users, err := r.db.GetQueries().ListAdminUsers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	refs := make([]notify.AdminRef, 0, len(users))
-	for i := range users {
-		// ResolveByID looks the recipient up in team_members, so the
-		// ref must carry the *member* id. users.id and team_members.id
-		// are unrelated UUIDs: returning the user id made every admin
-		// resolve to "member not found" and the event was skipped.
-		member, mErr := r.db.GetMemberByEmail(ctx, users[i].Email)
-		if mErr != nil || member == nil {
-			continue
-		}
-		refs = append(refs, notify.AdminRef{ID: member.ID, Name: member.Name})
-	}
-	return refs, nil
-}
-
 // generateSecureToken generates a cryptographically secure API token.
 func generateSecureToken() (string, error) {
 	const tokenSize = 32

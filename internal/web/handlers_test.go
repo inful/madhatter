@@ -361,10 +361,12 @@ func TestPageHeader_HeadingIsReasonablySized(t *testing.T) {
 	// The CSS must target the new selector. Without this, a CSS
 	// regression (e.g. someone renames the class but forgets to
 	// update the style block) would re-introduce the oversized
-	// heading silently.
-	assert.Contains(t, body, ".page-header .title.is-3",
+	// heading silently. The rules live in the base stylesheet
+	// (they used to be inline in the page).
+	css := readBaseCSS(t)
+	assert.Contains(t, css, ".page-header .title.is-3",
 		"page-header CSS must scope the size override to .title.is-3")
-	assert.NotContains(t, body, ".page-header .title.is-2",
+	assert.NotContains(t, css, ".page-header .title.is-2",
 		"page-header CSS must not still scope the old .title.is-2 selector — the size override is gone")
 }
 
@@ -754,6 +756,16 @@ func readSharedMatrixCSS(t *testing.T) string {
 	t.Helper()
 
 	css, err := os.ReadFile(filepath.Join("assets", "css", "matrix.css"))
+	require.NoError(t, err)
+	return string(css)
+}
+
+// readBaseCSS reads the base stylesheet — the app's chrome and the
+// festive theme, loaded by every page.
+func readBaseCSS(t *testing.T) string {
+	t.Helper()
+
+	css, err := os.ReadFile(filepath.Join("assets", "css", "base.css"))
 	require.NoError(t, err)
 	return string(css)
 }
@@ -1418,6 +1430,133 @@ func maskRunes(s string) string {
 		}
 		return ' '
 	}, s)
+}
+
+// TestDashboard_RendersTheScheduleMatrixOnce pins that the
+// dashboard renders the schedule matrix ONCE.
+//
+// The page used to emit the same 10-day × N-member matrix twice: once
+// as a set of per-day cards (hidden on desktop, shown on a phone)
+// and once as the table. The copy the browser threw away was still
+// in the HTML: 31 KB of markup for a two-member team, and the matrix
+// grows with the team — about a megabyte of HTML for thirty people.
+//
+// The table is the survivor: it already lives in a horizontally
+// scrollable wrapper with a fade affordance (matrix.css), so the
+// phone scrolls it like every other table on the page.
+//
+// The assertion counts the status chip each cell renders: one per
+// cell, so a duplicated copy shows up as twice the count.
+func TestDashboard_RendersTheScheduleMatrixOnce(t *testing.T) {
+	mockDB := &database.DB{}
+	handler, err := NewHandler(mockDB, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
+	require.NoError(t, err)
+
+	matrix := scheduleMatrix{
+		Days: []scheduleMatrixDay{
+			{DateISO: "2026-09-07", DateDisplay: "Mon 7 Sep", IsToday: true, AtWorkCount: 1},
+			{DateISO: "2026-09-08", DateDisplay: "Tue 8 Sep", AtWorkCount: 1},
+		},
+		Rows: []scheduleMatrixRow{
+			{Member: database.TeamMember{Name: "Alice"}, Cells: []scheduleMatrixCell{
+				{Status: "onsite", Label: "On-site"},
+				{Status: "onsite", Label: "On-site"},
+			}},
+		},
+	}
+
+	data := map[string]any{
+		"User":               map[string]any{"Email": "alice@example.com", "Name": "Alice"},
+		"IsAdmin":            false,
+		"Template":           "dashboard",
+		"ScheduleMatrix":     matrix,
+		"TodayIsBusinessDay": true,
+	}
+
+	w := httptest.NewRecorder()
+	require.NoError(t, handler.tmpl.ExecuteTemplate(w, "dashboard.html", data))
+	body := w.Body.String()
+
+	// Two days, one member: two cells, two chips.
+	assert.Equal(t, 2, strings.Count(body, `<span class="status-chip">`),
+		"the schedule matrix must be rendered once — a second copy doubles every cell")
+	assert.NotContains(t, body, "mobile-schedule-cards",
+		"the per-day card copy of the matrix must be gone")
+}
+
+// TestPagesShipNoInlineCSS pins the stylesheet split: the app's CSS
+// lives in files under /static/css/ so the browser can cache it, and
+// the pages ship none of it inline.
+//
+// The base template used to inline ~16 KB of CSS on every page (of
+// which ~6 KB was the December-only theme, dead for 335 days a
+// year) and the dashboard inlined its own block on top. The HTML
+// responses carry no Cache-Control, so that CSS was re-downloaded on
+// every navigation.
+//
+// The festive theme moved into base.css with the rest: it is still
+// gated by the .is-christmas class the base template adds while the
+// festive window is open, so it only paints in December.
+func TestPagesShipNoInlineCSS(t *testing.T) {
+	mockDB := &database.DB{}
+	handler, err := NewHandler(mockDB, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
+	require.NoError(t, err)
+
+	data := map[string]any{
+		"User":     map[string]any{"Email": "alice@example.com", "Name": "Alice"},
+		"IsAdmin":  false,
+		"Template": "dashboard",
+		"Today":    "2026-07-01",
+	}
+
+	w := httptest.NewRecorder()
+	require.NoError(t, handler.tmpl.ExecuteTemplate(w, "dashboard.html", data))
+	body := w.Body.String()
+
+	assert.NotContains(t, body, "<style",
+		"the dashboard must not ship inline CSS — it belongs in a cacheable file")
+	assert.Contains(t, body, `<link rel="stylesheet" href="/static/css/base.css">`,
+		"the base template's CSS must be a linked stylesheet")
+	assert.Contains(t, body, `<link rel="stylesheet" href="/static/css/dashboard.css">`,
+		"the dashboard's CSS must be a linked stylesheet")
+
+	// The festive theme moved into base.css with the rest of the
+	// app's CSS. It is still scoped to the .is-christmas class, so
+	// it only paints while the festive window is open.
+	css := readBaseCSS(t)
+	assert.Contains(t, css, "body.is-christmas .fa-hat-wizard::before",
+		"the festive theme must still be in the stylesheet")
+	assert.Contains(t, css, "body.is-christmas",
+		"the festive theme must stay scoped to the .is-christmas body class")
+}
+
+// TestMatrixCSSHasNoDeadRules pins that the shared stylesheet
+// carries no rule nothing emits.
+//
+// The rules the mobile card copy of the schedule matrix needed died
+// with the copy itself: the per-day cards are gone, so nothing emits
+// .mobile-schedule-cards, .mobile-member-row or .total-wfh.
+//
+// Three more were left over from earlier revisions: .day-sub (the
+// day header has no sub-line), .status-proposed .status-chip (the
+// matrix emits status-onsite / -wfh / -wfh-admin / -away / -none)
+// and .day-totals .at-floor (the template emits at-wfh-floor).
+func TestMatrixCSSHasNoDeadRules(t *testing.T) {
+	css := readSharedMatrixCSS(t)
+
+	dead := []string{
+		".mobile-schedule-cards",
+		".mobile-member-row",
+		".total-wfh",
+	}
+	var found []string
+	for _, rule := range dead {
+		if strings.Contains(css, rule) {
+			found = append(found, rule)
+		}
+	}
+	assert.Empty(t, found,
+		"the shared stylesheet must not carry dead rules — nothing emits them: %v", found)
 }
 
 // TestDestructiveAdminActionsAreConfirmed pins the confirmation

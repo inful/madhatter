@@ -116,8 +116,10 @@ func TestDashboard_NoOneWFH_BannerAndMatrixBadge(t *testing.T) {
 	// Matrix column header: the today column carries the chip.
 	assert.Contains(t, body, `class="no-wfh-badge"`,
 		"the today column header must render the .no-wfh-badge chip when no one is WFH")
-	assert.Contains(t, body, ">🏢 All in<",
-		"the no-wfh badge must carry the 🏢 emoji and 'All in' label")
+	assert.Contains(t, body, ">🏢<",
+		"the no-wfh badge must carry the 🏢 emoji")
+	assert.Contains(t, body, ">All in<",
+		"the no-wfh badge must carry the 'All in' label")
 
 	// Column tint: the no-wfh-col gradient is what makes the
 	// column visually distinct from the surrounding days without
@@ -128,17 +130,6 @@ func TestDashboard_NoOneWFH_BannerAndMatrixBadge(t *testing.T) {
 	// the CSS rule definition.
 	assert.Contains(t, body, `no-wfh-col"`,
 		"the today column must carry the .no-wfh-col class for the soft blue tint")
-
-	// Mobile variant: same chip, border-left accent. The mobile
-	// day card's class list concatenates mobile-day-card +
-	// mobile-day-card-today + mobile-day-card-no-wfh into a
-	// single class attribute, so the substring is the trailing
-	// portion of that attribute (with closing quote, never
-	// followed by another class name). Same for the badge.
-	assert.Contains(t, body, `mobile-day-card-no-wfh"`,
-		"the mobile day card must carry the .mobile-day-card-no-wfh border class")
-	assert.Contains(t, body, `class="mobile-no-wfh-badge"`,
-		"the mobile day card must carry the .mobile-no-wfh-badge chip")
 }
 
 // TestDashboard_NoOneWFH_BannerSuppressedOnWeekend pins the

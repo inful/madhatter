@@ -43,10 +43,6 @@
     border-bottom-right-radius: 10px;
 }
 
-.mobile-schedule-cards {
-    display: none;
-}
-
 .schedule-matrix-table {
     min-width: 860px;
     margin-bottom: 0;
@@ -119,12 +115,8 @@ a.day-head-link:focus {
 /* Slightly orange tone for the WFH icon when the column
    has hit the WFH min-onsite floor. The at-work count is
    at (or below) the configured floor, so no more WFH can
-   be approved without breaching the policy. The rule lives
-   outside the mobile media query so the desktop chip turns
-   orange too; the mobile half still wins on the mobile
-   chip via .total-wfh.at-wfh-floor. */
-.wfh-totals.at-wfh-floor,
-.total-wfh.at-wfh-floor {
+   be approved without breaching the policy. */
+.wfh-totals.at-wfh-floor {
     color: #b45309;
     background: #fff4e0;
     border-color: #fcd9a5;
@@ -221,8 +213,7 @@ a.day-head-link:focus {
    colours the chip background so the difference holds when scanning a
    dense matrix. */
 .status-away.conference-leave .status-chip,
-td.status-cell[data-leave-type="conference"] .status-chip,
-.mobile-member-row.status-away[data-leave-type="conference"] .status-chip {
+td.status-cell[data-leave-type="conference"] .status-chip {
     background: #eef4ff;
     border-color: #c7d8ff;
     color: #1d4ed8;

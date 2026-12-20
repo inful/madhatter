@@ -19,7 +19,9 @@ FROM wfh_requests
 WHERE member_id = ? AND julianday(date) = julianday(?);
 
 -- name: GetUpcomingWFHForMember :many
-SELECT id, member_id, date, status, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+-- The column order matches the table, so sqlc returns the shared
+-- WfhRequest model instead of a row type per query.
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE member_id = ?
   AND date >= date('now')
@@ -36,35 +38,47 @@ INSERT INTO wfh_requests (id, member_id, date, status, is_recurring, settled_at,
 VALUES (?, ?, ?, 'approved', 0, ?, 'assigned');
 
 -- name: GetWFHRequestByMemberAndDate :one
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+-- The column order matches the table, so sqlc returns the shared
+-- WfhRequest model instead of a row type per query.
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE member_id = ? AND julianday(date) = julianday(?);
 
 -- name: GetWFHRequestByID :one
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+-- The column order matches the table, so sqlc returns the shared
+-- WfhRequest model instead of a row type per query.
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE id = ?;
 
 -- name: GetWFHRequestsByDate :many
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+-- The column order matches the table, so sqlc returns the shared
+-- WfhRequest model instead of a row type per query.
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE julianday(date) = julianday(?)
 ORDER BY created_at ASC;
 
 -- name: GetWFHRequestsByDateAndStatus :many
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+-- The column order matches the table, so sqlc returns the shared
+-- WfhRequest model instead of a row type per query.
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE julianday(date) = julianday(?) AND status = ?
 ORDER BY created_at ASC;
 
 -- name: GetWFHRequestsByMember :many
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+-- The column order matches the table, so sqlc returns the shared
+-- WfhRequest model instead of a row type per query.
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE member_id = ?
 ORDER BY date DESC;
 
 -- name: GetApprovedWFHRequestsInRange :many
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+-- The column order matches the table, so sqlc returns the shared
+-- WfhRequest model instead of a row type per query.
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE status = 'approved'
   AND julianday(date) >= julianday(@start_date)
@@ -76,13 +90,17 @@ ORDER BY date ASC;
 -- first when a day dips below the on-site floor.
 --
 -- name: GetApprovedWFHRequestsByDateOrderedBySettled :many
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+-- The column order matches the table, so sqlc returns the shared
+-- WfhRequest model instead of a row type per query.
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE status = ? AND julianday(date) = julianday(?)
 ORDER BY settled_at DESC;
 
 -- name: GetWFHRequestsVoluntaryInPeriod :many
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+-- The column order matches the table, so sqlc returns the shared
+-- WfhRequest model instead of a row type per query.
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE member_id = ?
   AND julianday(date) >= julianday(?)
@@ -92,7 +110,9 @@ WHERE member_id = ?
 ORDER BY date ASC;
 
 -- name: GetWFHRequestsByMemberAndPeriod :many
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+-- The column order matches the table, so sqlc returns the shared
+-- WfhRequest model instead of a row type per query.
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE member_id = ?
   AND julianday(date) >= julianday(?)
@@ -101,7 +121,9 @@ WHERE member_id = ?
 ORDER BY date ASC;
 
 -- name: GetPendingWFHRequestsForSettlement :many
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+-- The column order matches the table, so sqlc returns the shared
+-- WfhRequest model instead of a row type per query.
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE status = 'pending'
   AND is_recurring = 0
@@ -109,7 +131,9 @@ WHERE status = 'pending'
 ORDER BY date ASC, created_at ASC;
 
 -- name: GetAllWFHRequests :many
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+-- The column order matches the table, so sqlc returns the shared
+-- WfhRequest model instead of a row type per query.
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 ORDER BY date DESC, created_at DESC;
 
@@ -153,7 +177,9 @@ DELETE FROM wfh_requests WHERE julianday(date) < julianday(?);
 -- The requests whose date falls in the range. The dashboard needs the
 -- whole window at once; asking for one date at a time meant two
 -- queries per day of the matrix.
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+-- The column order matches the table, so sqlc returns the shared
+-- WfhRequest model instead of a row type per query.
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE julianday(date) >= julianday(?) AND julianday(date) <= julianday(?)
 ORDER BY created_at ASC;

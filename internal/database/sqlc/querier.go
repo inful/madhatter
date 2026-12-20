@@ -138,13 +138,19 @@ type Querier interface {
 	GetActiveMembersWithBirthdates(ctx context.Context) ([]GetActiveMembersWithBirthdatesRow, error)
 	GetActiveTeamMembers(ctx context.Context) ([]TeamMember, error)
 	GetAllSubscriptions(ctx context.Context) ([]CalendarSubscription, error)
-	GetAllWFHRequests(ctx context.Context) ([]GetAllWFHRequestsRow, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetAllWFHRequests(ctx context.Context) ([]WfhRequest, error)
 	// The approved WFH rows for one date, most recently settled first.
 	// The leave approval path uses this order to free the newest grant
 	// first when a day dips below the on-site floor.
 	//
-	GetApprovedWFHRequestsByDateOrderedBySettled(ctx context.Context, arg GetApprovedWFHRequestsByDateOrderedBySettledParams) ([]GetApprovedWFHRequestsByDateOrderedBySettledRow, error)
-	GetApprovedWFHRequestsInRange(ctx context.Context, arg GetApprovedWFHRequestsInRangeParams) ([]GetApprovedWFHRequestsInRangeRow, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetApprovedWFHRequestsByDateOrderedBySettled(ctx context.Context, arg GetApprovedWFHRequestsByDateOrderedBySettledParams) ([]WfhRequest, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetApprovedWFHRequestsInRange(ctx context.Context, arg GetApprovedWFHRequestsInRangeParams) ([]WfhRequest, error)
 	GetAssignmentByID(ctx context.Context, id string) (GetAssignmentByIDRow, error)
 	GetAssignmentsByDate(ctx context.Context, date time.Time) ([]GetAssignmentsByDateRow, error)
 	GetAssignmentsByDateRange(ctx context.Context, arg GetAssignmentsByDateRangeParams) ([]GetAssignmentsByDateRangeRow, error)
@@ -193,7 +199,9 @@ type Querier interface {
 	// the target is the current user and status='pending'. The
 	// idx_wfh_assignment_swaps_target index covers this.
 	GetPendingSwapsForTarget(ctx context.Context, targetMemberID string) ([]WfhAssignmentSwap, error)
-	GetPendingWFHRequestsForSettlement(ctx context.Context, julianday interface{}) ([]GetPendingWFHRequestsForSettlementRow, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetPendingWFHRequestsForSettlement(ctx context.Context, julianday interface{}) ([]WfhRequest, error)
 	// Returns the R1 (original-HAT) rotation state, or sql.ErrNoRows
 	// if no R1 assignment has been written yet. The R1 rotation is
 	// kept in its own table (r1_rotation_state) so its write rules
@@ -226,21 +234,39 @@ type Querier interface {
 	// where the wrap math (Dec 28 + 7 days must include early-
 	// January birthdays) is harder to read and harder to test.
 	GetUpcomingBirthdays(ctx context.Context) ([]GetUpcomingBirthdaysRow, error)
-	GetUpcomingWFHForMember(ctx context.Context, arg GetUpcomingWFHForMemberParams) ([]GetUpcomingWFHForMemberRow, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetUpcomingWFHForMember(ctx context.Context, arg GetUpcomingWFHForMemberParams) ([]WfhRequest, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByID(ctx context.Context, id string) (User, error)
 	GetUserByProvider(ctx context.Context, arg GetUserByProviderParams) (User, error)
-	GetWFHRequestByID(ctx context.Context, id string) (GetWFHRequestByIDRow, error)
-	GetWFHRequestByMemberAndDate(ctx context.Context, arg GetWFHRequestByMemberAndDateParams) (GetWFHRequestByMemberAndDateRow, error)
-	GetWFHRequestsByDate(ctx context.Context, julianday interface{}) ([]GetWFHRequestsByDateRow, error)
-	GetWFHRequestsByDateAndStatus(ctx context.Context, arg GetWFHRequestsByDateAndStatusParams) ([]GetWFHRequestsByDateAndStatusRow, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetWFHRequestByID(ctx context.Context, id string) (WfhRequest, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetWFHRequestByMemberAndDate(ctx context.Context, arg GetWFHRequestByMemberAndDateParams) (WfhRequest, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetWFHRequestsByDate(ctx context.Context, julianday interface{}) ([]WfhRequest, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetWFHRequestsByDateAndStatus(ctx context.Context, arg GetWFHRequestsByDateAndStatusParams) ([]WfhRequest, error)
 	// The requests whose date falls in the range. The dashboard needs the
 	// whole window at once; asking for one date at a time meant two
 	// queries per day of the matrix.
-	GetWFHRequestsByDateRange(ctx context.Context, arg GetWFHRequestsByDateRangeParams) ([]GetWFHRequestsByDateRangeRow, error)
-	GetWFHRequestsByMember(ctx context.Context, memberID string) ([]GetWFHRequestsByMemberRow, error)
-	GetWFHRequestsByMemberAndPeriod(ctx context.Context, arg GetWFHRequestsByMemberAndPeriodParams) ([]GetWFHRequestsByMemberAndPeriodRow, error)
-	GetWFHRequestsVoluntaryInPeriod(ctx context.Context, arg GetWFHRequestsVoluntaryInPeriodParams) ([]GetWFHRequestsVoluntaryInPeriodRow, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetWFHRequestsByDateRange(ctx context.Context, arg GetWFHRequestsByDateRangeParams) ([]WfhRequest, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetWFHRequestsByMember(ctx context.Context, memberID string) ([]WfhRequest, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetWFHRequestsByMemberAndPeriod(ctx context.Context, arg GetWFHRequestsByMemberAndPeriodParams) ([]WfhRequest, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetWFHRequestsVoluntaryInPeriod(ctx context.Context, arg GetWFHRequestsVoluntaryInPeriodParams) ([]WfhRequest, error)
 	HasOverlappingLeave(ctx context.Context, arg HasOverlappingLeaveParams) (int64, error)
 	HasOverlappingLeaveProposal(ctx context.Context, arg HasOverlappingLeaveProposalParams) (int64, error)
 	IsAdminMarkedWFH(ctx context.Context, arg IsAdminMarkedWFHParams) (int64, error)

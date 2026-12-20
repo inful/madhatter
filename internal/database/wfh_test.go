@@ -409,10 +409,10 @@ func TestWFHErrorFor_Nil(t *testing.T) {
 	assert.Empty(t, info.Status)
 }
 
-// TestWFHFromSQLCFields pins the sql-null → domain conversion so future
+// TestWFHFromSQLC pins the sql-null → domain conversion so future
 // refactors of the sqlc adapter don't silently lose pointer fields or
 // flip IsRecurring.
-func TestWFHFromSQLCFields(t *testing.T) {
+func TestWFHFromSQLC(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, 3, 15, 9, 30, 0, 0, time.UTC)
@@ -422,12 +422,12 @@ func TestWFHFromSQLCFields(t *testing.T) {
 
 	cases := []struct {
 		name string
-		in   wfhFields
+		in   sqlc.WfhRequest
 		want WFHRequest
 	}{
 		{
 			name: "all optional fields invalid",
-			in: wfhFields{
+			in: sqlc.WfhRequest{
 				ID: "row-1", MemberID: "alice", Date: date,
 				Status: WFHStatusApproved, IsRecurring: 1,
 			},
@@ -439,7 +439,7 @@ func TestWFHFromSQLCFields(t *testing.T) {
 		},
 		{
 			name: "IsRecurring zero is false",
-			in: wfhFields{
+			in: sqlc.WfhRequest{
 				ID: "row-2", MemberID: "bob", Date: date,
 				Status: WFHStatusPending, IsRecurring: 0,
 			},
@@ -451,7 +451,7 @@ func TestWFHFromSQLCFields(t *testing.T) {
 		},
 		{
 			name: "IsRecurring nonzero non-one is false",
-			in: wfhFields{
+			in: sqlc.WfhRequest{
 				ID: "row-3", MemberID: "carol", Date: date,
 				Status: WFHStatusApproved, IsRecurring: 7,
 			},
@@ -463,7 +463,7 @@ func TestWFHFromSQLCFields(t *testing.T) {
 		},
 		{
 			name: "all optional fields valid",
-			in: wfhFields{
+			in: sqlc.WfhRequest{
 				ID: "row-4", MemberID: "dave", Date: date,
 				Status:      WFHStatusWithdrawn,
 				CreatedAt:   sql.NullTime{Time: now, Valid: true},
@@ -484,7 +484,7 @@ func TestWFHFromSQLCFields(t *testing.T) {
 		},
 		{
 			name: "Date formats as YYYY-MM-DD regardless of timezone input",
-			in: wfhFields{
+			in: sqlc.WfhRequest{
 				ID: "row-5", MemberID: "eve", Date: date,
 				Status: WFHStatusApproved,
 			},
@@ -499,22 +499,22 @@ func TestWFHFromSQLCFields(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := wfhFromSQLCFields(tc.in)
+			got := wfhFromSQLC(tc.in)
 			assert.Equal(t, tc.want, got)
 		})
 	}
 }
 
-// TestWFHFromSQLCFields_PointersIndependent ensures the optional pointer
+// TestWFHFromSQLC_PointersIndependent ensures the optional pointer
 // fields are not aliased across calls — a regression would mean callers
 // holding a slice of WFHRequest see later writes mutate earlier entries.
-func TestWFHFromSQLCFields_PointersIndependent(t *testing.T) {
+func TestWFHFromSQLC_PointersIndependent(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, 3, 15, 9, 30, 0, 0, time.UTC)
 	earlier := time.Date(2026, 3, 14, 17, 0, 0, 0, time.UTC)
 
-	base := wfhFields{
+	base := sqlc.WfhRequest{
 		ID: "row-1", MemberID: "alice", Date: now,
 		Status:      WFHStatusApproved,
 		SettledAt:   sql.NullTime{Time: earlier, Valid: true},
@@ -522,8 +522,8 @@ func TestWFHFromSQLCFields_PointersIndependent(t *testing.T) {
 		WithdrawnAt: sql.NullTime{Time: now, Valid: true},
 	}
 
-	first := wfhFromSQLCFields(base)
-	second := wfhFromSQLCFields(base)
+	first := wfhFromSQLC(base)
+	second := wfhFromSQLC(base)
 
 	require.NotNil(t, first.SettledAt)
 	require.NotNil(t, second.SettledAt)

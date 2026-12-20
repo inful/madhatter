@@ -114,52 +114,37 @@ func (q *Queries) DenyWFHRequest(ctx context.Context, arg DenyWFHRequestParams) 
 }
 
 const getAllWFHRequests = `-- name: GetAllWFHRequests :many
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 ORDER BY date DESC, created_at DESC
 `
 
-type GetAllWFHRequestsRow struct {
-	ID            string         `json:"id"`
-	MemberID      string         `json:"member_id"`
-	Date          time.Time      `json:"date"`
-	Status        string         `json:"status"`
-	CreatedAt     sql.NullTime   `json:"created_at"`
-	SettledAt     sql.NullTime   `json:"settled_at"`
-	WithdrawnBy   sql.NullString `json:"withdrawn_by"`
-	WithdrawnAt   sql.NullTime   `json:"withdrawn_at"`
-	IsRecurring   int64          `json:"is_recurring"`
-	IsAdminMarked int64          `json:"is_admin_marked"`
-	MarkedBy      sql.NullString `json:"marked_by"`
-	MarkedAt      sql.NullTime   `json:"marked_at"`
-	DenialReason  sql.NullString `json:"denial_reason"`
-	Origin        string         `json:"origin"`
-}
-
-func (q *Queries) GetAllWFHRequests(ctx context.Context) ([]GetAllWFHRequestsRow, error) {
+// The column order matches the table, so sqlc returns the shared
+// WfhRequest model instead of a row type per query.
+func (q *Queries) GetAllWFHRequests(ctx context.Context) ([]WfhRequest, error) {
 	rows, err := q.db.QueryContext(ctx, getAllWFHRequests)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []GetAllWFHRequestsRow{}
+	items := []WfhRequest{}
 	for rows.Next() {
-		var i GetAllWFHRequestsRow
+		var i WfhRequest
 		if err := rows.Scan(
 			&i.ID,
 			&i.MemberID,
 			&i.Date,
 			&i.Status,
+			&i.IsRecurring,
+			&i.IsAdminMarked,
+			&i.Origin,
 			&i.CreatedAt,
 			&i.SettledAt,
 			&i.WithdrawnBy,
 			&i.WithdrawnAt,
-			&i.IsRecurring,
-			&i.IsAdminMarked,
 			&i.MarkedBy,
 			&i.MarkedAt,
 			&i.DenialReason,
-			&i.Origin,
 		); err != nil {
 			return nil, err
 		}
@@ -175,7 +160,7 @@ func (q *Queries) GetAllWFHRequests(ctx context.Context) ([]GetAllWFHRequestsRow
 }
 
 const getApprovedWFHRequestsByDateOrderedBySettled = `-- name: GetApprovedWFHRequestsByDateOrderedBySettled :many
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE status = ? AND julianday(date) = julianday(?)
 ORDER BY settled_at DESC
@@ -186,50 +171,36 @@ type GetApprovedWFHRequestsByDateOrderedBySettledParams struct {
 	Julianday interface{} `json:"julianday"`
 }
 
-type GetApprovedWFHRequestsByDateOrderedBySettledRow struct {
-	ID            string         `json:"id"`
-	MemberID      string         `json:"member_id"`
-	Date          time.Time      `json:"date"`
-	Status        string         `json:"status"`
-	CreatedAt     sql.NullTime   `json:"created_at"`
-	SettledAt     sql.NullTime   `json:"settled_at"`
-	WithdrawnBy   sql.NullString `json:"withdrawn_by"`
-	WithdrawnAt   sql.NullTime   `json:"withdrawn_at"`
-	IsRecurring   int64          `json:"is_recurring"`
-	IsAdminMarked int64          `json:"is_admin_marked"`
-	MarkedBy      sql.NullString `json:"marked_by"`
-	MarkedAt      sql.NullTime   `json:"marked_at"`
-	DenialReason  sql.NullString `json:"denial_reason"`
-	Origin        string         `json:"origin"`
-}
-
 // The approved WFH rows for one date, most recently settled first.
 // The leave approval path uses this order to free the newest grant
 // first when a day dips below the on-site floor.
-func (q *Queries) GetApprovedWFHRequestsByDateOrderedBySettled(ctx context.Context, arg GetApprovedWFHRequestsByDateOrderedBySettledParams) ([]GetApprovedWFHRequestsByDateOrderedBySettledRow, error) {
+//
+// The column order matches the table, so sqlc returns the shared
+// WfhRequest model instead of a row type per query.
+func (q *Queries) GetApprovedWFHRequestsByDateOrderedBySettled(ctx context.Context, arg GetApprovedWFHRequestsByDateOrderedBySettledParams) ([]WfhRequest, error) {
 	rows, err := q.db.QueryContext(ctx, getApprovedWFHRequestsByDateOrderedBySettled, arg.Status, arg.Julianday)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []GetApprovedWFHRequestsByDateOrderedBySettledRow{}
+	items := []WfhRequest{}
 	for rows.Next() {
-		var i GetApprovedWFHRequestsByDateOrderedBySettledRow
+		var i WfhRequest
 		if err := rows.Scan(
 			&i.ID,
 			&i.MemberID,
 			&i.Date,
 			&i.Status,
+			&i.IsRecurring,
+			&i.IsAdminMarked,
+			&i.Origin,
 			&i.CreatedAt,
 			&i.SettledAt,
 			&i.WithdrawnBy,
 			&i.WithdrawnAt,
-			&i.IsRecurring,
-			&i.IsAdminMarked,
 			&i.MarkedBy,
 			&i.MarkedAt,
 			&i.DenialReason,
-			&i.Origin,
 		); err != nil {
 			return nil, err
 		}
@@ -245,7 +216,7 @@ func (q *Queries) GetApprovedWFHRequestsByDateOrderedBySettled(ctx context.Conte
 }
 
 const getApprovedWFHRequestsInRange = `-- name: GetApprovedWFHRequestsInRange :many
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE status = 'approved'
   AND julianday(date) >= julianday(?1)
@@ -258,47 +229,32 @@ type GetApprovedWFHRequestsInRangeParams struct {
 	EndDate   interface{} `json:"end_date"`
 }
 
-type GetApprovedWFHRequestsInRangeRow struct {
-	ID            string         `json:"id"`
-	MemberID      string         `json:"member_id"`
-	Date          time.Time      `json:"date"`
-	Status        string         `json:"status"`
-	CreatedAt     sql.NullTime   `json:"created_at"`
-	SettledAt     sql.NullTime   `json:"settled_at"`
-	WithdrawnBy   sql.NullString `json:"withdrawn_by"`
-	WithdrawnAt   sql.NullTime   `json:"withdrawn_at"`
-	IsRecurring   int64          `json:"is_recurring"`
-	IsAdminMarked int64          `json:"is_admin_marked"`
-	MarkedBy      sql.NullString `json:"marked_by"`
-	MarkedAt      sql.NullTime   `json:"marked_at"`
-	DenialReason  sql.NullString `json:"denial_reason"`
-	Origin        string         `json:"origin"`
-}
-
-func (q *Queries) GetApprovedWFHRequestsInRange(ctx context.Context, arg GetApprovedWFHRequestsInRangeParams) ([]GetApprovedWFHRequestsInRangeRow, error) {
+// The column order matches the table, so sqlc returns the shared
+// WfhRequest model instead of a row type per query.
+func (q *Queries) GetApprovedWFHRequestsInRange(ctx context.Context, arg GetApprovedWFHRequestsInRangeParams) ([]WfhRequest, error) {
 	rows, err := q.db.QueryContext(ctx, getApprovedWFHRequestsInRange, arg.StartDate, arg.EndDate)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []GetApprovedWFHRequestsInRangeRow{}
+	items := []WfhRequest{}
 	for rows.Next() {
-		var i GetApprovedWFHRequestsInRangeRow
+		var i WfhRequest
 		if err := rows.Scan(
 			&i.ID,
 			&i.MemberID,
 			&i.Date,
 			&i.Status,
+			&i.IsRecurring,
+			&i.IsAdminMarked,
+			&i.Origin,
 			&i.CreatedAt,
 			&i.SettledAt,
 			&i.WithdrawnBy,
 			&i.WithdrawnAt,
-			&i.IsRecurring,
-			&i.IsAdminMarked,
 			&i.MarkedBy,
 			&i.MarkedAt,
 			&i.DenialReason,
-			&i.Origin,
 		); err != nil {
 			return nil, err
 		}
@@ -314,7 +270,7 @@ func (q *Queries) GetApprovedWFHRequestsInRange(ctx context.Context, arg GetAppr
 }
 
 const getPendingWFHRequestsForSettlement = `-- name: GetPendingWFHRequestsForSettlement :many
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE status = 'pending'
   AND is_recurring = 0
@@ -322,47 +278,32 @@ WHERE status = 'pending'
 ORDER BY date ASC, created_at ASC
 `
 
-type GetPendingWFHRequestsForSettlementRow struct {
-	ID            string         `json:"id"`
-	MemberID      string         `json:"member_id"`
-	Date          time.Time      `json:"date"`
-	Status        string         `json:"status"`
-	CreatedAt     sql.NullTime   `json:"created_at"`
-	SettledAt     sql.NullTime   `json:"settled_at"`
-	WithdrawnBy   sql.NullString `json:"withdrawn_by"`
-	WithdrawnAt   sql.NullTime   `json:"withdrawn_at"`
-	IsRecurring   int64          `json:"is_recurring"`
-	IsAdminMarked int64          `json:"is_admin_marked"`
-	MarkedBy      sql.NullString `json:"marked_by"`
-	MarkedAt      sql.NullTime   `json:"marked_at"`
-	DenialReason  sql.NullString `json:"denial_reason"`
-	Origin        string         `json:"origin"`
-}
-
-func (q *Queries) GetPendingWFHRequestsForSettlement(ctx context.Context, julianday interface{}) ([]GetPendingWFHRequestsForSettlementRow, error) {
+// The column order matches the table, so sqlc returns the shared
+// WfhRequest model instead of a row type per query.
+func (q *Queries) GetPendingWFHRequestsForSettlement(ctx context.Context, julianday interface{}) ([]WfhRequest, error) {
 	rows, err := q.db.QueryContext(ctx, getPendingWFHRequestsForSettlement, julianday)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []GetPendingWFHRequestsForSettlementRow{}
+	items := []WfhRequest{}
 	for rows.Next() {
-		var i GetPendingWFHRequestsForSettlementRow
+		var i WfhRequest
 		if err := rows.Scan(
 			&i.ID,
 			&i.MemberID,
 			&i.Date,
 			&i.Status,
+			&i.IsRecurring,
+			&i.IsAdminMarked,
+			&i.Origin,
 			&i.CreatedAt,
 			&i.SettledAt,
 			&i.WithdrawnBy,
 			&i.WithdrawnAt,
-			&i.IsRecurring,
-			&i.IsAdminMarked,
 			&i.MarkedBy,
 			&i.MarkedAt,
 			&i.DenialReason,
-			&i.Origin,
 		); err != nil {
 			return nil, err
 		}
@@ -378,7 +319,7 @@ func (q *Queries) GetPendingWFHRequestsForSettlement(ctx context.Context, julian
 }
 
 const getUpcomingWFHForMember = `-- name: GetUpcomingWFHForMember :many
-SELECT id, member_id, date, status, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE member_id = ?
   AND date >= date('now')
@@ -392,28 +333,17 @@ type GetUpcomingWFHForMemberParams struct {
 	Column2  sql.NullString `json:"column_2"`
 }
 
-type GetUpcomingWFHForMemberRow struct {
-	ID            string         `json:"id"`
-	MemberID      string         `json:"member_id"`
-	Date          time.Time      `json:"date"`
-	Status        string         `json:"status"`
-	IsRecurring   int64          `json:"is_recurring"`
-	IsAdminMarked int64          `json:"is_admin_marked"`
-	MarkedBy      sql.NullString `json:"marked_by"`
-	MarkedAt      sql.NullTime   `json:"marked_at"`
-	DenialReason  sql.NullString `json:"denial_reason"`
-	Origin        string         `json:"origin"`
-}
-
-func (q *Queries) GetUpcomingWFHForMember(ctx context.Context, arg GetUpcomingWFHForMemberParams) ([]GetUpcomingWFHForMemberRow, error) {
+// The column order matches the table, so sqlc returns the shared
+// WfhRequest model instead of a row type per query.
+func (q *Queries) GetUpcomingWFHForMember(ctx context.Context, arg GetUpcomingWFHForMemberParams) ([]WfhRequest, error) {
 	rows, err := q.db.QueryContext(ctx, getUpcomingWFHForMember, arg.MemberID, arg.Column2)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []GetUpcomingWFHForMemberRow{}
+	items := []WfhRequest{}
 	for rows.Next() {
-		var i GetUpcomingWFHForMemberRow
+		var i WfhRequest
 		if err := rows.Scan(
 			&i.ID,
 			&i.MemberID,
@@ -421,10 +351,14 @@ func (q *Queries) GetUpcomingWFHForMember(ctx context.Context, arg GetUpcomingWF
 			&i.Status,
 			&i.IsRecurring,
 			&i.IsAdminMarked,
+			&i.Origin,
+			&i.CreatedAt,
+			&i.SettledAt,
+			&i.WithdrawnBy,
+			&i.WithdrawnAt,
 			&i.MarkedBy,
 			&i.MarkedAt,
 			&i.DenialReason,
-			&i.Origin,
 		); err != nil {
 			return nil, err
 		}
@@ -440,52 +374,37 @@ func (q *Queries) GetUpcomingWFHForMember(ctx context.Context, arg GetUpcomingWF
 }
 
 const getWFHRequestByID = `-- name: GetWFHRequestByID :one
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE id = ?
 `
 
-type GetWFHRequestByIDRow struct {
-	ID            string         `json:"id"`
-	MemberID      string         `json:"member_id"`
-	Date          time.Time      `json:"date"`
-	Status        string         `json:"status"`
-	CreatedAt     sql.NullTime   `json:"created_at"`
-	SettledAt     sql.NullTime   `json:"settled_at"`
-	WithdrawnBy   sql.NullString `json:"withdrawn_by"`
-	WithdrawnAt   sql.NullTime   `json:"withdrawn_at"`
-	IsRecurring   int64          `json:"is_recurring"`
-	IsAdminMarked int64          `json:"is_admin_marked"`
-	MarkedBy      sql.NullString `json:"marked_by"`
-	MarkedAt      sql.NullTime   `json:"marked_at"`
-	DenialReason  sql.NullString `json:"denial_reason"`
-	Origin        string         `json:"origin"`
-}
-
-func (q *Queries) GetWFHRequestByID(ctx context.Context, id string) (GetWFHRequestByIDRow, error) {
+// The column order matches the table, so sqlc returns the shared
+// WfhRequest model instead of a row type per query.
+func (q *Queries) GetWFHRequestByID(ctx context.Context, id string) (WfhRequest, error) {
 	row := q.db.QueryRowContext(ctx, getWFHRequestByID, id)
-	var i GetWFHRequestByIDRow
+	var i WfhRequest
 	err := row.Scan(
 		&i.ID,
 		&i.MemberID,
 		&i.Date,
 		&i.Status,
+		&i.IsRecurring,
+		&i.IsAdminMarked,
+		&i.Origin,
 		&i.CreatedAt,
 		&i.SettledAt,
 		&i.WithdrawnBy,
 		&i.WithdrawnAt,
-		&i.IsRecurring,
-		&i.IsAdminMarked,
 		&i.MarkedBy,
 		&i.MarkedAt,
 		&i.DenialReason,
-		&i.Origin,
 	)
 	return i, err
 }
 
 const getWFHRequestByMemberAndDate = `-- name: GetWFHRequestByMemberAndDate :one
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE member_id = ? AND julianday(date) = julianday(?)
 `
@@ -495,93 +414,63 @@ type GetWFHRequestByMemberAndDateParams struct {
 	Julianday interface{} `json:"julianday"`
 }
 
-type GetWFHRequestByMemberAndDateRow struct {
-	ID            string         `json:"id"`
-	MemberID      string         `json:"member_id"`
-	Date          time.Time      `json:"date"`
-	Status        string         `json:"status"`
-	CreatedAt     sql.NullTime   `json:"created_at"`
-	SettledAt     sql.NullTime   `json:"settled_at"`
-	WithdrawnBy   sql.NullString `json:"withdrawn_by"`
-	WithdrawnAt   sql.NullTime   `json:"withdrawn_at"`
-	IsRecurring   int64          `json:"is_recurring"`
-	IsAdminMarked int64          `json:"is_admin_marked"`
-	MarkedBy      sql.NullString `json:"marked_by"`
-	MarkedAt      sql.NullTime   `json:"marked_at"`
-	DenialReason  sql.NullString `json:"denial_reason"`
-	Origin        string         `json:"origin"`
-}
-
-func (q *Queries) GetWFHRequestByMemberAndDate(ctx context.Context, arg GetWFHRequestByMemberAndDateParams) (GetWFHRequestByMemberAndDateRow, error) {
+// The column order matches the table, so sqlc returns the shared
+// WfhRequest model instead of a row type per query.
+func (q *Queries) GetWFHRequestByMemberAndDate(ctx context.Context, arg GetWFHRequestByMemberAndDateParams) (WfhRequest, error) {
 	row := q.db.QueryRowContext(ctx, getWFHRequestByMemberAndDate, arg.MemberID, arg.Julianday)
-	var i GetWFHRequestByMemberAndDateRow
+	var i WfhRequest
 	err := row.Scan(
 		&i.ID,
 		&i.MemberID,
 		&i.Date,
 		&i.Status,
+		&i.IsRecurring,
+		&i.IsAdminMarked,
+		&i.Origin,
 		&i.CreatedAt,
 		&i.SettledAt,
 		&i.WithdrawnBy,
 		&i.WithdrawnAt,
-		&i.IsRecurring,
-		&i.IsAdminMarked,
 		&i.MarkedBy,
 		&i.MarkedAt,
 		&i.DenialReason,
-		&i.Origin,
 	)
 	return i, err
 }
 
 const getWFHRequestsByDate = `-- name: GetWFHRequestsByDate :many
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE julianday(date) = julianday(?)
 ORDER BY created_at ASC
 `
 
-type GetWFHRequestsByDateRow struct {
-	ID            string         `json:"id"`
-	MemberID      string         `json:"member_id"`
-	Date          time.Time      `json:"date"`
-	Status        string         `json:"status"`
-	CreatedAt     sql.NullTime   `json:"created_at"`
-	SettledAt     sql.NullTime   `json:"settled_at"`
-	WithdrawnBy   sql.NullString `json:"withdrawn_by"`
-	WithdrawnAt   sql.NullTime   `json:"withdrawn_at"`
-	IsRecurring   int64          `json:"is_recurring"`
-	IsAdminMarked int64          `json:"is_admin_marked"`
-	MarkedBy      sql.NullString `json:"marked_by"`
-	MarkedAt      sql.NullTime   `json:"marked_at"`
-	DenialReason  sql.NullString `json:"denial_reason"`
-	Origin        string         `json:"origin"`
-}
-
-func (q *Queries) GetWFHRequestsByDate(ctx context.Context, julianday interface{}) ([]GetWFHRequestsByDateRow, error) {
+// The column order matches the table, so sqlc returns the shared
+// WfhRequest model instead of a row type per query.
+func (q *Queries) GetWFHRequestsByDate(ctx context.Context, julianday interface{}) ([]WfhRequest, error) {
 	rows, err := q.db.QueryContext(ctx, getWFHRequestsByDate, julianday)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []GetWFHRequestsByDateRow{}
+	items := []WfhRequest{}
 	for rows.Next() {
-		var i GetWFHRequestsByDateRow
+		var i WfhRequest
 		if err := rows.Scan(
 			&i.ID,
 			&i.MemberID,
 			&i.Date,
 			&i.Status,
+			&i.IsRecurring,
+			&i.IsAdminMarked,
+			&i.Origin,
 			&i.CreatedAt,
 			&i.SettledAt,
 			&i.WithdrawnBy,
 			&i.WithdrawnAt,
-			&i.IsRecurring,
-			&i.IsAdminMarked,
 			&i.MarkedBy,
 			&i.MarkedAt,
 			&i.DenialReason,
-			&i.Origin,
 		); err != nil {
 			return nil, err
 		}
@@ -597,7 +486,7 @@ func (q *Queries) GetWFHRequestsByDate(ctx context.Context, julianday interface{
 }
 
 const getWFHRequestsByDateAndStatus = `-- name: GetWFHRequestsByDateAndStatus :many
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE julianday(date) = julianday(?) AND status = ?
 ORDER BY created_at ASC
@@ -608,47 +497,32 @@ type GetWFHRequestsByDateAndStatusParams struct {
 	Status    string      `json:"status"`
 }
 
-type GetWFHRequestsByDateAndStatusRow struct {
-	ID            string         `json:"id"`
-	MemberID      string         `json:"member_id"`
-	Date          time.Time      `json:"date"`
-	Status        string         `json:"status"`
-	CreatedAt     sql.NullTime   `json:"created_at"`
-	SettledAt     sql.NullTime   `json:"settled_at"`
-	WithdrawnBy   sql.NullString `json:"withdrawn_by"`
-	WithdrawnAt   sql.NullTime   `json:"withdrawn_at"`
-	IsRecurring   int64          `json:"is_recurring"`
-	IsAdminMarked int64          `json:"is_admin_marked"`
-	MarkedBy      sql.NullString `json:"marked_by"`
-	MarkedAt      sql.NullTime   `json:"marked_at"`
-	DenialReason  sql.NullString `json:"denial_reason"`
-	Origin        string         `json:"origin"`
-}
-
-func (q *Queries) GetWFHRequestsByDateAndStatus(ctx context.Context, arg GetWFHRequestsByDateAndStatusParams) ([]GetWFHRequestsByDateAndStatusRow, error) {
+// The column order matches the table, so sqlc returns the shared
+// WfhRequest model instead of a row type per query.
+func (q *Queries) GetWFHRequestsByDateAndStatus(ctx context.Context, arg GetWFHRequestsByDateAndStatusParams) ([]WfhRequest, error) {
 	rows, err := q.db.QueryContext(ctx, getWFHRequestsByDateAndStatus, arg.Julianday, arg.Status)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []GetWFHRequestsByDateAndStatusRow{}
+	items := []WfhRequest{}
 	for rows.Next() {
-		var i GetWFHRequestsByDateAndStatusRow
+		var i WfhRequest
 		if err := rows.Scan(
 			&i.ID,
 			&i.MemberID,
 			&i.Date,
 			&i.Status,
+			&i.IsRecurring,
+			&i.IsAdminMarked,
+			&i.Origin,
 			&i.CreatedAt,
 			&i.SettledAt,
 			&i.WithdrawnBy,
 			&i.WithdrawnAt,
-			&i.IsRecurring,
-			&i.IsAdminMarked,
 			&i.MarkedBy,
 			&i.MarkedAt,
 			&i.DenialReason,
-			&i.Origin,
 		); err != nil {
 			return nil, err
 		}
@@ -664,7 +538,7 @@ func (q *Queries) GetWFHRequestsByDateAndStatus(ctx context.Context, arg GetWFHR
 }
 
 const getWFHRequestsByDateRange = `-- name: GetWFHRequestsByDateRange :many
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE julianday(date) >= julianday(?) AND julianday(date) <= julianday(?)
 ORDER BY created_at ASC
@@ -675,50 +549,35 @@ type GetWFHRequestsByDateRangeParams struct {
 	Julianday_2 interface{} `json:"julianday_2"`
 }
 
-type GetWFHRequestsByDateRangeRow struct {
-	ID            string         `json:"id"`
-	MemberID      string         `json:"member_id"`
-	Date          time.Time      `json:"date"`
-	Status        string         `json:"status"`
-	CreatedAt     sql.NullTime   `json:"created_at"`
-	SettledAt     sql.NullTime   `json:"settled_at"`
-	WithdrawnBy   sql.NullString `json:"withdrawn_by"`
-	WithdrawnAt   sql.NullTime   `json:"withdrawn_at"`
-	IsRecurring   int64          `json:"is_recurring"`
-	IsAdminMarked int64          `json:"is_admin_marked"`
-	MarkedBy      sql.NullString `json:"marked_by"`
-	MarkedAt      sql.NullTime   `json:"marked_at"`
-	DenialReason  sql.NullString `json:"denial_reason"`
-	Origin        string         `json:"origin"`
-}
-
 // The requests whose date falls in the range. The dashboard needs the
 // whole window at once; asking for one date at a time meant two
 // queries per day of the matrix.
-func (q *Queries) GetWFHRequestsByDateRange(ctx context.Context, arg GetWFHRequestsByDateRangeParams) ([]GetWFHRequestsByDateRangeRow, error) {
+// The column order matches the table, so sqlc returns the shared
+// WfhRequest model instead of a row type per query.
+func (q *Queries) GetWFHRequestsByDateRange(ctx context.Context, arg GetWFHRequestsByDateRangeParams) ([]WfhRequest, error) {
 	rows, err := q.db.QueryContext(ctx, getWFHRequestsByDateRange, arg.Julianday, arg.Julianday_2)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []GetWFHRequestsByDateRangeRow{}
+	items := []WfhRequest{}
 	for rows.Next() {
-		var i GetWFHRequestsByDateRangeRow
+		var i WfhRequest
 		if err := rows.Scan(
 			&i.ID,
 			&i.MemberID,
 			&i.Date,
 			&i.Status,
+			&i.IsRecurring,
+			&i.IsAdminMarked,
+			&i.Origin,
 			&i.CreatedAt,
 			&i.SettledAt,
 			&i.WithdrawnBy,
 			&i.WithdrawnAt,
-			&i.IsRecurring,
-			&i.IsAdminMarked,
 			&i.MarkedBy,
 			&i.MarkedAt,
 			&i.DenialReason,
-			&i.Origin,
 		); err != nil {
 			return nil, err
 		}
@@ -734,53 +593,38 @@ func (q *Queries) GetWFHRequestsByDateRange(ctx context.Context, arg GetWFHReque
 }
 
 const getWFHRequestsByMember = `-- name: GetWFHRequestsByMember :many
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE member_id = ?
 ORDER BY date DESC
 `
 
-type GetWFHRequestsByMemberRow struct {
-	ID            string         `json:"id"`
-	MemberID      string         `json:"member_id"`
-	Date          time.Time      `json:"date"`
-	Status        string         `json:"status"`
-	CreatedAt     sql.NullTime   `json:"created_at"`
-	SettledAt     sql.NullTime   `json:"settled_at"`
-	WithdrawnBy   sql.NullString `json:"withdrawn_by"`
-	WithdrawnAt   sql.NullTime   `json:"withdrawn_at"`
-	IsRecurring   int64          `json:"is_recurring"`
-	IsAdminMarked int64          `json:"is_admin_marked"`
-	MarkedBy      sql.NullString `json:"marked_by"`
-	MarkedAt      sql.NullTime   `json:"marked_at"`
-	DenialReason  sql.NullString `json:"denial_reason"`
-	Origin        string         `json:"origin"`
-}
-
-func (q *Queries) GetWFHRequestsByMember(ctx context.Context, memberID string) ([]GetWFHRequestsByMemberRow, error) {
+// The column order matches the table, so sqlc returns the shared
+// WfhRequest model instead of a row type per query.
+func (q *Queries) GetWFHRequestsByMember(ctx context.Context, memberID string) ([]WfhRequest, error) {
 	rows, err := q.db.QueryContext(ctx, getWFHRequestsByMember, memberID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []GetWFHRequestsByMemberRow{}
+	items := []WfhRequest{}
 	for rows.Next() {
-		var i GetWFHRequestsByMemberRow
+		var i WfhRequest
 		if err := rows.Scan(
 			&i.ID,
 			&i.MemberID,
 			&i.Date,
 			&i.Status,
+			&i.IsRecurring,
+			&i.IsAdminMarked,
+			&i.Origin,
 			&i.CreatedAt,
 			&i.SettledAt,
 			&i.WithdrawnBy,
 			&i.WithdrawnAt,
-			&i.IsRecurring,
-			&i.IsAdminMarked,
 			&i.MarkedBy,
 			&i.MarkedAt,
 			&i.DenialReason,
-			&i.Origin,
 		); err != nil {
 			return nil, err
 		}
@@ -796,7 +640,7 @@ func (q *Queries) GetWFHRequestsByMember(ctx context.Context, memberID string) (
 }
 
 const getWFHRequestsByMemberAndPeriod = `-- name: GetWFHRequestsByMemberAndPeriod :many
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE member_id = ?
   AND julianday(date) >= julianday(?)
@@ -811,47 +655,32 @@ type GetWFHRequestsByMemberAndPeriodParams struct {
 	Julianday_2 interface{} `json:"julianday_2"`
 }
 
-type GetWFHRequestsByMemberAndPeriodRow struct {
-	ID            string         `json:"id"`
-	MemberID      string         `json:"member_id"`
-	Date          time.Time      `json:"date"`
-	Status        string         `json:"status"`
-	CreatedAt     sql.NullTime   `json:"created_at"`
-	SettledAt     sql.NullTime   `json:"settled_at"`
-	WithdrawnBy   sql.NullString `json:"withdrawn_by"`
-	WithdrawnAt   sql.NullTime   `json:"withdrawn_at"`
-	IsRecurring   int64          `json:"is_recurring"`
-	IsAdminMarked int64          `json:"is_admin_marked"`
-	MarkedBy      sql.NullString `json:"marked_by"`
-	MarkedAt      sql.NullTime   `json:"marked_at"`
-	DenialReason  sql.NullString `json:"denial_reason"`
-	Origin        string         `json:"origin"`
-}
-
-func (q *Queries) GetWFHRequestsByMemberAndPeriod(ctx context.Context, arg GetWFHRequestsByMemberAndPeriodParams) ([]GetWFHRequestsByMemberAndPeriodRow, error) {
+// The column order matches the table, so sqlc returns the shared
+// WfhRequest model instead of a row type per query.
+func (q *Queries) GetWFHRequestsByMemberAndPeriod(ctx context.Context, arg GetWFHRequestsByMemberAndPeriodParams) ([]WfhRequest, error) {
 	rows, err := q.db.QueryContext(ctx, getWFHRequestsByMemberAndPeriod, arg.MemberID, arg.Julianday, arg.Julianday_2)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []GetWFHRequestsByMemberAndPeriodRow{}
+	items := []WfhRequest{}
 	for rows.Next() {
-		var i GetWFHRequestsByMemberAndPeriodRow
+		var i WfhRequest
 		if err := rows.Scan(
 			&i.ID,
 			&i.MemberID,
 			&i.Date,
 			&i.Status,
+			&i.IsRecurring,
+			&i.IsAdminMarked,
+			&i.Origin,
 			&i.CreatedAt,
 			&i.SettledAt,
 			&i.WithdrawnBy,
 			&i.WithdrawnAt,
-			&i.IsRecurring,
-			&i.IsAdminMarked,
 			&i.MarkedBy,
 			&i.MarkedAt,
 			&i.DenialReason,
-			&i.Origin,
 		); err != nil {
 			return nil, err
 		}
@@ -867,7 +696,7 @@ func (q *Queries) GetWFHRequestsByMemberAndPeriod(ctx context.Context, arg GetWF
 }
 
 const getWFHRequestsVoluntaryInPeriod = `-- name: GetWFHRequestsVoluntaryInPeriod :many
-SELECT id, member_id, date, status, created_at, settled_at, withdrawn_by, withdrawn_at, is_recurring, is_admin_marked, marked_by, marked_at, denial_reason, origin
+SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE member_id = ?
   AND julianday(date) >= julianday(?)
@@ -883,47 +712,32 @@ type GetWFHRequestsVoluntaryInPeriodParams struct {
 	Julianday_2 interface{} `json:"julianday_2"`
 }
 
-type GetWFHRequestsVoluntaryInPeriodRow struct {
-	ID            string         `json:"id"`
-	MemberID      string         `json:"member_id"`
-	Date          time.Time      `json:"date"`
-	Status        string         `json:"status"`
-	CreatedAt     sql.NullTime   `json:"created_at"`
-	SettledAt     sql.NullTime   `json:"settled_at"`
-	WithdrawnBy   sql.NullString `json:"withdrawn_by"`
-	WithdrawnAt   sql.NullTime   `json:"withdrawn_at"`
-	IsRecurring   int64          `json:"is_recurring"`
-	IsAdminMarked int64          `json:"is_admin_marked"`
-	MarkedBy      sql.NullString `json:"marked_by"`
-	MarkedAt      sql.NullTime   `json:"marked_at"`
-	DenialReason  sql.NullString `json:"denial_reason"`
-	Origin        string         `json:"origin"`
-}
-
-func (q *Queries) GetWFHRequestsVoluntaryInPeriod(ctx context.Context, arg GetWFHRequestsVoluntaryInPeriodParams) ([]GetWFHRequestsVoluntaryInPeriodRow, error) {
+// The column order matches the table, so sqlc returns the shared
+// WfhRequest model instead of a row type per query.
+func (q *Queries) GetWFHRequestsVoluntaryInPeriod(ctx context.Context, arg GetWFHRequestsVoluntaryInPeriodParams) ([]WfhRequest, error) {
 	rows, err := q.db.QueryContext(ctx, getWFHRequestsVoluntaryInPeriod, arg.MemberID, arg.Julianday, arg.Julianday_2)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []GetWFHRequestsVoluntaryInPeriodRow{}
+	items := []WfhRequest{}
 	for rows.Next() {
-		var i GetWFHRequestsVoluntaryInPeriodRow
+		var i WfhRequest
 		if err := rows.Scan(
 			&i.ID,
 			&i.MemberID,
 			&i.Date,
 			&i.Status,
+			&i.IsRecurring,
+			&i.IsAdminMarked,
+			&i.Origin,
 			&i.CreatedAt,
 			&i.SettledAt,
 			&i.WithdrawnBy,
 			&i.WithdrawnAt,
-			&i.IsRecurring,
-			&i.IsAdminMarked,
 			&i.MarkedBy,
 			&i.MarkedAt,
 			&i.DenialReason,
-			&i.Origin,
 		); err != nil {
 			return nil, err
 		}

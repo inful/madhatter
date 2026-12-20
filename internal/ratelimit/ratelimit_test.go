@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -174,6 +175,98 @@ func TestTokenBucket_RefillIsContinuous(t *testing.T) {
 	require.True(t, ok)
 	ok, _ = b.Allow()
 	require.False(t, ok, "after consuming 2 refilled tokens, the 3rd must be denied")
+}
+
+// TestLimiter_EvictsIdleBuckets pins that the bucket registry does
+// not grow without bound. The calendar feed routes key the bucket on
+// the token in a PUBLIC, unauthenticated URL, so a loop of requests to
+// random token paths used to leave one permanent bucket per request.
+//
+// The clock is the synctest fake clock: the wait for the idle window
+// costs no wall-clock time.
+func TestLimiter_EvictsIdleBuckets(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// A bucket refills to capacity after 30s, so a bucket that
+		// has been idle that long is full again and may go.
+		limiter := New(30, 1.0)
+
+		for i := range 1000 {
+			limiter.Allow("cold-" + strconv.Itoa(i))
+		}
+		require.Equal(t, 1000, limiter.bucketCount(), "the flood must be registered before the sweep")
+
+		// Wait out the idle window.
+		time.Sleep(31 * time.Second)
+
+		// The next request triggers the sweep.
+		limiter.Allow("fresh")
+
+		assert.Less(t, limiter.bucketCount(), 10,
+			"the idle buckets must be reclaimed — the registry may not grow without bound")
+	})
+}
+
+// TestLimiter_KeepsBucketsThatAreStillInUse pins the other half of
+// the contract: a key that is still in use keeps its bucket, so the
+// sweep cannot hand a hot caller a fresh allowance.
+func TestLimiter_KeepsBucketsThatAreStillInUse(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		limiter := New(30, 1.0)
+
+		for i := range 1000 {
+			limiter.Allow("cold-" + strconv.Itoa(i))
+		}
+
+		// The busy key is used shortly before the sweep runs, so it
+		// is not idle for a full window.
+		time.Sleep(20 * time.Second)
+		limiter.Allow("busy")
+
+		time.Sleep(15 * time.Second)
+		limiter.Allow("fresh") // triggers the sweep
+
+		assert.True(t, limiter.hasBucket("busy"),
+			"a key that is still in use must keep its bucket")
+		assert.False(t, limiter.hasBucket("cold-0"),
+			"an idle bucket must be reclaimed")
+	})
+}
+
+// TestLimiter_NeverEvictsWhenThereIsNoRefill pins the rate-limit
+// bypass guard: a limiter without a refill has buckets that stay
+// empty forever, so dropping one would hand the caller a fresh full
+// bucket. Nothing may be evicted there.
+func TestLimiter_NeverEvictsWhenThereIsNoRefill(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		limiter := New(1, 0) // no refill
+
+		for i := range 100 {
+			limiter.Allow("cold-" + strconv.Itoa(i))
+		}
+		require.Equal(t, 100, limiter.bucketCount())
+
+		time.Sleep(10 * time.Minute)
+		limiter.Allow("fresh")
+
+		assert.Equal(t, 101, limiter.bucketCount(),
+			"a limiter without a refill must not evict anything")
+	})
+}
+
+// bucketCount returns how many buckets the registry holds.
+func (l *Limiter) bucketCount() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.buckets)
+}
+
+// hasBucket reports whether the registry still holds a bucket for the
+// given key.
+func (l *Limiter) hasBucket(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, ok := l.buckets[key]
+	return ok
 }
 
 // TestClientKey_StripsPort asserts the bucket key uses the host

@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -51,6 +52,13 @@ func TestWFHReport_NotifierBuildFailure_ExitsNonZero(t *testing.T) {
 // The status itself is not asserted: the settlement decides it from the
 // day's coverage, and that depends on the date the test runs on.
 func TestWFHReport_WorkingNotifier_ReportsTheOutcome(t *testing.T) {
+	// The command reports WFH for TODAY, and a weekend day is
+	// refused: there is no on-site capacity to consume on a day the
+	// office is closed.
+	if now := time.Now().UTC().Weekday(); now == time.Saturday || now == time.Sunday {
+		t.Skip("wfh report refuses weekends; test requires today to be a business day")
+	}
+
 	bin := buildCLI(t)
 	dbPath := migratedDBPath(t)
 

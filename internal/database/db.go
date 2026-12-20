@@ -203,6 +203,20 @@ func forceWALSiblings(sqlDB *sql.DB) error {
 	return sqlDB.QueryRowContext(context.Background(), "SELECT 1").Scan(&one)
 }
 
+// Open opens the database at path without touching the schema.
+//
+// Only the server may migrate. A CLI command that advanced the
+// schema would break a running server — the old binary does not know
+// the new columns, so its queries fail ("no such column: ...") and
+// every page 500s until the server is restarted — and two processes
+// migrating at the same time leave the schema dirty, with the loser
+// exiting 1. The other commands open the database as it is: a pending
+// migration is the server's business, and a dirty schema must not
+// stop a read-only command.
+func Open(path string) (*DB, error) {
+	return open(path)
+}
+
 func New(path string) (*DB, error) {
 	db, err := open(path)
 	if err != nil {

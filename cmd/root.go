@@ -165,8 +165,9 @@ func Execute() {
 		os.Exit(1)
 	}
 
-	// Initialize database
-	db, err := database.New(dbFile)
+	// Open the database. Only the server migrates it — every other
+	// command opens the database as it is.
+	db, err := openCommandDatabase(dbFile, command)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
@@ -197,6 +198,32 @@ func Execute() {
 		fmt.Fprintf(os.Stderr, "Unknown command: %s\n", command)
 		os.Exit(1)
 	}
+}
+
+// openCommandDatabase opens the database for a CLI command.
+//
+// Only the server migrates. A command that advanced the schema would
+// break a running server: the old binary's queries then fail ("no
+// such column: ...") and every leave page 500s until the server is
+// restarted. It also races the server's own migration — the server
+// and a cron backup starting in the same second both call migrate
+// Up, and the loser sees a dirty schema and exits 1.
+//
+// The other commands open the database as it is: a pending migration
+// is the server's business, and a dirty schema must not stop a
+// read-only command from running.
+func openCommandDatabase(dbFile, command string) (*database.DB, error) {
+	if isServeCommand(command) {
+		return database.New(dbFile)
+	}
+	return database.Open(dbFile)
+}
+
+// isServeCommand reports whether the parsed command starts the
+// server. Kong spells it "serve" or "serve <port>" depending on
+// whether the port argument was given.
+func isServeCommand(command string) bool {
+	return command == "serve" || command == "serve <port>"
 }
 
 func serveCommand(ctx context.Context, db *database.DB) {

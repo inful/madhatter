@@ -123,7 +123,8 @@ func TestICalGenerator_AddLeaveEvent(t *testing.T) {
 	startDate := time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC)
 	endDate := time.Date(2026, 1, 22, 0, 0, 0, 0, time.UTC)
 
-	err := generator.AddLeaveEvent("John Doe", "vacation", startDate, endDate)
+	err := generator.AddLeaveEventWithSnapshot("leave-1", "John Doe", "vacation", startDate, endDate,
+		&presenceSnapshot{Date: startDate.Format("2006-01-02")})
 	require.NoError(t, err)
 
 	icalStr, err := generator.Serialize()
@@ -137,7 +138,8 @@ func TestICalGenerator_AddHoliday(t *testing.T) {
 	generator := NewICalGenerator()
 
 	holidayDate := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	err := generator.AddHoliday("New Year", holidayDate)
+	err := generator.AddHolidayWithSnapshot("New Year", holidayDate,
+		&presenceSnapshot{Date: holidayDate.Format("2006-01-02")})
 	require.NoError(t, err)
 
 	icalStr, err := generator.Serialize()
@@ -367,12 +369,14 @@ func TestICalGenerator_ComplexScenario(t *testing.T) {
 	// Add a leave event
 	startDate := time.Date(2026, 1, 17, 0, 0, 0, 0, time.UTC)
 	endDate := time.Date(2026, 1, 19, 0, 0, 0, 0, time.UTC)
-	err = generator.AddLeaveEvent("Charlie", "sick", startDate, endDate)
+	err = generator.AddLeaveEventWithSnapshot("leave-2", "Charlie", "sick", startDate, endDate,
+		&presenceSnapshot{Date: startDate.Format("2006-01-02")})
 	require.NoError(t, err)
 
 	// Add a holiday
 	holidayDate := time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC)
-	err = generator.AddHoliday("Company Holiday", holidayDate)
+	err = generator.AddHolidayWithSnapshot("Company Holiday", holidayDate,
+		&presenceSnapshot{Date: holidayDate.Format("2006-01-02")})
 	require.NoError(t, err)
 
 	// Serialize and verify
@@ -400,7 +404,8 @@ func TestICalGenerator_LeaveEventAllDay(t *testing.T) {
 	startDate := time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC)
 	endDate := time.Date(2026, 1, 22, 0, 0, 0, 0, time.UTC)
 
-	err := generator.AddLeaveEvent("John Doe", "vacation", startDate, endDate)
+	err := generator.AddLeaveEventWithSnapshot("leave-1", "John Doe", "vacation", startDate, endDate,
+		&presenceSnapshot{Date: startDate.Format("2006-01-02")})
 	require.NoError(t, err)
 
 	icalStr, err := generator.Serialize()
@@ -416,7 +421,8 @@ func TestICalGenerator_HolidayAllDay(t *testing.T) {
 	generator := NewICalGenerator()
 
 	holidayDate := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	err := generator.AddHoliday("New Year", holidayDate)
+	err := generator.AddHolidayWithSnapshot("New Year", holidayDate,
+		&presenceSnapshot{Date: holidayDate.Format("2006-01-02")})
 	require.NoError(t, err)
 
 	icalStr, err := generator.Serialize()
@@ -433,12 +439,14 @@ func TestICalGenerator_TransparencySettings(t *testing.T) {
 	// Add leave event (should be opaque - busy time)
 	startDate := time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC)
 	endDate := time.Date(2026, 1, 22, 0, 0, 0, 0, time.UTC)
-	err := generator.AddLeaveEvent("John Doe", "vacation", startDate, endDate)
+	err := generator.AddLeaveEventWithSnapshot("leave-1", "John Doe", "vacation", startDate, endDate,
+		&presenceSnapshot{Date: startDate.Format("2006-01-02")})
 	require.NoError(t, err)
 
 	// Add holiday (should be transparent - free time)
 	holidayDate := time.Date(2026, 1, 21, 0, 0, 0, 0, time.UTC)
-	err = generator.AddHoliday("Company Holiday", holidayDate)
+	err = generator.AddHolidayWithSnapshot("Company Holiday", holidayDate,
+		&presenceSnapshot{Date: holidayDate.Format("2006-01-02")})
 	require.NoError(t, err)
 
 	icalStr, err := generator.Serialize()
@@ -573,7 +581,8 @@ func TestAddLeaveEvent_DefaultTemplateMatchesExistingOutput(t *testing.T) {
 	require.NoError(t, err)
 
 	date := time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, g.AddLeaveEvent("Alice", "vacation", date, date))
+	require.NoError(t, g.AddLeaveEventWithSnapshot("leave-3", "Alice", "vacation", date, date,
+		&presenceSnapshot{Date: date.Format("2006-01-02")}))
 	out, err := g.Serialize()
 	require.NoError(t, err)
 	assert.Contains(t, out, "Vacation leave for Alice")
@@ -587,7 +596,8 @@ func TestAddLeaveEvent_GenericTypeDoesNotStutter(t *testing.T) {
 	require.NoError(t, err)
 
 	date := time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, g.AddLeaveEvent("Alice", "leave", date, date))
+	require.NoError(t, g.AddLeaveEventWithSnapshot("leave-4", "Alice", "leave", date, date,
+		&presenceSnapshot{Date: date.Format("2006-01-02")}))
 	out, err := g.Serialize()
 	require.NoError(t, err)
 	assert.Contains(t, out, "SUMMARY:Alice - Leave")
@@ -610,7 +620,7 @@ func TestAddLeaveEvent_TemplateOverride_AppliesToDescription(t *testing.T) {
 
 	snap := &presenceSnapshot{Date: "2026-06-10", TotalActive: 7}
 	date := time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, g.AddLeaveEventWithSnapshot("Alice", "Vacation", date, date, snap))
+	require.NoError(t, g.AddLeaveEventWithSnapshot("leave-5", "Alice", "Vacation", date, date, snap))
 
 	out, err := g.Serialize()
 	require.NoError(t, err)
@@ -622,7 +632,8 @@ func TestAddHoliday_DefaultTemplateMatchesExistingOutput(t *testing.T) {
 	require.NoError(t, err)
 
 	date := time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, g.AddHoliday("Constitution Day", date))
+	require.NoError(t, g.AddHolidayWithSnapshot("Constitution Day", date,
+		&presenceSnapshot{Date: date.Format("2006-01-02")}))
 	out, err := g.Serialize()
 	require.NoError(t, err)
 	assert.Contains(t, out, "Support rota is not scheduled on this day")

@@ -266,6 +266,7 @@ At least one provider must be configured for production authentication.
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `HOLIDAY_URLS` | none | Comma-separated holiday iCal feed URLs. If unset, holiday support is effectively disabled. |
+| `HOLIDAY_WORKING_DATES` | none | Comma-separated dates that are working days even when a holiday feed lists them (e.g. `12-24, 12-31`). `MM-DD` applies to that day in every year; `YYYY-MM-DD` applies to that date only. A listed date gets a duty row, no "Office Closed" event and no holiday badge. Invalid entries are logged and skipped. |
 | `MIGRATIONS_PATH` | auto-detected | Optional absolute or relative path to the migrations directory. If unset, the app searches common repo-relative locations, and falls back to the migrations compiled into the binary. |
 | `DATABASE_PATH` | `support_rota.db` in the working directory | The SQLite database file to open. A path that does not exist is a **hard error**: the app refuses to create an empty database at a named path, because an empty rota looks exactly like data loss while the real database sits untouched next to it. Create the file (and make it writable by the app's user) before pointing `DATABASE_PATH` at it. |
 

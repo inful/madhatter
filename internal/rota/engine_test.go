@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/holiday"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -148,6 +149,47 @@ func TestEngine_GenerateSchedule_EmptyTeam(t *testing.T) {
 	err := engine.GenerateSchedule(ctx, startDate, endDate)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "no active team members")
+}
+
+// TestEngine_GenerateSchedule_WorkingDateGetsADutyRow pins that a
+// date the holiday feed calls a holiday still gets a duty row when the
+// operator declared it a working day.
+//
+// The public feed calls 24 and 31 December holidays; the workplace
+// works them, so the rota must hand out duty on them.
+func TestEngine_GenerateSchedule_WorkingDateGetsADutyRow(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	_, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	day := time.Date(2024, 1, 9, 0, 0, 0, 0, time.UTC) // A Tuesday the feed calls a holiday.
+	engine := NewEngine(db)
+
+	feed := holiday.NewStore()
+	feed.UpdateFeed("https://national", []holiday.Holiday{{Date: "2024-01-09", Name: "Feed Holiday"}})
+	engine.SetHolidayChecker(func(d time.Time) bool {
+		return feed.IsHoliday(d.Format(time.DateOnly))
+	})
+
+	require.NoError(t, engine.GenerateSchedule(ctx, day, day))
+	assignments, err := db.GetAssignmentsByDateRange(ctx, "2024-01-09", "2024-01-09")
+	require.NoError(t, err)
+	require.Empty(t, assignments, "a holiday the feed lists carries no duty")
+
+	working := holiday.NewStore()
+	working.UpdateFeed("https://national", []holiday.Holiday{{Date: "2024-01-09", Name: "Feed Holiday"}})
+	working.SetWorkingDates(holiday.ParseWorkingDates("01-09"))
+	engine.SetHolidayChecker(func(d time.Time) bool {
+		return working.IsHoliday(d.Format(time.DateOnly))
+	})
+
+	require.NoError(t, engine.GenerateSchedule(ctx, day, day))
+	assignments, err = db.GetAssignmentsByDateRange(ctx, "2024-01-09", "2024-01-09")
+	require.NoError(t, err)
+	require.Len(t, assignments, 1, "a working day gets a duty row")
 }
 
 func TestEngine_AssignCoversForLeave_BasicCover(t *testing.T) {

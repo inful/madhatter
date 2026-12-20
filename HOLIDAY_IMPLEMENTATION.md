@@ -48,12 +48,38 @@ This implementation adds comprehensive holiday support to the support rota syste
 ```bash
 # Comma-separated list of iCal URLs
 HOLIDAY_URLS=https://www.officeholidays.com/subscribe/norway,https://www.officeholidays.com/subscribe/uk
+
+# Comma-separated dates that are working days even when a feed lists them
+HOLIDAY_WORKING_DATES=12-24,12-31
 ```
 
-The only holiday-related environment variable the application reads
-is `HOLIDAY_URLS`. The fetch interval and lookahead window are not
-exposed as env vars; the scheduler's behaviour is configured in code
-(see [`internal/holiday/scheduler.go`](../internal/holiday/scheduler.go)).
+`HOLIDAY_URLS` is the list of feeds to fetch. The fetch interval and
+lookahead window are not exposed as env vars; the scheduler's behaviour
+is configured in code (see
+[`internal/holiday/scheduler.go`](../internal/holiday/scheduler.go)).
+
+`HOLIDAY_WORKING_DATES` lists the dates that are working days even
+though a feed calls them holidays — Norway's 24 and 31 December are the
+motivating case. An `MM-DD` entry applies to that day in every year, a
+`YYYY-MM-DD` entry to that date only. A listed date behaves like an
+ordinary working day everywhere: the rota hands out duty on it, the
+calendar emits no "Office Closed" event, WFH is accepted on it and the
+dashboard shows no holiday badge. An entry that does not parse is
+logged and skipped — a typo must not stop the app from booting.
+
+The list is read at startup, so changing it needs a container restart.
+
+**After changing the list, the schedule may need regenerating.** The
+rota counts working days *through* the holiday checker
+(`workingDaysBetween`), and the R1 rotation is anchored on the
+persisted state, which sits about two weeks in the future. A date that
+becomes a working day inside the already-generated window is therefore
+backfilled by walking backwards from that anchor, and
+`GenerateMissingDays` preserves the rows that were computed under the
+old holiday set. The day gets a duty row, but the member on it is not
+necessarily the one the forward sequence would pick, and the rows
+written after the change point land a different number of slots round
+than the preserved rows.
 
 ### Example iCal URLs
 

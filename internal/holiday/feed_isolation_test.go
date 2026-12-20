@@ -120,6 +120,37 @@ func TestScheduler_SuccessfulFetchWaitsTheFullInterval(t *testing.T) {
 	})
 }
 
+// TestStore_WorkingDatesDropTheHoliday pins that a date the operator
+// declared a working day is not in the merged holiday set, while the
+// rest of the feed's holidays survive.
+//
+// The public holiday feed calls 24 and 31 December holidays. The
+// workplace works them, so they must not be skipped by the rota.
+func TestStore_WorkingDatesDropTheHoliday(t *testing.T) {
+	store := NewStore()
+	store.UpdateFeed("https://national", []Holiday{
+		{Date: "2026-12-24", Name: "Christmas Eve"},
+		{Date: "2026-12-25", Name: "Christmas Day"},
+	})
+	require.Equal(t, 2, store.GetCount())
+
+	store.SetWorkingDates(ParseWorkingDates("12-24"))
+
+	assert.False(t, store.IsHoliday("2026-12-24"), "a working day is not a holiday")
+	_, ok := store.GetHoliday("2026-12-24")
+	assert.False(t, ok)
+	assert.True(t, store.IsHoliday("2026-12-25"), "the other holidays of the feed survive")
+	assert.Equal(t, 1, store.GetCount(), "the count reflects the drop")
+
+	// A later fetch must not put the working day back.
+	store.UpdateFeed("https://national", []Holiday{
+		{Date: "2026-12-24", Name: "Christmas Eve"},
+		{Date: "2026-12-25", Name: "Christmas Day"},
+	})
+	assert.False(t, store.IsHoliday("2026-12-24"), "every rebuild drops the working day")
+	assert.Equal(t, 1, store.GetCount())
+}
+
 // TestStore_RetainFeedsDropsTheRemovedFeeds pins that a URL removed
 // from HOLIDAY_URLS stops contributing holidays.
 func TestStore_RetainFeedsDropsTheRemovedFeeds(t *testing.T) {

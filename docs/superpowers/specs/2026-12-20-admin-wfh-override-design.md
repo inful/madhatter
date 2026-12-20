@@ -72,6 +72,7 @@ So today the only fix is SQL against the database file, with no audit trail.
 | An admin-set day and the leave floor | The leave floor must not withdraw it | The leave-approval path withdraws voluntary rows (`origin='ad_hoc'`/`'recurring'`) newest-settled-first, so an admin-set row (settled now) would be exactly the one it frees first. A correction the system undoes on the next leave approval is not a correction. The floor's withdrawal query therefore skips `is_admin_marked = 1`. The cost is stated plainly: an admin-set day can push the team below the on-site floor. |
 | A recurring row | Its `is_recurring` flag is preserved | The member's contract still holds that weekday. The admin's set puts the day back without rewriting the contract. |
 | Which members | The service accepts any existing member, including a deactivated one | The motivating case is a row left behind for someone who has since left. The form's dropdown lists active members; a row on the admin page carries the member and the date, so a departed member's dead row is still reachable through clear. |
+| What the admin list shows | A window of rows: the last 90 days and the next 90, in every state, minus the healthy recurring rows | The motivating case is a dead row (withdrawn or denied) left by an older version — and a dead **recurring** row is the most likely one, because the recurring materializer creates exactly those. Today the list hides them: `filterAdminActionable` drops past dates and recurring rows, so the row that took WFH away is invisible. The window is read from the database with `GetWFHRequestsByDateRange`, not from `GetAllWFHRequests`, so the page stays bounded. The healthy recurring rows stay hidden — they are the member's contract, the team page shows that, and there are many of them. |
 | The request horizon | Not bound by `WFH_REQUEST_HORIZON_DAYS` | That horizon is the member's submission rule. An admin recording reality is not a submission. The rota horizon still applies to what the calendar shows. |
 | The past-period purge | Stands | `Service.PurgePastPeriods` hard-deletes rows older than the previous quota period, so a correction to a date older than one period does not survive the next scheduler tick. The admin is fixing the recent past, not the archive. |
 
@@ -209,19 +210,24 @@ Set WFH
 2026-12-24   Ada Sørensen   WFH (admin)        [ Clear ]
 ```
 
-A cleared row does **not** vanish from the list: the admin page's filter
-(`filterAdminActionable`) hides past dates and recurring rows, not withdrawn ones, so a
-cleared row stays listed with its "Withdrawn" tag. If the list should instead show the
-dead rows — the withdrawn, denied and past ones — that is an open question below.
+A cleared row does **not** vanish from the list: with the window above, a withdrawn row
+stays listed with its "Withdrawn" tag until it falls out of the window.
 
-## Open question
+## The admin list
 
-**Should the admin page list the rows an admin needs to fix?** The motivating case is
-a dead row (withdrawn or denied) left by an older version. Today the filter hides past
-dates and recurring rows, and the list is `GetAllWFHRequests` — unbounded — so showing
-history means the page grows without limit unless it gets a window or a limit. The
-alternative is to leave the list as it is and reach the dead row by typing member and
-date into the set form.
+`filterAdminActionable` is replaced by a window filter:
+
+- the rows come from `GetWFHRequestsByDateRange` over `[today − 90 days, today + 90
+  days]`, so the database read is bounded rather than "every row ever";
+- every state is shown — approved, pending, denied, cancelled, withdrawn — because the
+  dead rows are the ones an admin needs to find;
+- the **healthy recurring rows** (approved *and* recurring) stay hidden. They are the
+  member's contractual days, there are many of them, and the team page is where the
+  contract belongs. A recurring row in any other state — withdrawn, denied — **is**
+  shown, because that is the dead row the motivating case is about.
+
+The page's existing pinning test (`internal/web/wfh_handlers_test.go:353`) changes
+with the filter.
 
 ## Tests
 

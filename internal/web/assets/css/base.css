@@ -475,7 +475,7 @@ body.is-login {
 }
 
 /* ============================================================
-   Christmas theme (1-25 December).
+   Christmas theme (18-24 December).
 
    The whole theme hangs off one .is-christmas class on
    <body>, which the base template adds while the seasonal
@@ -485,22 +485,6 @@ body.is-login {
 
    The palette is driven by the two --gradient-* custom
    properties base.css already defines. Re-pointing them
-   on .is-christmas re-skins the page background AND every
-   card header (both read the same variables), so the
-   festive palette costs two declarations instead of a
-   duplicated gradient.
-   ============================================================ */
-/* ============================================================
-   Christmas theme (1-25 December).
-
-   The whole theme hangs off one .is-christmas class on
-   <body>, which the base template adds while the seasonal
-   gate is open (CHRISTMAS_THEME_ENABLED, default on). Every
-   rule below is scoped to that class, so the rest of the
-   year renders exactly as it always has.
-
-   The palette is driven by the two --gradient-* custom
-   properties base.html already defines. Re-pointing them
    on .is-christmas re-skins the page background AND every
    card header (both read the same variables), so the
    festive palette costs two declarations instead of a

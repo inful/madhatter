@@ -100,7 +100,7 @@ func parseTemplates() (*pageTemplates, error) {
 		// xmasTheme reports whether the festive theme applies to
 		// the page being rendered: the operator gate
 		// (CHRISTMAS_THEME_ENABLED, resolved once at construction
-		// above, default on) AND the calendar window (1-25
+		// above, default on) AND the calendar window (18-24
 		// December inclusive). The argument is the page's
 		// YYYY-MM-DD "today" — the same value the current-day
 		// meta tag carries. An unparseable value falls back to

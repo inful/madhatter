@@ -146,6 +146,15 @@ func (w *Worker) drain(ctx context.Context) {
 // dispatch handles a single outbox row: look up the channel, call
 // Send, and update the row's status/attempts accordingly.
 func (w *Worker) dispatch(ctx context.Context, row database.OutboxEntry) {
+	// The message already went out on an earlier attempt; only the
+	// bookkeeping is left. Sending it again would deliver the same
+	// notification twice, and a delivered message must not be
+	// dead-lettered either.
+	if w.wasDelivered(row.ID) {
+		w.markDelivered(ctx, row.ID)
+		return
+	}
+
 	ch, ok := w.resolver.Resolve(row.Channel)
 	if !ok {
 		// Unknown channel; mark dead immediately. This shouldn't
@@ -158,14 +167,6 @@ func (w *Worker) dispatch(ctx context.Context, row database.OutboxEntry) {
 			slog.String("id", row.ID),
 			slog.String("channel", row.Channel),
 		)
-		return
-	}
-
-	// The message already went out on an earlier attempt; only the
-	// bookkeeping is left. Sending it again would deliver the same
-	// notification twice.
-	if w.wasDelivered(row.ID) {
-		w.markDelivered(ctx, row.ID)
 		return
 	}
 

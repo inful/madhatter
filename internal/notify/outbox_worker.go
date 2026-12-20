@@ -2,12 +2,14 @@ package notify
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"math"
 	"sync"
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/errreport"
 	"github.com/inful/madhatter/internal/notify/channels"
 )
 
@@ -99,6 +101,11 @@ func NewWorker(db *database.DB, resolver channelResolver, cfg OutboxConfig, logg
 // Run is intended to be launched in a goroutine by the server at
 // startup. Cancellation via ctx is the only shutdown signal.
 func (w *Worker) Run(ctx context.Context) {
+	// A panic in the worker takes the process down. It is reported
+	// first, so the tracker sees the crash the orchestrator restarts
+	// the container for.
+	defer errreport.ReportPanic(ctx)
+
 	ticker := time.NewTicker(w.cfg.PollInterval)
 	defer ticker.Stop()
 
@@ -189,7 +196,7 @@ func (w *Worker) dispatch(ctx context.Context, row database.OutboxEntry) {
 
 	// Transient failure: increment attempts and reschedule with
 	// exponential backoff. If attempts has hit the max, mark dead.
-	w.reschedule(ctx, row, row.Attempts+1, err.Error())
+	w.reschedule(ctx, row, row.Attempts+1, err)
 }
 
 // markDelivered writes the bookkeeping for a row whose message went
@@ -240,7 +247,8 @@ func (w *Worker) retryUnmarked(ctx context.Context) {
 //
 // It is used when the send failed. A send that worked is never
 // rescheduled — see markDelivered.
-func (w *Worker) reschedule(ctx context.Context, row database.OutboxEntry, attempts int, reason string) {
+func (w *Worker) reschedule(ctx context.Context, row database.OutboxEntry, attempts int, err error) {
+	reason := err.Error()
 	if attempts >= w.cfg.MaxAttempts {
 		_ = w.db.MarkOutboxDead(ctx, row.ID, reason, time.Now())
 		// A dead row is a notification that will not be delivered —
@@ -254,6 +262,10 @@ func (w *Worker) reschedule(ctx context.Context, row database.OutboxEntry, attem
 			slog.Int("attempts", attempts),
 			slog.String("err", reason),
 		)
+		// The dead transition is the event. The intermediate retries
+		// are not reported: each of them is retried with a backoff,
+		// and reporting every attempt would flood the tracker.
+		errreport.Capture(ctx, fmt.Errorf("notification not delivered: %w", err))
 		return
 	}
 	next := w.computeNextAttempt(attempts)

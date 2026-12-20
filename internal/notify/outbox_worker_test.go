@@ -13,7 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/errreport"
 	"github.com/inful/madhatter/internal/notify/channels"
+	"github.com/inful/madhatter/internal/testutil"
 )
 
 // workerFakeChannel is a channels.Channel for the worker tests. It
@@ -61,6 +63,49 @@ func enqueueSampleOutbox(t *testing.T, db *database.DB) {
 	_, err := db.EnqueueOutboxEntry(context.Background(),
 		"test.event", "test", "alice@example.com", "Recipient", "hi", "hello", "")
 	require.NoError(t, err)
+}
+
+// TestWorker_DeadRowIsReported_IntermediateRetryIsNot pins which
+// of the two failures of a notification reaches the tracker.
+//
+// Every failed attempt is retried with a backoff, so reporting each
+// one would flood the tracker. The dead transition — the row that
+// will never be delivered — is the event.
+func TestWorker_DeadRowIsReported_IntermediateRetryIsNot(t *testing.T) {
+	tracker, dsn := testutil.NewFakeTracker(t)
+	t.Setenv("SENTRY_DSN", dsn)
+	require.NoError(t, errreport.Init())
+	t.Cleanup(func() {
+		t.Setenv("SENTRY_DSN", "")
+		require.NoError(t, errreport.Init())
+	})
+
+	db, cleanup := setupNotifyDB(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	enqueueSampleOutbox(t, db)
+	row := database.OutboxEntry{ID: mustFirstOutboxID(t, db), Channel: "test"}
+
+	worker := NewWorker(db, NewStaticResolver(&workerFakeChannel{name: "test"}), OutboxConfig{
+		PollInterval: time.Second,
+		MaxAttempts:  3,
+		BackoffBase:  time.Millisecond,
+	}, nil)
+
+	// An intermediate retry is not an event.
+	worker.reschedule(ctx, row, 1, errors.New("simulated failure"))
+	tracker.Flush()
+	assert.Empty(t, tracker.Received(),
+		"an intermediate retry must not be reported")
+
+	// The dead transition is.
+	worker.reschedule(ctx, row, 3, errors.New("simulated failure"))
+	tracker.Flush()
+	envelopes := tracker.Received()
+	require.Len(t, envelopes, 1, "the dead transition must produce exactly one event")
+	assert.Contains(t, envelopes[0], "simulated failure",
+		"the event must carry the send error")
 }
 
 // TestWorker_Success_MarksRowSent uses synctest to advance fake time

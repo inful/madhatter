@@ -9,15 +9,18 @@
 // as it did before: no network calls, no goroutines, no allocations
 // beyond a context value.
 //
-// The scope is the request path only. A panic in a background worker
-// (the WFH settlement scheduler, the holiday fetcher, the session
-// and leave cleanup tasks, the notification worker) takes the
-// process down, the orchestrator restarts the container, and the
-// failure is loud — recovering it would instead leave the worker
-// silently stopped, which is a worse failure than the crash it
-// replaces. What the request path needs is the opposite: a failed
-// request leaves the process healthy, so today it is only ever a
-// line in the log.
+// The request path is covered by the middleware below: a panic
+// anywhere under it is recovered, reported, and turned into a 500.
+//
+// The background workers — the WFH settlement scheduler, the holiday
+// fetcher, the session and leave cleanup tasks, the notification
+// worker — have no request to hang a scope on, so they report their
+// failures with Capture next to the log line they already write. A
+// panic in a worker still takes the process down, the orchestrator
+// restarts the container, and the failure is loud: recovering it
+// would instead leave the worker silently stopped, which is a worse
+// failure than the crash it replaces. ReportPanic reports the panic
+// and re-raises it, so the tracker sees the crash too.
 package errreport
 
 import (
@@ -59,8 +62,13 @@ type flagKey struct{}
 // reported. It is shared by pointer through the request context so
 // the handler that reports its own error and the middleware that
 // checks the response status agree on a single event per failure.
+//
+// It is atomic because a background worker can capture with the
+// request's context — the manual holiday refresh runs after the
+// request that asked for it has returned — and the middleware reads
+// the flag in the request's own goroutine.
 type reportFlag struct {
-	reported bool
+	reported atomic.Bool
 }
 
 // Init initializes error reporting from the environment.
@@ -151,7 +159,7 @@ func Middleware(next http.Handler) http.Handler {
 				http.Error(recorder, "Internal server error.", http.StatusInternalServerError)
 				return
 			}
-			if recorder.status >= http.StatusInternalServerError && !flag.reported {
+			if recorder.status >= http.StatusInternalServerError && !flag.reported.Load() {
 				report(ctx, fmt.Errorf("HTTP %d response", recorder.status), flag)
 			}
 		}(ctx)
@@ -175,11 +183,24 @@ func Capture(ctx context.Context, err error) {
 	report(ctx, err, flag)
 }
 
+// ReportPanic reports a panic and re-panics, so a worker still takes
+// the process down — the crash is the louder failure — but the tracker
+// also sees it. Use it as the first defer in a worker goroutine.
+//
+// The context carries no request scope (a background goroutine has no
+// request), so the capture falls back to the current hub.
+func ReportPanic(ctx context.Context) {
+	if r := recover(); r != nil {
+		Capture(ctx, fmt.Errorf("panic: %v\n%s", r, debug.Stack()))
+		panic(r)
+	}
+}
+
 // report sends err to the tracker and marks the request as reported.
 // It is the single place that talks to the SDK.
 func report(ctx context.Context, err error, flag *reportFlag) {
 	if flag != nil {
-		flag.reported = true
+		flag.reported.Store(true)
 	}
 	if !Enabled() {
 		return

@@ -17,7 +17,7 @@ A comprehensive support duty management system with automatic scheduling, leave 
 - **Birthday celebrations** ([issue #60](https://github.com/inful/madhatter/issues/60)): Optional birthdates trigger a 🎂 banner (any active birthday in the next 7 days) and a one-time confetti blast (exact day). Year is stored but never reaches the calendar. Gated by `BIRTHDAY_CONFETTI_ENABLED`, respects `prefers-reduced-motion: reduce`.
 - **Fun effects on the dashboard** ([issue #59](https://github.com/inful/madhatter/issues/59)): Confetti burst when the full team is on-site, December snow, autumnal-equinox falling leaves. Each has its own operator gate (`CONFETTI_ENABLED`, `SNOW_ENABLED`, `LEAVES_ENABLED`). All respect `prefers-reduced-motion: reduce`.
 - **Christmas theme**: From 18 to 24 December MadHatter dresses up — every page (dashboard, team, leave, swaps, WFH, calendar, login) turns green and cranberry, gold accents the card rims and buttons, snow falls across the screen, the top hat becomes a Santa hat, and a "Merry Christmas" banner greets you on every page. The window is calendar-driven, so it switches itself off on the 25th. Gated by `CHRISTMAS_THEME_ENABLED`; respects `prefers-reduced-motion: reduce`.
-- **Error reporting**: Panics, 5xx responses and server errors are reported to a Sentry-compatible tracker (Sentry or a self-hosted Rustrak) with the request that failed and the internal cause. Off unless `SENTRY_DSN` is set. See [Error reporting](#error-reporting).
+- **Error reporting**: Panics, 5xx responses and server errors are reported to a Sentry-compatible tracker (Sentry or a self-hosted Rustrak) with the request that failed and the internal cause. The background workers' failures and panics are reported too. Off unless `SENTRY_DSN` is set. See [Error reporting](#error-reporting).
 
 ### User Interface
 - **Web dashboard**: HTMX-based responsive server-side-rendered UI (no SPA framework).
@@ -315,16 +315,17 @@ What is reported (see [`internal/errreport/errreport.go`](internal/errreport/err
 - **Server errors from the web layer** with the *internal* cause attached
   (the constraint name, the query), which the public response
   deliberately does not carry.
+- **Failures of the background workers**: the holiday feed fetch, the WFH
+  settlement and its past-period purge, the session cleanup and the
+  notification that exhausted its attempts. Each reports the error it
+  already logs.
+- **Panics in the background workers**: reported with their stack and
+  then re-raised, so the worker still takes the process down — a silently
+  stopped worker is the worse failure — but the tracker sees the crash
+  the orchestrator restarts the container for.
 
 Exactly one event is produced per failure — a handler that reported its
 own error is not reported again by the status check.
-
-The scope is the request path only. A panic in a background worker (the
-WFH settlement scheduler, the holiday fetcher, the session and leave
-cleanup tasks, the notification worker) takes the process down, the
-orchestrator restarts the container, and the failure is loud; recovering
-it would instead leave the worker silently stopped, which is worse than
-the crash it replaces.
 
 #### Rate limiting
 

@@ -89,10 +89,10 @@ on tag builds.
 #### 2. Start Web Server
 ```bash
 # Production mode (requires OAuth configuration)
-./support-rota serve --port 8080
+./support-rota serve 8080
 
 # Development mode (no OAuth setup required)
-./support-rota serve --port 8080 --development
+./support-rota serve 8080 --development
 ```
 
 #### 3. Access the Interface
@@ -239,7 +239,7 @@ At least one provider must be configured for production authentication.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `MEETINGS_TIMEZONE` | `Europe/Oslo` | Used when generating meeting events. Invalid values fall back to `Europe/Oslo`. |
+| `MEETINGS_TIMEZONE` | `Europe/Oslo` | Used when generating meeting events. An invalid value falls back to **UTC**, not to `Europe/Oslo` — check the spelling of the zone if the meetings land an hour off. The zone database travels inside the binary, so the zone resolves the same way in the container and on a host without a system tzdata package. |
 | `MEETINGS_TEAMS_URL` | none | Teams join URL included in meeting events. |
 | `MEETINGS_TEMPLATE_TEXT_PATH` | built-in template | Optional text/template override for meeting descriptions. |
 | `MEETINGS_TEMPLATE_HTML_PATH` | built-in template | Optional html/template override for meeting descriptions. |
@@ -266,7 +266,8 @@ At least one provider must be configured for production authentication.
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `HOLIDAY_URLS` | none | Comma-separated holiday iCal feed URLs. If unset, holiday support is effectively disabled. |
-| `MIGRATIONS_PATH` | auto-detected | Optional absolute or relative path to the migrations directory. If unset, the app searches common repo-relative locations. |
+| `MIGRATIONS_PATH` | auto-detected | Optional absolute or relative path to the migrations directory. If unset, the app searches common repo-relative locations, and falls back to the migrations compiled into the binary. |
+| `DATABASE_PATH` | `support_rota.db` in the working directory | The SQLite database file to open. A path that does not exist is a **hard error**: the app refuses to create an empty database at a named path, because an empty rota looks exactly like data loss while the real database sits untouched next to it. Create the file (and make it writable by the app's user) before pointing `DATABASE_PATH` at it. |
 
 #### Notifications
 
@@ -479,7 +480,7 @@ Back-to-work checklist: https://handbook.example.com/back-to-work
 ### Development Mode
 For local development without OAuth setup:
 ```bash
-./support-rota serve --port 8080 --development
+./support-rota serve 8080 --development
 ```
 This uses a fake OAuth provider that automatically creates an admin user.
 
@@ -562,12 +563,23 @@ The full route table is in [`internal/web/routes.go`](internal/web/routes.go) �
 
 ## CLI Commands
 
+### Version
+```bash
+./support-rota version
+```
+Prints the build identity (version, commit, build time) the release
+pipeline injects through ldflags. It touches no state — it does not
+open the database — so it is safe to run anywhere.
+
 ### Server
 ```bash
-./support-rota serve --port 8080
-./support-rota serve --port 8080 --development
-./support-rota serve --port 8080 --reassign-covers=false   # skip the startup cover-reassignment
+./support-rota serve 8080
+./support-rota serve 8080 --development
+./support-rota serve 8080 --reassign-covers=false   # skip the startup cover-reassignment
 ```
+
+The port is a positional argument, not a flag: `serve --port 8080`
+is an error ("unknown flag --port").
 
 ### Team Management
 ```bash
@@ -585,6 +597,11 @@ The full route table is in [`internal/web/routes.go`](internal/web/routes.go) �
 ./support-rota schedule generate <YYYY-MM-DD> <YYYY-MM-DD>
 ./support-rota schedule view <YYYY-MM-DD>
 ```
+
+`schedule generate` refuses a range longer than a year, and a range
+that ends before it starts: the engine writes one assignment per day,
+so an unbounded range fills the rota with years nobody asked for. A
+refused range exits 1 with the reason and writes nothing.
 
 ### Calendar
 ```bash
@@ -675,8 +692,28 @@ Sample output on a healthy database:
 Database: support_rota.db
   Applied version: 29
   Dirty:           false
-  Latest on disk:  29
-  Pending:         0
+  Latest known:    34
+  Pending:         5
+  Migration set:   migrations/ directory
+```
+
+`Latest known` and `Pending` are counted against the migration set the
+server will apply: the files in the `migrations/` directory next to
+the binary when there is one, the set compiled **into** the binary
+otherwise. The release tarball ships the binary alone — the
+migrations travel inside it — so a tarball install reports:
+
+```
+Database: support_rota.db
+  Applied version: 29
+  Dirty:           false
+  Latest known:    34
+  Pending:         5
+  Migration set:   embedded in the binary
+
+The release tarball ships its migrations inside the binary:
+there is no migrations/ directory next to the binary, so the
+server applies the embedded set.
 ```
 
 When the database is dirty the command prints a recovery hint with the SQL to clear the flag:
@@ -685,8 +722,9 @@ When the database is dirty the command prints a recovery hint with the SQL to cl
 Database: support_rota.db
   Applied version: 24
   Dirty:           true
-  Latest on disk:  29
-  Pending:         0
+  Latest known:    34
+  Pending:         10
+  Migration set:   migrations/ directory
 
 WARNING: the database is in a dirty state. golang-migrate
 refuses to advance past a dirty schema; inspect the failing
@@ -814,10 +852,48 @@ All three paths produce a file you can drop onto the restore page (web UI or CLI
 ### Single Binary
 ```bash
 go build -o support-rota
-./support-rota serve --port 8080
+./support-rota serve 8080
 ```
 
 ### Docker
+
+The published image is `ghcr.io/inful/madhatter:<version>`. Its
+entry point is the server, so the container needs no command:
+
+```bash
+# The database lives in the container's working directory unless
+# DATABASE_PATH says otherwise. A named volume keeps it across
+# restarts and upgrades.
+docker run -d --name madhatter \
+  -p 8080:8080 \
+  -e SESSION_SECRET="$(openssl rand -base64 32)" \
+  -e TOKEN_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
+  -v madhatter-data:/home/madhatter \
+  ghcr.io/inful/madhatter:latest
+```
+
+To keep the database on the host, point `DATABASE_PATH` at it. The
+file has to exist before the container starts — the app refuses to
+create an empty database at a named path — and it has to be writable
+by the container's unprivileged user (uid 100, gid 101 in the
+published image):
+
+```bash
+sudo mkdir -p /srv/madhatter
+sudo touch /srv/madhatter/support_rota.db
+sudo chown 100:101 /srv/madhatter/support_rota.db
+
+docker run -d --name madhatter \
+  -p 8080:8080 \
+  -e DATABASE_PATH=/data/support_rota.db \
+  -e SESSION_SECRET="$(openssl rand -base64 32)" \
+  -e TOKEN_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
+  -v /srv/madhatter:/data \
+  ghcr.io/inful/madhatter:latest
+```
+
+Building an image from source:
+
 ```dockerfile
 FROM golang:1.25-alpine AS builder
 WORKDIR /app
@@ -827,7 +903,8 @@ RUN go build -o support-rota
 FROM alpine:latest
 COPY --from=builder /app/support-rota /usr/local/bin/
 EXPOSE 8080
-CMD ["support-rota", "serve", "--port", "8080"]
+ENTRYPOINT ["/usr/local/bin/support-rota", "serve"]
+CMD ["8080"]
 ```
 
 ### Systemd Service
@@ -840,7 +917,7 @@ After=network.target
 Type=simple
 User=supportrota
 WorkingDirectory=/opt/support-rota
-ExecStart=/opt/support-rota/support-rota serve --port 8080
+ExecStart=/opt/support-rota/support-rota serve 8080
 Restart=always
 
 [Install]

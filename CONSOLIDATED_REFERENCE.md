@@ -132,11 +132,11 @@ and quotas are unchanged.
 - `POST /api/v1/schedule/generate` - Generate schedule for date range
 
 ### Calendar
-- `POST /api/v1/calendar/subscribe` - Create calendar subscription
-- `GET /api/v1/calendar/{token}/ics` - Get ICS calendar feed
+- `POST /api/v1/calendar/subscribe` - Create calendar subscription. For a non-admin, `member_id` is ignored and the subscription is created for the caller — the ICS feed is public, so the token is a read key. `calendar_url` uses the origin of the request (Host / `X-Forwarded-*`), not a hardcoded host.
+- `GET /api/v1/calendar/{token}/ics` - Get ICS calendar feed (public; the token is the credential).
 
 ### WFH Management
-- `POST /api/v1/wfh` - Submit a WFH request (ad_hoc). Date in YYYY-MM-DD.
+- `POST /api/v1/wfh` - Submit a WFH request (ad_hoc). Date in YYYY-MM-DD. Refused with 503 when the WFH feature is off (`WFH_ENABLED=false`) — the horizon and the quota cannot be enforced then, so nothing is written.
 - `POST /api/v1/wfh/report-today` - Self-service "WFH today" for unforeseen circumstances.
 - `GET /api/v1/wfh` - List WFH requests. Regular users see their own; admins see all. Each row exposes an `origin` field with one of `ad_hoc`, `recurring`, `assigned`, `swap` so API consumers can distinguish self-requested days from system-assigned or peer-swapped rows.
 - `POST /api/v1/wfh/{id}/cancel` - Cancel an own pending WFH request.
@@ -155,10 +155,20 @@ and quotas are unchanged.
 
 ## CLI Commands
 
+### Version
+```bash
+# Print the build identity (version, commit, build time). Touches no
+# state — it does not open the database.
+./support-rota version
+```
+
 ### Server
 ```bash
-./support-rota serve --port 8080
+./support-rota serve 8080
 ```
+
+The port is a positional argument, not a flag: `serve --port 8080` is
+an error ("unknown flag --port").
 
 ### Team Management
 ```bash
@@ -183,6 +193,11 @@ and quotas are unchanged.
 # View schedule for specific date
 ./support-rota schedule view 2024-01-15
 ```
+
+`schedule generate` refuses a range longer than a year, and a range
+that ends before it starts: the engine writes one assignment per day,
+so an unbounded range fills the rota with years nobody asked for. A
+refused range exits 1 with the reason and writes nothing.
 
 ### Calendar
 ```bash
@@ -211,7 +226,7 @@ The cutoff defaults to the start of the previous quota period (computed from `WF
 # Print the database's migration state without applying pending migrations.
 ./support-rota migrate status
 ```
-Reads `support_rota.db` via `database/sql` directly (not `database.New`) so a dirty or pending schema never blocks the inspection. Reports the applied version, dirty flag, latest migration on disk, and the count of pending migrations. Migrations still auto-apply on every `serve` startup — this command is for diagnostics. When the database is dirty, the output includes the SQL to clear the flag.
+Reads `support_rota.db` via `database/sql` directly (not `database.New`) so a dirty or pending schema never blocks the inspection. Reports the applied version, dirty flag, the latest known migration, the count of pending migrations, and which migration set the count came from. That set is the files in the `migrations/` directory next to the binary when there is one, and the set compiled **into** the binary otherwise — the release tarball ships the binary alone, so the migrations travel inside it. Migrations still auto-apply on every `serve` startup — this command is for diagnostics. When the database is dirty, the output includes the SQL to clear the flag.
 
 ### Database Backup and Restore
 ```bash
@@ -454,10 +469,33 @@ go test -race ./...
 ### Single Binary
 ```bash
 go build -o support-rota
-./support-rota serve --port 8080
+./support-rota serve 8080
 ```
 
 ### Docker
+
+The published image's entry point is the server, so the container
+needs no command. The database lives in the container's working
+directory unless `DATABASE_PATH` says otherwise — and a
+`DATABASE_PATH` that does not exist is a hard error, so create the
+file (writable by the container's uid 100) before the container
+starts:
+
+```bash
+sudo mkdir -p /srv/madhatter
+sudo touch /srv/madhatter/support_rota.db
+sudo chown 100:101 /srv/madhatter/support_rota.db
+
+docker run -d --name madhatter \
+  -p 8080:8080 \
+  -e DATABASE_PATH=/data/support_rota.db \
+  -e SESSION_SECRET="$(openssl rand -base64 32)" \
+  -v /srv/madhatter:/data \
+  ghcr.io/inful/madhatter:latest
+```
+
+Building an image from source:
+
 ```dockerfile
 FROM golang:1.25-alpine AS builder
 WORKDIR /app
@@ -467,7 +505,8 @@ RUN go build -o support-rota
 FROM alpine:latest
 COPY --from=builder /app/support-rota /usr/local/bin/
 EXPOSE 8080
-CMD ["support-rota", "serve", "--port", "8080"]
+ENTRYPOINT ["/usr/local/bin/support-rota", "serve"]
+CMD ["8080"]
 ```
 
 ### Systemd Service
@@ -480,7 +519,7 @@ After=network.target
 Type=simple
 User=supportrota
 WorkingDirectory=/opt/support-rota
-ExecStart=/opt/support-rota/support-rota serve --port 8080
+ExecStart=/opt/support-rota/support-rota serve 8080
 Restart=always
 
 [Install]

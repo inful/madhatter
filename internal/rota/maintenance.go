@@ -35,7 +35,7 @@ func (sm *ScheduleMaintenance) SetHolidayChecker(checker HolidayChecker) {
 // This handles cases where assignments were deleted (e.g., team member removed).
 // Returns true if new assignments were created, false if schedule was already complete.
 func (sm *ScheduleMaintenance) EnsureSchedule(ctx context.Context) (bool, error) {
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	todayTime, err := time.Parse("2006-01-02", today)
 	if err != nil {
 		return false, fmt.Errorf("failed to parse today date: %w", err)
@@ -55,7 +55,7 @@ func (sm *ScheduleMaintenance) EnsureSchedule(ctx context.Context) (bool, error)
 // GetScheduleGap calculates the date range that needs assignments.
 // Returns start and end dates for the gap, or empty strings if no gap exists.
 func (sm *ScheduleMaintenance) GetScheduleGap(ctx context.Context) (string, string, error) {
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	todayTime, err := time.Parse("2006-01-02", today)
 	if err != nil {
 		return "", "", fmt.Errorf("failed to parse today date: %w", err)
@@ -300,6 +300,54 @@ func (sm *ScheduleMaintenance) HandleLeaveChange(ctx context.Context, leaveID st
 	return sm.engine.AssignCoversForActiveLeaves(ctx)
 }
 
+// HandleLeaveEdit reconciles the covers after a leave's dates moved.
+// The member is no longer away on the days the leave used to cover,
+// so the covers on those days are stale and must go — otherwise the
+// rota shows somebody covering a colleague who is at their desk. The
+// new days need covers, so the span of both windows is reconciled.
+//
+// oldStartDate and oldEndDate are the dates the leave had before the
+// edit (YYYY-MM-DD).
+func (sm *ScheduleMaintenance) HandleLeaveEdit(ctx context.Context, leaveID, oldStartDate, oldEndDate string) error {
+	leave, err := sm.db.GetLeaveByID(ctx, leaveID)
+	if err != nil {
+		return err
+	}
+
+	oldStart, err := time.Parse("2006-01-02", oldStartDate)
+	if err != nil {
+		return fmt.Errorf("failed to parse the old leave start date %q: %w", oldStartDate, err)
+	}
+	oldEnd, err := time.Parse("2006-01-02", oldEndDate)
+	if err != nil {
+		return fmt.Errorf("failed to parse the old leave end date %q: %w", oldEndDate, err)
+	}
+
+	// The span of the old and the new window: the covers on the days
+	// the leave used to cover are stale, and the covers on the new
+	// days are needed.
+	start, end := oldStart, oldEnd
+	if leave.StartDate.Before(start) {
+		start = leave.StartDate
+	}
+	if leave.EndDate.After(end) {
+		end = leave.EndDate
+	}
+
+	if err := sm.reconcileCoversForDateRange(ctx, start, end); err != nil {
+		return err
+	}
+
+	// Refill any day the stale cover left empty.
+	if _, err := sm.GenerateMissingDays(ctx, oldStart, oldEnd); err != nil {
+		return fmt.Errorf("failed to refill the old leave window: %w", err)
+	}
+
+	// Then assign the covers for the whole active leave set, walked
+	// in a defined order (see HandleLeaveChange).
+	return sm.engine.AssignCoversForActiveLeaves(ctx)
+}
+
 // HandleLeaveDelete deletes a leave record and restores the original schedule for
 // the affected date range. It must be called instead of deleting the record directly
 // so that orphaned cover/placeholder rows are cleaned up before GenerateMissingDays
@@ -351,58 +399,78 @@ func (sm *ScheduleMaintenance) reconcileCoversForDateRange(ctx context.Context, 
 	// Check each cover assignment
 	for i := range assignments {
 		assignment := &assignments[i]
-		if !assignment.IsCover || assignment.OriginalAssignmentID == nil {
+		if !assignment.IsCover {
 			continue
 		}
-
-		// Find the original assignment
-		originalMemberID := sm.findOriginalMemberID(assignments, assignment.OriginalAssignmentID)
-		if originalMemberID == "" {
+		if !coverIsStale(assignment, assignments, leaveIndex) {
 			continue
 		}
-
-		// Check if original person is still on leave for this date using preloaded index
-		membersOnDate := leaveIndex[assignment.Date]
-		onLeave := membersOnDate != nil && membersOnDate[originalMemberID]
-
-		// If not on leave (or leave is completed/deleted), remove the cover
-		if !onLeave {
-			if err := sm.db.DeleteRotaAssignment(ctx, assignment.ID); err != nil {
-				return fmt.Errorf("failed to remove stale cover %s: %w", assignment.ID, err)
-			}
+		if err := sm.db.DeleteRotaAssignment(ctx, assignment.ID); err != nil {
+			return fmt.Errorf("failed to remove stale cover %s: %w", assignment.ID, err)
 		}
 	}
 
 	return nil
 }
 
+// coverIsStale reports whether a cover row should go.
+//
+// A cover whose original assignment is gone — the member was deleted,
+// and the original row went with it (ON DELETE SET NULL) — can no
+// longer be matched to a leave. Nobody can tell it is stale, and the
+// gap filler sees the day as staffed, so it would never be filled.
+//
+// A cover whose original member is no longer away that day is stale
+// too: the cover was needed for an absence that is over.
+func coverIsStale(assignment *database.RotaAssignment, assignments []database.RotaAssignment, leaveIndex map[string]map[string]bool) bool {
+	if assignment.OriginalAssignmentID == nil {
+		return true
+	}
+
+	originalMemberID := findOriginalMemberID(assignments, assignment.OriginalAssignmentID)
+	if originalMemberID == "" {
+		return false
+	}
+
+	membersOnDate := leaveIndex[assignment.Date]
+	onLeave := membersOnDate != nil && membersOnDate[originalMemberID]
+	return !onLeave
+}
+
 func (sm *ScheduleMaintenance) buildLeaveIndex(ctx context.Context, startDate, endDate time.Time) (map[string]map[string]bool, error) {
 	leaveIndex := make(map[string]map[string]bool)
 
-	for current := startDate; !current.After(endDate); current = current.AddDate(0, 0, 1) {
-		dateStr := current.Format("2006-01-02")
-		leaves, err := sm.db.GetLeaveByDate(ctx, dateStr)
-		if err != nil {
-			return nil, fmt.Errorf("failed to load leaves for %s: %w", dateStr, err)
-		}
+	// One query for the whole window: the dashboard asks for this on
+	// every page view, and a query per day made it cost fourteen
+	// round-trips against the single SQLite writer.
+	leaves, err := sm.db.GetLeaveRecordsInRange(ctx,
+		startDate.Format("2006-01-02"), endDate.Format("2006-01-02"))
+	if err != nil {
+		return nil, fmt.Errorf("failed to load leaves for %s..%s: %w",
+			startDate.Format("2006-01-02"), endDate.Format("2006-01-02"), err)
+	}
 
-		if len(leaves) == 0 {
-			continue
+	for i := range leaves {
+		leave := &leaves[i]
+		// A leave covers every day from its start to its end, so it
+		// is indexed on each of them — the reconciler asks whether
+		// the member was away on the day of a cover.
+		for day := leave.StartDate; !day.After(leave.EndDate); day = day.AddDate(0, 0, 1) {
+			dateStr := day.Format("2006-01-02")
+			membersOnDate, ok := leaveIndex[dateStr]
+			if !ok {
+				membersOnDate = make(map[string]bool, len(leaves))
+				leaveIndex[dateStr] = membersOnDate
+			}
+			membersOnDate[leave.MemberID] = true
 		}
-
-		membersOnDate := make(map[string]bool, len(leaves))
-		for i := range leaves {
-			membersOnDate[leaves[i].MemberID] = true
-		}
-
-		leaveIndex[dateStr] = membersOnDate
 	}
 
 	return leaveIndex, nil
 }
 
 // findOriginalMemberID finds the member ID of the original assignment.
-func (sm *ScheduleMaintenance) findOriginalMemberID(assignments []database.RotaAssignment, originalAssignmentID *string) string {
+func findOriginalMemberID(assignments []database.RotaAssignment, originalAssignmentID *string) string {
 	if originalAssignmentID == nil {
 		return ""
 	}

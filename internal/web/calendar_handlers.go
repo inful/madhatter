@@ -256,9 +256,6 @@ func (h *Handler) buildSupportCalendarOptions(ctx context.Context) calendar.Supp
 		SupportDayLinks:                   calendar.ParseMeetingLinks(os.Getenv("SUPPORT_DAY_LINKS")),
 		WithAlarm:                         true,
 		ShuffleSeed:                       os.Getenv("SUPPORT_DAY_SHUFFLE_SEED"),
-		WFHMaterialiser:                   NewWFHMaterialiser(h.wfhService),
-		WFHAssigner:                       NewWFHAssigner(h.wfhService),
-		WFHCopresenceWriter:               NewWFHCopresenceWriter(h.wfhService),
 		HolidayLookup:                     h.holidayLookup,
 		SupportAssignmentTemplateTextPath: os.Getenv("SUPPORT_ASSIGNMENT_TEMPLATE_TEXT_PATH"),
 		SupportAssignmentTemplateHTMLPath: os.Getenv("SUPPORT_ASSIGNMENT_TEMPLATE_HTML_PATH"),
@@ -268,6 +265,15 @@ func (h *Handler) buildSupportCalendarOptions(ctx context.Context) calendar.Supp
 		HolidayTemplateHTMLPath:           os.Getenv("HOLIDAY_TEMPLATE_HTML_PATH"),
 		BirthdayTemplateTextPath:          os.Getenv("BIRTHDAY_TEMPLATE_TEXT_PATH"),
 		BirthdayTemplateHTMLPath:          os.Getenv("BIRTHDAY_TEMPLATE_HTML_PATH"),
+	}
+	if h.wfhService != nil {
+		// The wfh service satisfies the calendar's three narrow
+		// interfaces as it stands, so it is passed straight in. A nil
+		// service leaves the interfaces nil — the calendar then skips
+		// the hooks, as it did before.
+		opts.WFHMaterialiser = h.wfhService
+		opts.WFHAssigner = h.wfhService
+		opts.WFHCopresenceWriter = h.wfhService
 	}
 	if envutil.Bool("CALENDAR_BIRTHDAYS_ENABLED", true) {
 		if bdays, bErr := h.db.GetActiveMembersWithBirthdates(ctx); bErr != nil {

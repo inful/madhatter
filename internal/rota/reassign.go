@@ -99,6 +99,13 @@ func (sm *ScheduleMaintenance) ReassignCovers(ctx context.Context) (ReassignResu
 		return leaves[i].ID < leaves[j].ID
 	})
 
+	// The reassign pass keeps its rotation cursor on the shared
+	// Engine, so it runs under the same lock as the batch pass: two
+	// passes at once would interleave one cursor and the covers would
+	// depend on which one won the race.
+	sm.engine.walkMu.Lock()
+	defer sm.engine.walkMu.Unlock()
+
 	// Reset the in-memory reassign state so each run starts from a
 	// clean seed (index 0). Without this reset, a subsequent run
 	// would inherit the previous run's last-day state, and the

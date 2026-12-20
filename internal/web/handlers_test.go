@@ -1282,6 +1282,13 @@ func TestTemplatesHaveAccessibleTables(t *testing.T) {
 // internal/web/templates/ and fails on any inline handler attribute
 // so the regression is caught at `go test` time, not in production.
 //
+// It also fails on a <script> element with no src: an inline script
+// block is CSP-blocked exactly like an inline handler, and the
+// browser only says so in the console — the feature it drove simply
+// stops working. The WFH request form shipped one (the quota-banner
+// script that re-enables the Submit button), and the page looked
+// fine: the button stayed grey and nobody could submit.
+//
 // The check is at the source level rather than the rendered-output
 // level because Go templates don't add inline handler attributes
 // during rendering — if it's not in the source, it won't be in the
@@ -1319,6 +1326,10 @@ func TestTemplatesHaveNoInlineEventHandlers(t *testing.T) {
 	entries, err := os.ReadDir(root)
 	require.NoError(t, err, "reading templates directory")
 
+	// A <script> element. The tag's attributes are checked for a
+	// src: a tag without one is an inline script block.
+	scriptTag := regexp.MustCompile(`(?i)<script\b[^>]*>`)
+
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".html") {
 			continue
@@ -1329,9 +1340,14 @@ func TestTemplatesHaveNoInlineEventHandlers(t *testing.T) {
 		require.NoError(t, err, "reading %s", path)
 
 		body := string(contents)
+		// Comments are masked out before the scan: a comment that
+		// mentions a tag or an attribute ("move this to an inline
+		// <script> block") is prose, not markup, and must not
+		// trip the scanner.
+		scanned := maskCommentBodies(body)
 		// Lowercase the file before scanning so we catch onclick=,
 		// ONCLICK=, and OnClick= uniformly.
-		lower := strings.ToLower(body)
+		lower := strings.ToLower(scanned)
 		for _, attr := range forbidden {
 			if !strings.Contains(lower, attr) {
 				continue
@@ -1345,7 +1361,106 @@ func TestTemplatesHaveNoInlineEventHandlers(t *testing.T) {
 				path, line, attr,
 			)
 		}
+
+		// A <script> element with no src is an inline script block,
+		// which the same CSP blocks. The external-file pattern is
+		// the one the other eight JS files already use: the script
+		// lives under internal/web/assets/js/ and the template
+		// loads it with <script src="/static/js/....js">.
+		for _, loc := range scriptTag.FindAllStringIndex(scanned, -1) {
+			tag := scanned[loc[0]:loc[1]]
+			if strings.Contains(strings.ToLower(tag), "src=") {
+				continue
+			}
+			line := 1 + strings.Count(body[:loc[0]], "\n")
+			t.Errorf(
+				"%s line %d: inline <script> block is CSP-blocked (script-src 'self'). Move the code to internal/web/assets/js/ and load it with <script src=\"/static/js/<file>.js\">. See internal/web/assets/js/common.js for the pattern.",
+				path, line,
+			)
+		}
 	}
+}
+
+// maskCommentBodies replaces the text inside the templates' two
+// comment forms ({{/* ... */}} and <!-- ... -->) with spaces. The
+// length and the newlines are preserved, so the offsets (and the
+// line numbers the failures report) still point at the right line.
+//
+// A comment is prose: it can name a tag or an attribute without
+// shipping one, and the scanners above must not read it as markup.
+func maskCommentBodies(s string) string {
+	for _, re := range []*regexp.Regexp{
+		regexp.MustCompile(`(?s)<!--(.*?)-->`),
+		regexp.MustCompile(`(?s)\{\{/\*(.*?)\*/\}\}`),
+	} {
+		matches := re.FindAllStringSubmatchIndex(s, -1)
+		if len(matches) == 0 {
+			continue
+		}
+		var b strings.Builder
+		prev := 0
+		for _, m := range matches {
+			b.WriteString(s[prev:m[2]])
+			b.WriteString(maskRunes(s[m[2]:m[3]]))
+			prev = m[3]
+		}
+		b.WriteString(s[prev:])
+		s = b.String()
+	}
+	return s
+}
+
+// maskRunes blanks every character except the newlines.
+func maskRunes(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' {
+			return '\n'
+		}
+		return ' '
+	}, s)
+}
+
+// TestWFHRequestPage_LoadsTheQuotaBannerScript pins the WFH
+// request page's client-side behavior to an external script.
+//
+// The page's quota banner and Submit button are driven by a small
+// script: it swaps the "this period" / "next period" banner when the
+// date picker changes and re-enables the Submit button when the
+// selected date is not a holiday. The button renders disabled for a
+// weekend or a public holiday (the server knows the date is a
+// holiday), so the script is the only thing that can enable it again
+// — with the script blocked by the CSP, a member who picked a
+// working day could never submit.
+//
+// The script must therefore live in internal/web/assets/js/ and be
+// loaded with a src — the pattern every other page script uses.
+func TestWFHRequestPage_LoadsTheQuotaBannerScript(t *testing.T) {
+	mockDB := &database.DB{}
+	handler, err := NewHandler(mockDB, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
+	require.NoError(t, err)
+
+	data := map[string]any{
+		"User":     map[string]any{"Email": "alice@example.com", "Name": "Alice"},
+		"IsAdmin":  false,
+		"Template": "wfh_request",
+		"Today":    "2026-08-10",
+	}
+
+	w := httptest.NewRecorder()
+	require.NoError(t, handler.tmpl.ExecuteTemplate(w, "wfh_request.html", data))
+	body := w.Body.String()
+
+	assert.Contains(t, body, `<script src="/static/js/wfh-request.js">`,
+		"the WFH request page must load its quota-banner script from /static/js")
+
+	// The script itself must carry the banner logic — a stub file
+	// would load cleanly and do nothing.
+	script, err := os.ReadFile(filepath.Join("assets", "js", "wfh-request.js"))
+	require.NoError(t, err, "the WFH request script must live in internal/web/assets/js/")
+	assert.Contains(t, string(script), "wfh-period-next",
+		"the WFH request script must swap the next-period banner")
+	assert.Contains(t, string(script), "wfh-submit",
+		"the WFH request script must re-enable the submit button")
 }
 
 // TestDashboard_AdminMarkedWFHChip_RendersIsLinkClass pins the
@@ -1773,38 +1888,15 @@ func TestDashboard_ChairsRow_RespectsPresenceSnapshotAtRender(t *testing.T) {
 // The fix defaults to enabled in that branch because the
 // server-side CheckQuota is the authoritative guard.
 //
-// The test exercises the JS branch via the actual template
-// execution: render wfh_request.html with banners present and a
-// date input value outside both periods, then assert the inline
-// script is wired to enable the button in the default branch.
-// (Full JS execution via a real DOM is out of scope; the
-// assertion pins the script source so a future drift that drops
-// the default branch fails loudly here.)
+// The test pins the script source: it used to live inline in
+// wfh_request.html, where the CSP blocked it, and now lives in
+// internal/web/assets/js/wfh-request.js. (Full JS execution via a
+// real DOM is out of scope; the assertion pins the script source so
+// a future drift that drops the default branch fails loudly here.)
 func TestWFHRequestForm_JSApplyDefaultsToEnabledWhenNoBanner(t *testing.T) {
-	mockDB := &database.DB{}
-	handler, err := NewHandler(mockDB, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
-	require.NoError(t, err)
-
-	data := map[string]any{
-		"User":           map[string]any{"Email": "alice@example.com", "Name": "Alice"},
-		"IsAdmin":        false,
-		"Template":       "wfh_request",
-		"Today":          "2026-09-04",
-		"SelectedDate":   "2026-09-04",
-		"MaxRequestDate": "2026-11-30",
-		"Quota": map[string]any{
-			"PeriodStart": "2026-08-31",
-			"PeriodEnd":   "2026-09-06",
-			"Used":        2,
-			"Remaining":   0,
-		},
-		"QuotaExhausted":        true,
-		"SelectedDateIsHoliday": false,
-	}
-
-	w := httptest.NewRecorder()
-	require.NoError(t, handler.tmpl.ExecuteTemplate(w, "wfh_request.html", data))
-	body := w.Body.String()
+	script, err := os.ReadFile(filepath.Join("assets", "js", "wfh-request.js"))
+	require.NoError(t, err, "the WFH request script must live in internal/web/assets/js/")
+	body := string(script)
 
 	// The default branch must reset submit.disabled to false
 	// and clear the help text when bannerFor returns null. Pin

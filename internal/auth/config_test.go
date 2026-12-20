@@ -16,7 +16,6 @@ func TestLoadConfigFromEnv_NoProviders(t *testing.T) {
 
 	assert.Empty(t, config.Providers)
 	assert.Equal(t, defaultSessionDuration, config.Sessions.DurationHours)
-	assert.Equal(t, "session_token", config.Sessions.CookieName)
 }
 
 func TestLoadConfigFromEnv_Forgejo(t *testing.T) {

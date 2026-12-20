@@ -56,7 +56,7 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 		session, err := m.sessionManager.ValidateSession(r.Context(), token)
 		if err != nil {
 			// Invalid or expired session
-			m.sessionManager.ClearSessionCookie(w)
+			m.sessionManager.ClearSessionCookie(w, IsSecureRequest(r))
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
@@ -80,7 +80,7 @@ func (m *Middleware) RequireAdmin(next http.Handler) http.Handler {
 
 		session, err := m.sessionManager.ValidateSession(r.Context(), token)
 		if err != nil {
-			m.sessionManager.ClearSessionCookie(w)
+			m.sessionManager.ClearSessionCookie(w, IsSecureRequest(r))
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}

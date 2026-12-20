@@ -120,13 +120,17 @@ func (sm *SessionManager) SetSessionCookie(w http.ResponseWriter, token string, 
 }
 
 // ClearSessionCookie removes the session cookie.
-func (sm *SessionManager) ClearSessionCookie(w http.ResponseWriter) {
+//
+// The flags match the ones SetSessionCookie writes for the same
+// cookie: a cookie cleared with different flags is a DIFFERENT
+// cookie to the browser, and the old one stays.
+func (sm *SessionManager) ClearSessionCookie(w http.ResponseWriter, secure bool) {
 	cookie := &http.Cookie{ //nolint:gosec // G124 false positive: cookie has all required security attributes (HttpOnly, Secure, SameSite); gosec can't see them on multi-line struct literal
 		Name:     sm.cookieName,
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   false,
+		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   -1,
 	}

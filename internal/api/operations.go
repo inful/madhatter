@@ -5,6 +5,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/inful/madhatter/internal/auth"
+	"github.com/inful/madhatter/internal/ratelimit"
 )
 
 func (s *Server) registerOperations(development bool) {
@@ -145,8 +146,14 @@ func (s *Server) registerOperations(development bool) {
 		},
 	}, s.handleSubscribeCalendar)
 
-	// ICS Feed (no auth required - uses token in URL)
-	s.router.Get("/api/v1/calendar/{token}/ics", s.handleCalendarICS)
+	// ICS Feed (no auth required - uses token in URL). The feed is
+	// limited per subscription token, like the web feeds: each
+	// request walks ~90 days of presence data, and an unbounded
+	// poller would take the server's whole capacity.
+	s.router.With(ratelimit.MiddlewareFactoryWithKey(
+		ratelimit.New(apiFeedRateBurst, apiFeedRatePerSecond),
+		func(r *http.Request) string { return apiFeedTokenFromPath(r.URL.Path) },
+	)).Get("/api/v1/calendar/{token}/ics", s.handleCalendarICS)
 
 	// Development mode fake auth routes
 	if development && s.authManager != nil {

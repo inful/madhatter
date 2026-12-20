@@ -22,7 +22,6 @@ type AuthConfig struct {
 // SessionConfig represents session-related settings.
 type SessionConfig struct {
 	DurationHours int
-	CookieName    string
 	SecretKey     string
 }
 
@@ -45,7 +44,6 @@ func LoadConfigFromEnv() *AuthConfig {
 		Providers: make(map[string]ProviderConfig),
 		Sessions: SessionConfig{
 			DurationHours: defaultSessionDuration,
-			CookieName:    "session_token",
 			SecretKey:     os.Getenv("SESSION_SECRET"),
 		},
 	}

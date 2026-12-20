@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/inful/madhatter/internal/auth"
@@ -46,4 +47,28 @@ func (s *Server) tokenRateLimitKey(ctx huma.Context) string {
 		return "client:" + ratelimit.ClientKeyFromRequest(r)
 	}
 	return "client:" + ratelimit.ClientKeyFromAddr(ctx.RemoteAddr())
+}
+
+// The API's ICS feed rate limit. The web feeds use the same numbers:
+// a request walks ~90 days of presence data, so the feed is limited
+// to one request a second per subscription token, with a burst for
+// real clients (Google and Outlook poll each feed about hourly and
+// occasionally retry in a burst).
+const (
+	apiFeedRateBurst     = 30
+	apiFeedRatePerSecond = 1.0
+)
+
+// apiFeedTokenFromPath returns the subscription token segment of an
+// API calendar feed path ("/api/v1/calendar/<token>/ics"), or the
+// whole path when it does not have the expected shape — so an
+// unrecognized URL still gets a bucket of its own instead of sharing
+// one.
+func apiFeedTokenFromPath(path string) string {
+	trimmed := strings.TrimPrefix(path, "/api/v1/calendar/")
+	if trimmed == path {
+		return path
+	}
+	token, _, _ := strings.Cut(trimmed, "/")
+	return token
 }

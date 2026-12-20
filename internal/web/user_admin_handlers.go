@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -25,7 +26,7 @@ func (h *Handler) handleUserApprove(w http.ResponseWriter, r *http.Request) {
 	// pending user managed to acquire (e.g. a stale cookie from
 	// before the rule change) is now valid because ValidateSession
 	// will accept the user.
-	_, err := h.db.GetQueries().ApproveUser(ctx, userID)
+	approved, err := h.db.GetQueries().ApproveUser(ctx, userID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "user not found", http.StatusNotFound)
@@ -33,6 +34,17 @@ func (h *Handler) handleUserApprove(w http.ResponseWriter, r *http.Request) {
 		}
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
+	}
+
+	// The OAuth callback creates the team member row of a pending
+	// sign-up with is_active = 0 — an unapproved member must not be
+	// on the rota — so the approval activates it. Without this the
+	// approved user could log in but would never appear on the rota.
+	if member, memberErr := h.db.GetMemberByEmail(ctx, approved.Email); memberErr == nil && member != nil {
+		if activateErr := h.db.GetQueries().ActivateTeamMember(ctx, member.ID); activateErr != nil {
+			slog.Error("failed to activate the approved user's team member",
+				"user_id", userID, "member_id", member.ID, "error", activateErr)
+		}
 	}
 
 	http.Redirect(w, r, "/team", http.StatusSeeOther)

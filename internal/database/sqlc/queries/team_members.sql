@@ -100,3 +100,11 @@ FROM team_members tm
 WHERE tm.is_active = 1
   AND tm.birthdate IS NOT NULL
 ORDER BY tm.id;
+
+-- name: AddPendingTeamMember :execresult
+-- A sign-up that is waiting for an admin's approval. The member row
+-- exists so the admin sees the person on the team page, but it is
+-- not active: an unapproved member must never reach the rota, the
+-- presence snapshot or a calendar feed.
+INSERT INTO team_members (id, name, email, is_active)
+VALUES (?, ?, ?, 0);

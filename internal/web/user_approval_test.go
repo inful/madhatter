@@ -495,6 +495,73 @@ func TestHandleUserDeactivate_RefusesLastAdmin(t *testing.T) {
 	assert.False(t, post.DeactivatedAt.Valid, "the only admin must not have been deactivated")
 }
 
+// TestUserApprovalFlow_ApproveActivatesTheTeamMember pins the other
+// half of the approval flow: approving a user must put them on the
+// rota.
+//
+// The OAuth callback creates the team member row for a pending sign-up
+// with is_active = 0, so the member is invisible to the rota until an
+// admin approves. Without the activation in the approve handler the
+// approved user would be an active *user* with an inactive *member* —
+// able to log in, but never on the rota.
+func TestUserApprovalFlow_ApproveActivatesTheTeamMember(t *testing.T) {
+	db, cleanup := setupApprovalTestDB(t)
+	defer cleanup()
+	h, sessionManager := newApprovalHandler(t, db)
+	ctx := context.Background()
+
+	adminUser, err := db.GetQueries().CreateActiveUser(ctx, activeUserParams("admin-m-1", "admin-m-1@example.com", "Admin", 1))
+	require.NoError(t, err)
+	pendingUser, err := db.GetQueries().CreateUser(ctx, pendingUserParams("pending-m-1", "gina@example.com", "Gina"))
+	require.NoError(t, err)
+
+	// The pending sign-up's team member row: present, but not active.
+	encryptor, err := auth.NewTokenEncryptor(false)
+	require.NoError(t, err)
+	userService := auth.NewUserService(db.GetQueries(), encryptor)
+	require.NoError(t, userService.EnsureTeamMember(ctx, &auth.UserInfo{
+		ID:    "provider-m-1",
+		Email: "gina@example.com",
+		Name:  "Gina",
+	}, false))
+
+	member, err := db.GetMemberByEmail(ctx, "gina@example.com")
+	require.NoError(t, err)
+	require.False(t, member.IsActive, "a pending sign-up's member is not active")
+
+	active, err := db.GetActiveTeamMembers(ctx)
+	require.NoError(t, err)
+	require.Empty(t, active, "a pending sign-up is not on the rota")
+
+	// The admin approves.
+	adminSession, err := sessionManager.CreateSession(ctx, adminUser.ID)
+	require.NoError(t, err)
+
+	router := chi.NewRouter()
+	router.Post("/team/users/{id}/approve", h.handleUserApprove)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/team/users/"+pendingUser.ID+"/approve", nil)
+	req.Header.Set("Cookie", "session_token="+adminSession)
+	req = req.WithContext(context.WithValue(ctx, auth.UserContextKey, &sqlc.GetSessionByTokenRow{
+		UserID:  adminUser.ID,
+		Email:   adminUser.Email,
+		Name:    adminUser.Name,
+		IsAdmin: adminUser.IsAdmin,
+	}))
+	router.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusSeeOther, rec.Code, "approve should redirect to /team")
+
+	// The member is active now — the approved user is on the rota.
+	member, err = db.GetMemberByEmail(ctx, "gina@example.com")
+	require.NoError(t, err)
+	assert.True(t, member.IsActive, "an approved user's team member must be active")
+
+	active, err = db.GetActiveTeamMembers(ctx)
+	require.NoError(t, err)
+	assert.Len(t, active, 1, "the approved user is on the rota")
+}
+
 // activeUserParams builds the sqlc.CreateActiveUserParams for a
 // test user. id/email/name are free-form; isAdmin is a NullInt64
 // (the field signature is required by sqlc).

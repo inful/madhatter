@@ -107,7 +107,7 @@ func (us *UserService) EnsureTeamMember(ctx context.Context, userInfo *UserInfo,
 		return fmt.Errorf("failed to look up team member: %w", err)
 	}
 
-	if err := us.insertTeamMember(ctx, name, email); err == nil {
+	if err := us.insertTeamMember(ctx, name, email, isActive); err == nil {
 		return nil
 	} else if isUniqueConstraint(err) {
 		member, fetchErr := us.db.GetMemberByEmail(ctx, email)
@@ -134,8 +134,23 @@ func normalizeUserIdentity(userInfo *UserInfo) (string, string, error) {
 	return name, email, nil
 }
 
-func (us *UserService) insertTeamMember(ctx context.Context, name, email string) error {
-	_, err := us.db.AddTeamMember(ctx, sqlc.AddTeamMemberParams{ID: uuid.New().String(), Name: name, Email: email})
+// insertTeamMember creates the team member row for a user.
+//
+// A pending sign-up (isActive false) is inserted with is_active = 0:
+// the row exists so the admin sees the person on the team page, but an
+// unapproved member must never reach the rota, the presence snapshot
+// or a calendar feed. An approved user is inserted active.
+func (us *UserService) insertTeamMember(ctx context.Context, name, email string, isActive bool) error {
+	id := uuid.New().String()
+	if !isActive {
+		_, err := us.db.AddPendingTeamMember(ctx, sqlc.AddPendingTeamMemberParams{
+			ID:    id,
+			Name:  name,
+			Email: email,
+		})
+		return err
+	}
+	_, err := us.db.AddTeamMember(ctx, sqlc.AddTeamMemberParams{ID: id, Name: name, Email: email})
 	return err
 }
 

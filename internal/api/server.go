@@ -116,6 +116,12 @@ func NewServer(db *database.DB, development bool) (*Server, error) {
 	// 500 instead of killing the connection.
 	router.Use(errreport.Middleware)
 
+	// Stash the request in its own context so a handler can read the
+	// Host (and the forwarded headers) back out of the context HUMA
+	// hands it. Needed to build absolute URLs that point at the
+	// server the client actually talked to.
+	router.Use(withRequest)
+
 	// Setup authentication components
 	authManager, authMiddleware, sessionManager, err := setupAuth(db, development)
 	if err != nil {

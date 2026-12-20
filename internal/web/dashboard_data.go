@@ -824,6 +824,10 @@ func (h *Handler) loadMeetingsToken(ctx context.Context, data map[string]any) {
 // wfhFloor returns the WFH min-onsite count for the team, or 0 if
 // the WFH service is not configured. The schedule matrix uses it
 // to flag columns at the WFH floor.
+//
+// The floor is computed against the pool of members who could be in
+// the office — the active members minus the ones who never come on
+// site — so the permanently-remote members do not inflate it.
 func (h *Handler) wfhFloor(ctx context.Context) int {
 	if h.wfhService == nil {
 		return 0
@@ -832,7 +836,13 @@ func (h *Handler) wfhFloor(ctx context.Context) int {
 	if err != nil {
 		return 0
 	}
-	return h.wfhService.MinOnsiteCount(len(members))
+	pool := 0
+	for i := range members {
+		if !members[i].IsPermanentWFH {
+			pool++
+		}
+	}
+	return h.wfhService.MinOnsiteCount(pool)
 }
 
 // loadChairsData populates today's "on-site headcount vs. seat cap"

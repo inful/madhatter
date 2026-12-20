@@ -55,6 +55,15 @@ type Cohort struct {
 	// once so every public method is O(1) over the snapshot.
 	onSite    []database.TeamMember
 	onSiteIDs []string
+	// poolSize is the number of members who could be in the office
+	// for the date: the active members minus the ones who never come
+	// on site. The on-site floor is a floor on this pool — the
+	// permanently-remote members are never in the room, so they must
+	// not inflate it.
+	poolSize int
+	// poolAway is the number of pool members who are away for the
+	// date: on leave or approved for WFH.
+	poolAway int
 }
 
 // NewCohort issues the three SQL lookups (GetActiveTeamMembers,
@@ -116,19 +125,18 @@ func (c *Cohort) precomputeOnSite() {
 	onSiteIDs := make([]string, 0, len(c.All))
 	for i := range c.All {
 		m := &c.All[i]
-		if m.IsPermanentWFH {
-			permanent[m.ID] = struct{}{}
-		}
 		if m.IsExemptFromAssignment {
 			exempt[m.ID] = struct{}{}
 		}
-		if _, onLeave := c.OnLeave[m.ID]; onLeave {
-			continue
-		}
 		if m.IsPermanentWFH {
+			permanent[m.ID] = struct{}{}
 			continue
 		}
-		if _, wfh := c.ApprovedWFH[m.ID]; wfh {
+		c.poolSize++
+		_, onLeave := c.OnLeave[m.ID]
+		_, approved := c.ApprovedWFH[m.ID]
+		if onLeave || approved {
+			c.poolAway++
 			continue
 		}
 		onSite = append(onSite, *m)
@@ -138,6 +146,22 @@ func (c *Cohort) precomputeOnSite() {
 	c.Exempt = exempt
 	c.onSite = onSite
 	c.onSiteIDs = onSiteIDs
+}
+
+// PoolSize returns the number of members who could be in the office
+// for the date: the active members minus the ones who never come on
+// site. The on-site floor is computed against this pool — the
+// permanently-remote members are never in the room, so counting them
+// in the floor would demand more people than the office can hold.
+func (c *Cohort) PoolSize() int {
+	return c.poolSize
+}
+
+// PoolAway returns the number of pool members who are away for the
+// date: on leave or approved for WFH. The members who never come on
+// site are not in the pool, so their rows do not count here.
+func (c *Cohort) PoolAway() int {
+	return c.poolAway
 }
 
 // SlotsUsed returns the count of members unavailable for on-site

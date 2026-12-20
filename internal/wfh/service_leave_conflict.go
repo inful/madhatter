@@ -123,7 +123,7 @@ func (s *Service) withdrawWFHUntilFloorHolds(ctx context.Context, date string, c
 	withdrawn := []database.WFHRequest{}
 
 	for {
-		shortfall := s.MinOnsiteCount(len(cohort.All)) - len(cohort.OnSite())
+		shortfall := s.MinOnsiteCount(cohort.PoolSize()) - len(cohort.OnSite())
 		if shortfall <= 0 {
 			return withdrawn, nil
 		}

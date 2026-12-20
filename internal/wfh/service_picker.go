@@ -70,6 +70,20 @@ func (s *Service) runPicker(ctx context.Context, date string) error {
 	}
 	excess := onSite - capLimit
 
+	// The office must not be emptied below the on-site floor. The
+	// cap is a maximum, the floor is a minimum: when the cap sits
+	// below the floor, the picker stops at the floor.
+	floor := s.MinOnsiteCount(cohort.PoolSize())
+	if room := onSite - floor; excess > room {
+		excess = max(room, 0)
+	}
+	if cfgErr := s.cfg.Validate(cohort.PoolSize()); cfgErr != nil {
+		slog.Warn("WFH picker: the seat cap is under the on-site floor", "date", date, "error", cfgErr)
+	}
+	if excess <= 0 {
+		return nil
+	}
+
 	candidates := cohort.Candidates()
 	if excess > len(candidates) {
 		s.logCapShortFall(date, excess, len(candidates))

@@ -14,11 +14,18 @@ import (
 // pickerTestConfig is the standard config used by picker tests.
 // SeatCap=2 forces the picker to engage for small team setups;
 // MaxDaysPerPeriod=2 keeps the voluntary quota math independent.
+//
+// The on-site floor is 0 here: these tests are about the picker's
+// selection (who is picked, and in which order), not about the floor
+// guard — the picker stops at the floor, and a floor of 3 (the
+// default 50% of a five-person team) would swallow the picks these
+// tests are about. The floor guard has its own test
+// (TestAssignWFHForDate_DoesNotGoBelowTheFloor).
 func pickerTestConfig() Config {
 	return Config{
 		Enabled:                 true,
-		MinOnsitePercentage:     50,
-		MinOnsiteAbsolute:       1,
+		MinOnsitePercentage:     0,
+		MinOnsiteAbsolute:       0,
 		MaxDaysPerPeriod:        2,
 		PeriodDays:              7,
 		PeriodAnchor:            "2026-01-05",

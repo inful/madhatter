@@ -205,12 +205,46 @@ func defaultSettlementIntervalFromEnv() time.Duration {
 // window and the retention is "how far back we keep history"; the
 // retention must dominate the horizon so every horizon-day has
 // data to read.
-func (c Config) Validate() error {
+//
+//   - SeatCap >= the on-site floor.
+//
+// A seat cap below the floor would let the picker empty the office.
+// The floor is the larger of MinOnsiteAbsolute and the percentage of
+// the on-site-eligible pool, and the pool size is not known when the
+// config is loaded — so it is an optional argument. The caller that
+// knows it (the picker, which builds the pool for the day) passes it
+// and the percentage half of the floor is checked as well; without
+// it, only the absolute half is.
+func (c Config) Validate(pool ...int) error {
 	if c.CoPresenceRetentionDays < c.CoPresenceHorizonDays {
 		return fmt.Errorf("wfh config: CoPresenceRetentionDays (%d) must be >= CoPresenceHorizonDays (%d) — the picker scans the horizon window and would see pruned rows otherwise",
 			c.CoPresenceRetentionDays, c.CoPresenceHorizonDays)
 	}
+	if c.SeatCap > 0 {
+		floor := c.MinOnsiteAbsolute
+		if len(pool) > 0 {
+			floor = c.minOnsiteCount(pool[0])
+		}
+		if c.SeatCap < floor {
+			return fmt.Errorf("wfh config: SeatCap (%d) must be >= the on-site floor (%d) — a seat cap below the floor would empty the office",
+				c.SeatCap, floor)
+		}
+	}
 	return nil
+}
+
+// minOnsiteCount is the on-site floor for a pool of the given size:
+// the larger of MinOnsiteAbsolute and the percentage of the pool,
+// rounded up. The pool is the set of members who could be in the
+// office — the permanently-remote members are never there, so they
+// must not count towards the floor.
+func (c Config) minOnsiteCount(pool int) int {
+	const pctDivisor = 100.0
+	pctMin := int(math.Ceil(float64(pool) * c.MinOnsitePercentage / pctDivisor))
+	if pctMin < c.MinOnsiteAbsolute {
+		return c.MinOnsiteAbsolute
+	}
+	return pctMin
 }
 
 // Service orchestrates WFH request settlement and quota management.
@@ -1208,8 +1242,7 @@ func (s *Service) settleDate(ctx context.Context, date string, pending []databas
 	if err != nil {
 		return nil, err
 	}
-	totalActive := len(cohort.All)
-	if totalActive == 0 {
+	if cohort.PoolSize() == 0 {
 		return nil, nil
 	}
 
@@ -1242,16 +1275,21 @@ func (s *Service) settleDate(ctx context.Context, date string, pending []databas
 	// the admin manage page, and the email notification — no more
 	// silent "Denied" tags).
 	return s.writeSettlementVerdicts(ctx, date, prioritized, pendingIDs, cohort.OnLeave, availableSlots, maxApproved,
-		denialReason(s.MinOnsiteCount(totalActive), cohort.SlotsUsed())), nil
+		denialReason(s.MinOnsiteCount(cohort.PoolSize()), cohort.PoolAway())), nil
 }
 
 // settlementBounds returns the free slots for the date and the number
 // of approved WFH rows the date may carry in total.
 //
-// The free slots are what this settlement may hand out: the active
-// members minus the ones who are already away (any leave row plus any
-// approved WFH) minus the on-site floor. Recurring-WFH occurrences are
-// materialized as approved rows too, so they are counted here as well.
+// The free slots are what this settlement may hand out: the pool of
+// members who could be in the office (the active members minus the
+// ones who never come on site) minus the pool members who are already
+// away (any leave row plus any approved WFH) minus the on-site floor.
+// The floor is computed against the same pool, so the two numbers
+// count the same people.
+//
+// Recurring-WFH occurrences are materialized as approved rows too, so
+// they are counted here as well.
 //
 // The total is the guard the database applies. The verdict is written
 // with a WHERE clause that counts the rows already approved for the
@@ -1259,9 +1297,9 @@ func (s *Service) settleDate(ctx context.Context, date string, pending []databas
 // process's memory: the CLI settles in another process, and two
 // processes must not both take the last slot.
 func (s *Service) settlementBounds(cohort *Cohort) (availableSlots, maxApproved int) {
-	totalActive := len(cohort.All)
-	minOnsite := s.MinOnsiteCount(totalActive)
-	availableSlots = max(totalActive-cohort.SlotsUsed()-minOnsite, 0)
+	pool := cohort.PoolSize()
+	minOnsite := s.MinOnsiteCount(pool)
+	availableSlots = max(pool-cohort.PoolAway()-minOnsite, 0)
 	maxApproved = availableSlots + len(cohort.ApprovedWFH)
 	return availableSlots, maxApproved
 }
@@ -1538,17 +1576,17 @@ func (s *Service) EligibleSwapTargets(ctx context.Context, dateStr, requesterID 
 }
 
 // MinOnsiteCount computes the minimum on-site count from config.
-// It is the larger of MinOnsiteAbsolute and the percentage of
-// active members rounded up — the same formula settleDate uses to
-// decide available WFH slots. Exposed so the schedule matrix can
-// flag days that have hit the WFH floor.
-func (s *Service) MinOnsiteCount(totalActive int) int {
-	const pctDivisor = 100.0
-	pctMin := int(math.Ceil(float64(totalActive) * s.cfg.MinOnsitePercentage / pctDivisor))
-	if pctMin < s.cfg.MinOnsiteAbsolute {
-		return s.cfg.MinOnsiteAbsolute
-	}
-	return pctMin
+// It is the larger of MinOnsiteAbsolute and the percentage of the
+// on-site-eligible pool rounded up — the same formula settleDate
+// uses to decide available WFH slots. The pool is the number of
+// members who could be in the office (the active members minus the
+// ones who never come on site), so the floor is a floor on the
+// people who can actually be in the room.
+//
+// Exposed so the schedule matrix can flag days that have hit the WFH
+// floor.
+func (s *Service) MinOnsiteCount(pool int) int {
+	return s.cfg.minOnsiteCount(pool)
 }
 
 type pendingWithUsage struct {

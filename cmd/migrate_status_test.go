@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -78,7 +79,7 @@ func TestRunMigrateStatus_FreshDatabase(t *testing.T) {
 
 	assert.Contains(t, report, "Applied version: 0")
 	assert.Contains(t, report, "Dirty:           false")
-	assert.Contains(t, report, "Latest on disk:  35", "project currently has 35 migrations on disk")
+	assert.Contains(t, report, "Latest known:    35", "the binary carries 35 migrations")
 	assert.Contains(t, report, "Pending:         35")
 }
 
@@ -94,7 +95,7 @@ func TestRunMigrateStatus_AtVersion(t *testing.T) {
 
 	assert.Contains(t, report, "Applied version: 25")
 	assert.Contains(t, report, "Dirty:           false")
-	assert.Contains(t, report, "Latest on disk:  35")
+	assert.Contains(t, report, "Latest known:    35")
 	assert.Contains(t, report, "Pending:         10", "10 migrations sit ahead of 25: 26, 27, 28, 29, 30, 31, 32, 33, 34, 35 — but only when 25 is not on disk")
 }
 
@@ -149,6 +150,40 @@ func TestRunMigrateStatus_DoesNotWriteToTheDatabase(t *testing.T) {
 	).Scan(&count))
 	assert.Equal(t, 0, count,
 		"migrate status must not create the schema_migrations table")
+}
+
+// TestRunMigrateStatus_FallsBackToEmbeddedMigrations pins the
+// release-tarball case. The tarball ships the binary alone: there is
+// no migrations/ directory next to it, and the migrations travel
+// inside the binary. The report must count against the embedded set
+// — "Pending: 0" on a database that is many migrations behind is the
+// answer that sends the operator away from the problem.
+func TestRunMigrateStatus_FallsBackToEmbeddedMigrations(t *testing.T) {
+	// An empty migrations directory: the same "no migration files on
+	// disk" signal a tarball install gives.
+	t.Setenv("MIGRATIONS_PATH", t.TempDir())
+
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+
+	report, err := runMigrateStatus(context.Background(), dbPath)
+	require.NoError(t, err)
+
+	// The count is read from the embedded set rather than pinned to
+	// a number: every migration added to the repo would otherwise
+	// break this test.
+	embedded, err := embeddedMigrationVersions()
+	require.NoError(t, err)
+	require.NotEmpty(t, embedded)
+	want := fmt.Sprintf("Latest known:    %d", embedded[len(embedded)-1])
+
+	assert.Contains(t, report, want,
+		"the embedded migration set must be reported")
+	assert.Contains(t, report, fmt.Sprintf("Pending:         %d", len(embedded)),
+		"a fresh database is as many migrations behind the embedded set")
+	assert.Contains(t, report, "embedded in the binary",
+		"the report must say where the migration set came from")
+	assert.Contains(t, report, "inside the binary",
+		"the report must say plainly that the tarball carries its migrations")
 }
 
 // TestRunMigrateStatus_BadPath pins the error path when the user

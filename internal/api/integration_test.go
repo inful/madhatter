@@ -13,6 +13,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2/humatest"
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/database/sqlc"
@@ -67,6 +68,38 @@ func (s *Server) createTestSession(ctx context.Context) (string, error) {
 
 	// Create session
 	return s.sessionManager.CreateSession(ctx, user.ID)
+}
+
+// sessionTokenFor creates (or reuses) the user with the given email and
+// returns a live session token for it. isAdmin decides the user's
+// admin flag — the tests that need a non-admin caller pass false.
+//
+// The token is what a real client sends as the session_token cookie,
+// so the tests that use it exercise the raw HTTP path.
+func sessionTokenFor(t *testing.T, server *Server, email string, isAdmin bool) string {
+	t.Helper()
+
+	ctx := context.Background()
+	user, err := server.db.GetQueries().GetUserByEmail(ctx, email)
+	if err != nil {
+		admin := sql.NullInt64{}
+		if isAdmin {
+			admin = sql.NullInt64{Int64: 1, Valid: true}
+		}
+		user, err = server.db.GetQueries().CreateActiveUser(ctx, sqlc.CreateActiveUserParams{
+			ID:         uuid.New().String(),
+			Email:      email,
+			Name:       email,
+			Provider:   "fake",
+			ProviderID: email,
+			IsAdmin:    admin,
+		})
+		require.NoError(t, err)
+	}
+
+	token, err := server.sessionManager.CreateSession(ctx, user.ID)
+	require.NoError(t, err)
+	return token
 }
 
 // createTestContext creates a context with a test session for authenticated requests.

@@ -3,10 +3,7 @@
 package e2e
 
 import (
-	"context"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/chromedp/chromedp"
 )
@@ -64,43 +61,10 @@ func TestLogin_AndDashboardRender(t *testing.T) {
 
 // ----- context helpers used across the e2e suite -----
 
-// browserCtx returns a fresh chromedp context with a per-test
-// cancel. Use for tests that don't need login.
-func browserCtx(t *testing.T) (context.Context, context.CancelFunc) {
-	t.Helper()
-	return harness.browserContext(t)
-}
-
 // truncate keeps any *testing.T message bounded.
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
 	return s[:n] + "…"
-}
-
-// containsFold is a case-insensitive substring check using
-// strings.Contains — repeated here to keep the test file
-// dependency on `strings` minimal.
-func containsFold(haystack, needle string) bool {
-	return strings.Contains(strings.ToLower(haystack), strings.ToLower(needle))
-}
-
-// wait polls the page inner text until predicate returns true or
-// the timeout elapses. Used in flow tests that depend on the
-// dashboard rendering asynchronously after a server-side
-// update (HTMX swaps, period boundaries, etc.).
-func wait(t *testing.T, ctx context.Context, predicate string, timeout time.Duration) {
-	t.Helper()
-	if err := chromedp.Run(ctx, chromedp.Poll(
-		predicate,
-		nil,
-		chromedp.WithPollingInterval(150*time.Millisecond),
-		chromedp.WithPollingTimeout(timeout),
-	)); err != nil {
-		var landedAt string
-		_ = chromedp.Evaluate(`window.location.href`, &landedAt)
-		t.Fatalf("predicate %q never satisfied at %s: %v",
-			truncate(predicate, 60), landedAt, err)
-	}
 }

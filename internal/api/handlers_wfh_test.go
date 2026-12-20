@@ -82,6 +82,34 @@ func TestWFHAPI_RequestBeyondHorizon_Returns422(t *testing.T) {
 	assert.Contains(t, resp.Body.String(), "limited number of days in advance", "response body must name the horizon error")
 }
 
+// TestWFHAPI_RequestWithFeatureDisabled_Refuses pins the feature
+// switch: with WFH_ENABLED=false the service is not built, so the
+// request must be refused with 503 — the same answer the sibling
+// report-today endpoint gives. Writing a row anyway would bypass the
+// horizon and quota checks the service performs.
+func TestWFHAPI_RequestWithFeatureDisabled_Refuses(t *testing.T) {
+	t.Setenv("WFH_ENABLED", "false")
+
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	sessionToken, err := server.createTestSession(ctx)
+	require.NoError(t, err)
+
+	memberID, err := server.db.AddTeamMember(ctx, "Test User", "test@example.com", nil)
+	require.NoError(t, err)
+
+	api := humatest.Wrap(t, server.api)
+	resp := api.Post("/api/v1/wfh", map[string]string{"date": "2099-01-01"}, "Cookie: session_token="+sessionToken)
+
+	assert.Equal(t, http.StatusServiceUnavailable, resp.Code)
+
+	rows, err := server.db.GetWFHRequestsByMember(ctx, memberID)
+	require.NoError(t, err)
+	assert.Empty(t, rows, "a refused request must not write a row")
+}
+
 // TestWFHAPI_ListExposesOriginField is the Step 19 regression test
 // for plans/assigned-wfh-plan.md: the /api/v1/wfh response MUST
 // surface each row's Origin so API consumers can distinguish

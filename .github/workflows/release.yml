@@ -24,6 +24,13 @@ jobs:
           go-version: '1.26.0'
           check-latest: true
 
+      # The tag is what gets published, so the tests must gate it.
+      # The release used to run GoReleaser straight from the
+      # checkout: whatever was on the tag shipped without a single
+      # test.
+      - name: Run the test suite
+        run: go test -count=1 ./...
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 
@@ -41,7 +48,10 @@ jobs:
         uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser
-          version: latest
+          # Pinned like the CI's other tools: "latest" would let a
+          # GoReleaser release change the shape of the artifacts
+          # under a tag that was cut against a different one.
+          version: v2.20.6
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

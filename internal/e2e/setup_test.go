@@ -99,13 +99,22 @@ func Start() (*Harness, error) {
 		return nil, fmt.Errorf("build binary: %w", err)
 	}
 
+	// Migrate the database before seeding it. Since v0.48.9 the CLI
+	// opens the database WITHOUT migrating — only the server does
+	// that — so the "team add" below would fail with "no such table:
+	// team_members" on a fresh database. database.New is the call
+	// that runs the migrations, so open it once and close it again.
+	if err := migrateDatabase(filepath.Join(workDir, "support_rota.db")); err != nil {
+		os.RemoveAll(workDir)
+		return nil, fmt.Errorf("migrate database: %w", err)
+	}
+
 	// Seed the dev user that the /auth/fake/login callback
 	// resolves when the dev mode SELECT runs. Without this row
 	// the callback handler bails with "sql: no rows in result
 	// set" and the user is bounced back to /login. The CLI
-	// "team add" path applies migrations + inserts the row in
-	// one subprocess call, so by the time we start serve
-	// support_rota.db is fully migrated and seeded.
+	// "team add" path inserts the row, so by the time we start
+	// serve support_rota.db is migrated and seeded.
 	if err := preSeedDevUser(binary, workDir); err != nil {
 		os.RemoveAll(workDir)
 		return nil, fmt.Errorf("seed dev user: %w", err)
@@ -150,6 +159,18 @@ func Start() (*Harness, error) {
 	}
 
 	return h, nil
+}
+
+// migrateDatabase applies the pending migrations to the database at
+// dbPath. It opens it with database.New — the call that migrates —
+// and closes it again, so the seeding step that follows finds a
+// schema.
+func migrateDatabase(dbPath string) error {
+	db, err := database.New(dbPath)
+	if err != nil {
+		return err
+	}
+	return db.Close()
 }
 
 // preSeedDevUser runs `madhatter-e2e team add "Development User"

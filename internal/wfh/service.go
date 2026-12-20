@@ -503,10 +503,6 @@ func (s *Service) SettlePendingRequests(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if len(pending) == 0 {
-		s.settleAssignmentPass(ctx, today, cutoff)
-		return nil
-	}
 
 	// Group by date.
 	byDate := make(map[string][]database.WFHRequest)

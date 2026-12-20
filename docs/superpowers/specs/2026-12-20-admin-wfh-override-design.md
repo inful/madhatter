@@ -37,10 +37,10 @@ So today the only fix is SQL against the database file, with no audit trail.
 
 - An admin can set WFH for a member on a date — today, a future date, or a past date
   that needs correcting — whatever state the row is in.
-- An admin can clear WFH for a member on a date.
+- An admin can clear WFH for a member on a date, whatever state the row is in.
 - Both actions record who did it, and tell the member.
-- The rota, the dashboard, the quota and the calendar all see the result, because the
-  row is an ordinary approved row.
+- The dashboard, the quota, the leave guidance and the calendar all see the result,
+  because the row is an ordinary approved row.
 
 ## Non-goals
 
@@ -63,11 +63,17 @@ So today the only fix is SQL against the database file, with no audit trail.
 | Shape of the action | Two actions keyed on (member, date): **set** and **clear** | The row is keyed on (member, date); keying the action the same way makes every state reachable from one form. |
 | The today-only mark | Replaced by the general set | One write path instead of two. The set form defaults to today, so the quick action survives as the default. |
 | The "unmark" route | Replaced by clear | "Unmark an admin-marked row" is "clear (member, date)". Keeping both would leave two routes doing one job. |
-| The per-row withdraw | Kept | It withdraws any row by id, including a pending request — a different capability. |
+| The id-based withdraw | Replaced on the admin page by clear; the route itself may go | `database.withdrawWFH` refuses anything that is not `approved`, refuses a date that has passed and refuses `origin='assigned'`/`'swap'`. It cannot do what clear has to do. **If removing the route orphans `database.WithdrawWFHRequest`, the builder removes the method in the same change** — the CI dead-code gate fails on new dead code. |
 | A past date | Allowed | The motivating case is a correction to the past. |
-| A weekend or holiday | Refused | WFH on a day nobody works is meaningless, and the existing mark already refuses holidays. |
-| Quota and on-site floor | Bypassed at set time, counted afterwards | The same contract as the existing admin mark: the admin takes responsibility for the action, but the dashboard keeps counting the day. |
+| A weekend or holiday | Refused | `ErrWFHOnWeekend` and `ErrWFHOnHoliday` already exist and are already in the `WFHErrorFor` table — they are reused, not re-invented. |
+| `origin` on a resurrected row | Set to `ad_hoc` | The quota counts voluntary days and excludes `origin='assigned'` (the picker's rows are the team's choice, not the member's). An admin-set day is the member's day, so it must count — and the calendar must stop labelling it "system-assigned … request a swap". `is_admin_marked=1` and `marked_by` keep the provenance. |
+| May clear withdraw a picker-assigned row | Yes | The admin is overriding the picker. The seat cap is the team's balance, and the admin takes responsibility — the same contract as the existing admin mark, which bypasses the on-site floor. |
+| Quota and on-site floor | Bypassed at set time, counted afterwards | Same contract as the existing admin mark: the admin takes responsibility for the action, but the dashboard keeps counting the day. |
+| An admin-set day and the leave floor | The leave floor must not withdraw it | The leave-approval path withdraws voluntary rows (`origin='ad_hoc'`/`'recurring'`) newest-settled-first, so an admin-set row (settled now) would be exactly the one it frees first. A correction the system undoes on the next leave approval is not a correction. The floor's withdrawal query therefore skips `is_admin_marked = 1`. The cost is stated plainly: an admin-set day can push the team below the on-site floor. |
 | A recurring row | Its `is_recurring` flag is preserved | The member's contract still holds that weekday. The admin's set puts the day back without rewriting the contract. |
+| Which members | The service accepts any existing member, including a deactivated one | The motivating case is a row left behind for someone who has since left. The form's dropdown lists active members; a row on the admin page carries the member and the date, so a departed member's dead row is still reachable through clear. |
+| The request horizon | Not bound by `WFH_REQUEST_HORIZON_DAYS` | That horizon is the member's submission rule. An admin recording reality is not a submission. The rota horizon still applies to what the calendar shows. |
+| The past-period purge | Stands | `Service.PurgePastPeriods` hard-deletes rows older than the previous quota period, so a correction to a date older than one period does not survive the next scheduler tick. The admin is fixing the recent past, not the archive. |
 
 ## Design
 
@@ -91,18 +97,19 @@ func (s *Service) ClearWFHForDate(ctx context.Context, memberID, date, actorUser
 
 1. The feature must be enabled (`ErrWFHDisabled`).
 2. The date is parsed as `YYYY-MM-DD`; a malformed date is `ErrWFHInvalidDate`, a
-   weekend and a holiday are refused (a new `ErrWFHOnWeekend` alongside the existing
-   `ErrWFHOnHoliday`).
+   weekend is `ErrWFHOnWeekend`, a holiday is `ErrWFHOnHoliday`.
 3. The member must exist (`ErrWFHMemberNotFound`).
 4. The row for (member, date) is read:
    - **no row** → insert an approved, admin-marked row (`MarkAdminWFH` already does
-     exactly this: `status='approved', is_admin_marked=1, marked_by, marked_at`).
+     exactly this: `status='approved', is_admin_marked=1, marked_by, marked_at`; the
+     `origin` column's default is `ad_hoc`).
    - **approved** → `ErrWFHDuplicateRequest`: the day is already set, and the UI says
      "already set" — which is now true.
    - **pending, denied, cancelled or withdrawn** → resurrect it to approved in one
      statement: `status='approved'`, `settled_at=now`, `withdrawn_by=NULL`,
-     `withdrawn_at=NULL`, `is_admin_marked=1`, `marked_by=actor`, `marked_at=now`.
-     `is_recurring` is left alone.
+     `withdrawn_at=NULL`, `is_admin_marked=1`, `marked_by=actor`, `marked_at=now`,
+     `origin='ad_hoc'`. **`is_recurring` is left alone**, so a recurring row stays a
+     recurring row.
 5. A duplicate insert (two admins, one date) is not an error: the service re-reads the
    row and takes the resurrect path.
 6. The member is notified through `notify.WFHEvent`, with the actor's name in
@@ -112,7 +119,11 @@ func (s *Service) ClearWFHForDate(ctx context.Context, memberID, date, actorUser
 
 1. The row for (member, date) is read; no row is `ErrWFHNotFound`.
 2. The row is withdrawn (`status='withdrawn'`, `withdrawn_by=actor`,
-   `withdrawn_at=now`), which frees the quota slot.
+   `withdrawn_at=now`), which frees the quota slot. **This is not
+   `database.withdrawWFH`**: that method refuses non-approved rows, refuses a date
+   that has passed and refuses `origin='assigned'`/`'swap'`. An admin clearing a dead
+   row — withdrawn, denied, pending, or a picker-assigned row — must be allowed to do
+   exactly that, so clear writes its own statement.
 3. The member is notified.
 
 Note: clearing a *recurring* row withdraws that one day. It does not change the
@@ -124,8 +135,8 @@ contract is changed on the team page.
 
 `internal/database/wfh_crud.go` and `internal/database/sqlc/queries/wfh_requests.sql`:
 
-- A new query, placed at the **end** of the query file (inserting it earlier breaks
-  sqlc's re-parse of the `sqlc.arg` queries below it):
+- A new query, placed at the **end** of the query file (the repo's convention for new
+  queries):
 
   ```sql
   -- name: SetAdminWFHForDate :execresult
@@ -140,13 +151,23 @@ contract is changed on the team page.
   WHERE id = ?;
   ```
 
+  The generated parameter struct is positional:
+  `SetAdminWFHForDateParams{SettledAt, MarkedBy, MarkedAt, ID}`.
+
 - A `SetAdminWFHForDate` wrapper on `*database.DB` that takes the row id and the actor
   and returns the error.
+- A new query for the clear path, on the same pattern, setting
+  `status='withdrawn', withdrawn_by=?, withdrawn_at=CURRENT_TIMESTAMP`.
 - `MarkAdminWFH` (the insert) is reused as it is.
+- The leave floor's withdrawal query (`pickWithdrawableWFH`) gains
+  `AND is_admin_marked = 0`, so a leave approval cannot undo an admin's correction.
+
+Run `sqlc generate` and commit the generated code with the query change.
 
 ### The web layer
 
-`internal/web/wfh_handlers.go` and `internal/web/routes.go`:
+`internal/web/wfh_handlers.go`, `internal/web/routes.go`,
+`internal/web/templates/wfh_manage.html`:
 
 - `POST /admin/wfh/set` — `handleAdminWFHSet`. The form carries `member_id` and
   `date` (the date field defaults to today). It calls `SetWFHForDate` and sets the
@@ -154,16 +175,26 @@ contract is changed on the team page.
   `error` + reason).
 - `POST /admin/wfh/clear` — `handleAdminWFHClear`. The form carries `member_id` and
   `date`. It calls `ClearWFHForDate`.
-- `POST /admin/wfh/mark` and `POST /admin/wfh/{id}/unmark` are removed, along with
-  `handleAdminMarkWFH`, `handleAdminMarkWFHUnmark` and the `MarkWFH` service method
-  they called. `GET /admin/wfh/mark` (the mark form page) is replaced by the set form
-  on the admin page itself.
-- `internal/web/templates/wfh_manage.html` — the page gains a "Set WFH" form (member
-  dropdown + date input) next to the existing per-row actions, and each listed row
-  gains a "Clear" button that posts (member, date) to the clear route.
+- `POST /admin/wfh/mark`, `GET /admin/wfh/mark` and `POST /admin/wfh/{id}/unmark` are
+  **removed**, along with `handleAdminMarkWFH`, `handleAdminMarkWFHUnmark`, the
+  `MarkWFH` service method and the `wfh_mark.html` template. One write path instead
+  of two; the set form's default date keeps the quick action.
+- The admin page's per-row action becomes clear (it posts member and date). The
+  id-based withdraw goes with it — see the decision above.
+- The "Mark member WFH" link on the admin page (`templates/wfh_manage.html:53`) is
+  replaced by the set form.
 
-Both routes live in the existing `safeRequireAdmin` group, and carry the same CSRF
-protection as the other admin POSTs.
+**Authorization.** Both routes live in the existing `safeRequireAdmin` group and carry
+the same CSRF protection as the other admin POSTs. The handlers also check the context
+themselves, in the pattern of `internal/web/leave_handlers.go`: a missing session is a
+**401**, and an actor who is not an admin is a **403**. (`mustGetUser` panics on a
+missing session, so it cannot be used here; the security contract in AGENTS.md asks
+for a hard 401.)
+
+Note what the router does on its own: a request with no session is redirected to
+`/login` with a 303, and a signed-in non-admin gets a 403 from the middleware. The
+in-handler checks are the defence in depth, and the safety-net tests call the handler
+directly to see them.
 
 ### What the operator sees
 
@@ -178,44 +209,72 @@ Set WFH
 2026-12-24   Ada Sørensen   WFH (admin)        [ Clear ]
 ```
 
-A cleared day disappears from the list on the next render, and the member's quota slot
-is freed.
+A cleared row does **not** vanish from the list: the admin page's filter
+(`filterAdminActionable`) hides past dates and recurring rows, not withdrawn ones, so a
+cleared row stays listed with its "Withdrawn" tag. If the list should instead show the
+dead rows — the withdrawn, denied and past ones — that is an open question below.
+
+## Open question
+
+**Should the admin page list the rows an admin needs to fix?** The motivating case is
+a dead row (withdrawn or denied) left by an older version. Today the filter hides past
+dates and recurring rows, and the list is `GetAllWFHRequests` — unbounded — so showing
+history means the page grows without limit unless it gets a window or a limit. The
+alternative is to leave the list as it is and reach the dead row by typing member and
+date into the set form.
 
 ## Tests
 
 Service (`internal/wfh/service_test.go`):
 
-- set with no row → an approved, admin-marked row exists;
+- set with no row → an approved, admin-marked row exists, with `origin='ad_hoc'`;
 - set over a withdrawn row → approved, `withdrawn_by`/`withdrawn_at` cleared,
-  `is_admin_marked` set, the actor recorded;
+  `is_admin_marked` set, the actor recorded, `origin='ad_hoc'`;
 - set over a denied row and over a pending row → approved;
 - set over a recurring withdrawn row → approved **and** `is_recurring` still 1;
 - set over an approved row → `ErrWFHDuplicateRequest`;
-- set on a weekend → refused; set on a holiday → refused; set for an unknown member →
-  refused;
+- set on a weekend → `ErrWFHOnWeekend`; set on a holiday → `ErrWFHOnHoliday`; set for
+  an unknown member → `ErrWFHMemberNotFound`;
 - clear → withdrawn with the actor recorded; clear with no row → `ErrWFHNotFound`;
-- both actions notify the member, with the actor's name.
+- clear over a withdrawn or denied row → the row stays withdrawn, no error;
+- both actions notify the member, with the actor's name;
+- the leave floor's withdrawal query no longer picks an admin-marked row.
 
 Handler (`internal/web/wfh_handlers_test.go`):
 
-- the form body path: an admin sets WFH for a future date, and the row is approved;
-- the raw-HTTP safety net (the pattern in `internal/web/leave_handlers_test.go`): a
-  request without a session is refused with 401 and no row is written; a non-admin's
-  request is refused and no row is written; a crafted `member_id` for a member that
-  does not exist is refused and no row is written;
-- a clear through the form withdraws the row and frees the quota slot.
+- the form-body path: an admin sets WFH for a future date, and the row is approved;
+- the **raw-HTTP safety net** (the pattern in `internal/web/leave_handlers_test.go`),
+  calling the handler directly: no session in the context → **401** and no row
+  written; a signed-in non-admin → **403** and no row written; a crafted `member_id`
+  for a member that does not exist → refused and no row written;
+- a clear through the form withdraws the row and frees the quota slot;
+- the existing mark/unmark tests are replaced by the set/clear tests (the mark's own
+  tests in `internal/wfh/service_test.go` move with the method).
+
+Also: `internal/web/csrf_template_test.go` lists the templates that carry a CSRF
+token; if `wfh_mark.html` is deleted, that list changes.
 
 Integration:
 
-- after an admin sets WFH for a date, the dashboard/matrix and the quota count show
-  the member as WFH on that date;
+- after an admin sets WFH for a date, the dashboard matrix
+  (`internal/web/dashboard_matrix.go:289`), the leave guidance
+  (`internal/web/leave_guidance.go:81`) and the quota
+  (`internal/wfh/service.go:494`) all see the member as WFH on that date;
 - after an admin clears it, the member is on-site again and the quota slot is free.
 
 ## Documentation
 
-- `README.md` — the features list gains the admin action.
-- `internal/web/templates/help.html` — the admin section gains a paragraph: how to set
-  and clear a WFH day, and what it does to the quota.
+- `README.md` — the features list gains the admin action, and the route list (README.md:557)
+  loses `mark` and `unmark` and gains `set` and `clear`.
+- `docs/ASSIGNED_WFH.md` — the admin surface gains the set and clear actions.
+
+**Not `internal/web/templates/help.html`'s configuration table** — the in-app help page
+has no configuration table, and `internal/web/help_handler.go` states the policy: it is
+"intentionally minimal: no env-var tables, no configuration, no operational detail —
+the audience is end-users of the system, not operators". Its WFH section is
+member-facing, and this feature changes nothing a member sees. (The AGENTS.md
+documentation trigger says to extend the help page's config table "if the var surfaces
+in /help" — nothing here surfaces there.)
 
 ## Risks
 
@@ -226,3 +285,9 @@ Integration:
   of one row per (member, date); the alternative is a second table.
 - The `UNIQUE(member_id, date)` constraint means a member can hold only one WFH row per
   date. An admin cannot record "half a day WFH" — out of scope.
+- An admin-set day survives a leave approval, but can push the team below the on-site
+  floor. That is the admin's call, and it is the same bargain the existing admin mark
+  makes.
+- `origin='ad_hoc'` on a resurrected picker-assigned row means the row no longer
+  remembers that the picker chose it. `is_admin_marked` and `marked_by` say who last
+  touched it.

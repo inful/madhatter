@@ -29,6 +29,8 @@ to be 24 December. The theme is a decoration; the change is to when it is on.
 | First day | 18 December | Seven days before Christmas Day (25 December). |
 | Last day | 24 December | The operator's instruction: the last active day is the 24th. Christmas Day itself is no longer decorated. |
 | Configurable window | No | The window stays a pair of constants. A configurable window is a feature nobody asked for. |
+| The dashboard snow | Unchanged | `SNOW_ENABLED` is a separate feature with its own operator gate, and it paints through the whole of December. After this change, 1–17 and 25–31 December have falling snow but the standard skin and no banner. Narrowing the snow window would be a second, unrequested change; it is left alone deliberately. |
+| The UTC/local split at the boundary | Unchanged | The page-date path is UTC (`currentDayForTemplate`) while the server-clock fallback in `xmasThemeForTemplate` is local. The split is pre-existing and the window move does not make it worse. |
 
 ## Design
 
@@ -56,9 +58,10 @@ the whole window, and it still defaults to on.
 - `FirstDay` — 18 December is inside the window.
 - `DayBeforeWindow` — 17 December is outside.
 - `MidWindow` — 20 December is inside.
-- `LastDay` — 24 December is inside.
-- `DayAfterWindow` — 25 December is **outside** (this is the behaviour that changes:
-  Christmas Day itself is no longer decorated).
+- `LastDay` — 24 December at 23:59 is inside (the case that was `ChristmasDay`; it keeps
+  the "last instant" pin).
+- `DayAfterWindow` — 25 December at 00:00 is **outside** (this is the behaviour that
+  changes: Christmas Day itself is no longer decorated).
 - `January` — outside.
 
 The two rendering tests (`TestChristmasTheme_RendersInsideSeason` and
@@ -70,10 +73,29 @@ their dates move inside the new window: the "inside" case renders 18 December, a
 date inside the window; that pin moves to 18 December.
 
 `TestChristmasTheme_SantaHatRulePresent` renders a day inside the window; that date
-moves to 18 December.
+moves to 18 December. (Its assertions do not actually depend on the theme being on —
+they grep the stylesheet — so the date is cosmetic.)
 
-The theme's kill-switch test renders 20 December — still inside the window, so the
-date only has to move if it falls outside it.
+**The kill-switch test needs a fix, not just a new date.**
+`TestChristmasTheme_EnvGateDisablesTheme` currently renders 2026-12-15, which is
+*outside* the new window. Left alone it would still pass — but vacuously: the window
+alone excludes 15 December, so the test would pass even if `CHRISTMAS_THEME_ENABLED`
+were ignored entirely. The test must render a date **inside** the window (20 December),
+and it must gain a positive control — with the gate on, the same date renders the
+theme — so it cannot pass by accident.
+
+### The prose in the code
+
+The window is stated in four more places, and they move with it:
+
+- `internal/web/templates.go:103` — "the calendar window (1-25 December inclusive)";
+- `internal/web/templates/base.html:73` — "the seasonal gate is open (1-25 December, …)";
+- `internal/web/assets/css/base.css` — two copies of the same comment block ("Christmas
+  theme (1-25 December)"), one of which is a near-duplicate of the other (they differ
+  only in the file they name). **The duplicate is deleted**, not updated twice.
+- `internal/web/christmas_test.go` — the comment above the table ("the theme must be on
+  for Christmas Day itself and off again on the 26th") and the comment in the
+  fallback test ("this test only passes between 1 and 25 December").
 
 ## Documentation
 

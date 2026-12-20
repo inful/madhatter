@@ -54,37 +54,6 @@ type presenceSnapshot struct {
 	ShuffledOrder []presenceMember
 }
 
-// WFHMaterialiser is the narrow interface the calendar package uses to
-// ensure recurring-WFH rows are present before reading them. The web
-// layer wires a wfh.Service-backed implementation; tests can pass nil
-// or a stub. Nil means the snapshot is computed against whatever is
-// currently in the database (eventual consistency).
-type WFHMaterialiser interface {
-	EnsureRecurringMaterialized(ctx context.Context, start, end time.Time) (int, error)
-}
-
-// AssignWFHAssigner is the narrow interface the calendar package
-// uses to invoke the seat-cap picker (Phase 2 of
-// plans/assigned-wfh-plan.md) on a per-date basis. The web
-// layer wires a wfh.Service-backed implementation; tests can pass nil.
-// Nil is safe — RefreshFor skips the assignment hook entirely,
-// matching the pre-Phase-2 behavior where the picker didn't
-// exist.
-type AssignWFHAssigner interface {
-	AssignWFHForDate(ctx context.Context, date string) error
-}
-
-// CoPresenceWriter is the narrow interface the calendar
-// package uses to record co-presence pairs for a past date.
-// Step 11 of plans/assigned-wfh-plan.md: the writer is
-// called from RefreshFor for date < today, and from the
-// scheduler's backfill pass for the last 7 working days.
-// Nil is safe — RefreshFor skips the write, matching the
-// pre-Phase-2 behavior.
-type CoPresenceWriter interface {
-	WriteCoPresenceForPastDate(ctx context.Context, date string) (int, error)
-}
-
 // HolidayLookup returns the holiday name for a date, or "" / false if
 // the date is not a holiday. The web layer wires a holiday.Service
 // adapter; tests can pass nil or a stub.
@@ -100,40 +69,35 @@ func (noopHolidayLookup) GetHoliday(string) (string, bool) { return "", false }
 
 // presenceBuilder builds a snapshot for a single date. It is reused
 // across event adders on the same day inside the day loop.
+//
+// It reads and only reads. The calendar used to materialize the
+// recurring WFH rows and run the seat-cap picker for every date in
+// the feed's window before rendering it; the WFH scheduler owns both
+// now, so a feed download cannot change what the rota looks like.
 type presenceBuilder struct {
-	db               *database.DB
-	wfhMaterialiser  WFHMaterialiser
-	wfhAssigner      AssignWFHAssigner
-	coPresenceWriter CoPresenceWriter
-	holidayLookup    HolidayLookup
-	shuffleSeed      string
+	db            *database.DB
+	holidayLookup HolidayLookup
+	shuffleSeed   string
 }
 
-func newPresenceBuilder(db *database.DB, m WFHMaterialiser, a AssignWFHAssigner, c CoPresenceWriter, h HolidayLookup, seed string) *presenceBuilder {
+func newPresenceBuilder(db *database.DB, h HolidayLookup, seed string) *presenceBuilder {
 	if h == nil {
 		h = noopHolidayLookup{}
 	}
 	if seed == "" {
 		seed = "support-rota-presence"
 	}
-	return &presenceBuilder{db: db, wfhMaterialiser: m, wfhAssigner: a, coPresenceWriter: c, holidayLookup: h, shuffleSeed: seed}
+	return &presenceBuilder{db: db, holidayLookup: h, shuffleSeed: seed}
 }
 
 // SnapshotFor computes the snapshot for dateStr without touching
 // the database beyond reads. Idempotent and safe to call for
-// past, today, and future dates. Use this when the caller
-// wants a read-only view (e.g., a dashboard refresh that's
-// not part of a settlement tick).
+// past, today, and future dates.
 //
-// The pre-Phase-2 behavior of `Build` is split:
-//   - SnapshotFor: the read-only computation that was in Build.
-//   - RefreshFor: SnapshotFor + the settlement hooks
-//     (recurring materializer, picker).
-//
-// Calendar callers that want the "ensure recurring rows are
-// visible + maybe assign" behavior should call RefreshFor so
-// the on-demand assignment trigger fires. SnapshotFor is for
-// callers that just want the current state.
+// It is the only way to build a snapshot: a feed download is a GET,
+// and the settlement hooks (recurring materializer, picker,
+// co-presence writer) belong to the WFH scheduler, which runs them
+// every 15 minutes.
 func (b *presenceBuilder) SnapshotFor(ctx context.Context, dateStr string) (*presenceSnapshot, error) {
 	date, err := time.Parse("2006-01-02", dateStr)
 	if err != nil {
@@ -156,86 +120,6 @@ func (b *presenceBuilder) SnapshotFor(ctx context.Context, dateStr string) (*pre
 	shuffledMembers := b.shuffledMembersFor(active, dateStr)
 
 	return b.assembleSnapshot(dateStr, date, active, onSite, onLeave, wfh, hatName, hatIsCover, holidayName, isHoliday, shuffledMembers), nil
-}
-
-// RefreshFor is the settlement hook surface. It composes
-// SnapshotFor plus the settlement side-effects:
-//
-//  1. Materialize recurring rows for dateStr (idempotent).
-//  2. Run AssignWFHForDate for dateStr — the seat-cap
-//     picker (Phase 2). No-op for past dates, holidays,
-//     and weekends (handled inside AssignWFHForDate).
-//  3. Write co-presence pairs for dateStr — strictly
-//     past dates only (the prediction is not yet
-//     committed for today/future, so the cohort is
-//     uncertain). Step 11 of
-//     plans/assigned-wfh-plan.md.
-//  4. Re-read the snapshot AFTER steps 2-3 so the
-//     just-written rows are visible in the rendered
-//     events. Idempotent in all sub-steps via UNIQUE
-//     constraints.
-//
-// Use RefreshFor when the caller's intent is "ensure
-// fresh state for this date before rendering"; use
-// SnapshotFor when the caller wants the current state
-// without mutation.
-func (b *presenceBuilder) RefreshFor(ctx context.Context, dateStr string) (*presenceSnapshot, error) {
-	date, err := time.Parse("2006-01-02", dateStr)
-	if err != nil {
-		return nil, fmt.Errorf("parse date %q: %w", dateStr, err)
-	}
-
-	if mErr := b.materializeRecurring(ctx, date); mErr != nil {
-		return nil, mErr
-	}
-
-	// Run the picker for today and future dates only. Past
-	// dates are immutable per the past-date guard in
-	// AssignWFHForDate. The picker is a no-op for past
-	// dates anyway, but skipping the call here avoids the
-	// slog.Warn path for every calendar render that walks
-	// backwards.
-	if b.wfhAssigner != nil && !date.Before(todayUTC()) {
-		if aErr := b.wfhAssigner.AssignWFHForDate(ctx, dateStr); aErr != nil {
-			// Don't fail the refresh; the picker failure is
-			// already logged inside AssignWFHForDate's
-			// error path. Returning the snapshot without
-			// the just-assigned rows is the right
-			// fallback — the calendar still renders,
-			// just without the picker output.
-			_ = aErr
-		}
-	}
-
-	// Write co-presence pairs for past dates only. The
-	// scheduler's backfill pass is the authoritative
-	// eventually-consistent source; this is the
-	// opportunistic path that catches the cohort while
-	// it's still fresh (a calendar render of last
-	// Tuesday's snapshot also records Tuesday's
-	// co-presence). Idempotent via UNIQUE.
-	if b.coPresenceWriter != nil && date.Before(todayUTC()) {
-		if _, wErr := b.coPresenceWriter.WriteCoPresenceForPastDate(ctx, dateStr); wErr != nil {
-			// Don't fail the refresh; the backfill pass
-			// will retry tomorrow if today's write
-			// failed.
-			_ = wErr
-		}
-	}
-
-	return b.SnapshotFor(ctx, dateStr)
-}
-
-// materializeRecurring makes sure recurring-WFH rows are present for the
-// given date so the WFH query in Build sees them. nil-safe.
-func (b *presenceBuilder) materializeRecurring(ctx context.Context, date time.Time) error {
-	if b.wfhMaterialiser == nil {
-		return nil
-	}
-	if _, mErr := b.wfhMaterialiser.EnsureRecurringMaterialized(ctx, date, date); mErr != nil {
-		return fmt.Errorf("materialize recurring WFH: %w", mErr)
-	}
-	return nil
 }
 
 // loadActiveAndFlags loads the active-member list, the leave records
@@ -360,11 +244,10 @@ func isInSet(set map[string]struct{}, id string) bool {
 	return ok
 }
 
-// todayUTC returns midnight UTC of today. The RefreshFor past-date
-// guard compares against this so the picker is skipped for any
-// date before today's date boundary. Mirrors the helper in
-// internal/wfh/service.go but kept local so the calendar package
-// doesn't grow a wfh dependency just for one comparison.
+// todayUTC returns midnight UTC of today. The app's day is the UTC
+// day. Mirrors the helper in internal/wfh/service.go but kept local so
+// the calendar package doesn't grow a wfh dependency just for one
+// comparison.
 func todayUTC() time.Time {
 	now := time.Now().UTC()
 	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)

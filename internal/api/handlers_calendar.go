@@ -147,11 +147,11 @@ func (s *Server) buildSupportCalendarOptions(ctx context.Context) calendar.Suppo
 	if s.holidayService != nil {
 		opts.HolidayLookup = web.NewHolidayLookup(s.holidayService)
 	}
-	if s.wfhService != nil {
-		opts.WFHMaterialiser = s.wfhService
-		opts.WFHAssigner = s.wfhService
-		opts.WFHCopresenceWriter = s.wfhService
-	}
+	// The WFH settlement hooks (the recurring materialiser, the
+	// seat-cap picker, the co-presence writer) are deliberately NOT
+	// wired here: a feed download is a GET, and the WFH scheduler
+	// owns those writes — it runs them every 15 minutes. The feed
+	// reads what the scheduler wrote.
 	if envutil.Bool("CALENDAR_BIRTHDAYS_ENABLED", true) {
 		// The birthday probe is best-effort: a failure drops the
 		// birthday VEVENTs and nothing else.

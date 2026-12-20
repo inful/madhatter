@@ -373,6 +373,12 @@ type Querier interface {
 	MarkOutboxFailed(ctx context.Context, arg MarkOutboxFailedParams) (sql.Result, error)
 	MarkOutboxSent(ctx context.Context, id string) (sql.Result, error)
 	PruneCoPresenceOlderThan(ctx context.Context, julianday interface{}) (sql.Result, error)
+	// Delivered rows and dead rows both go. A dead row is a delivery that
+	// exhausted its attempts: it is never picked up again, so keeping it
+	// only keeps the recipient address, the rendered body and the live
+	// unsubscribe URL in the table - and an SMTP outage turns the whole
+	// queue dead at once, which is exactly when the table must not grow.
+	// A pending row is the queue and stays.
 	PurgeSentOutboxEntries(ctx context.Context, julianday interface{}) (sql.Result, error)
 	PurgeWFHRequestsBefore(ctx context.Context, julianday interface{}) (sql.Result, error)
 	ReactivateUser(ctx context.Context, id string) (User, error)

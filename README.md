@@ -282,6 +282,9 @@ for the full reference (what fires when, the unsubscribe flow, the
 | `NOTIFY_CHANNELS` | `email` when email is enabled, otherwise `log` | Comma-separated list of channels that receive notifications: `email` and `log`. The default is never empty — with no channel enabled, every notification is silently dropped. |
 | `NOTIFY_EMAIL_ENABLED` | `false` | When `true`, the email channel is registered. Required for any email delivery. |
 | `NOTIFY_SMTP_HOST` | _none_ | `host:port` of the SMTP server. Required when email is enabled. |
+| `NOTIFY_SMTP_USER` | _(empty)_ | SMTP authentication username. Empty = anonymous relay. |
+| `NOTIFY_SMTP_PASSWORD` | _(empty)_ | SMTP authentication password. |
+| `NOTIFY_SMTP_IDENTITY` | _(empty)_ | `smtp.PlainAuth` identity, passed **verbatim** — there is no fallback to `NOTIFY_SMTP_USER` (the fallback broke Brevo with `535 5.7.8`). Set it only if your provider asks for one. |
 | `NOTIFY_SMTP_FROM` | `MadHatter Rota <noreply@example.com>` | The `From:` address (display name + email). |
 | `NOTIFY_BASE_URL` | `http://localhost:8080` | Used in templates for "view in dashboard" links. |
 | `NOTIFY_PUBLIC_BASE_URL` | _falls back to `NOTIFY_BASE_URL`_ | Externally-visible origin for absolute URLs in emails (one-click unsubscribe links). Should be the public HTTPS host users actually visit. |
@@ -396,7 +399,7 @@ Support, leave, and holiday templates all share one piece of data: the per-day *
 
 The same fields are available on every event kind because the data structs embed the snapshot. A holiday template that prints "Office closed — 5 people on-site, 2 on leave, 1 WFH" can do so with one template, and the same template can be reused for the support day to show the day's on-site count.
 
-The WFH count includes materialised recurring-WFH rows. The materialiser runs once per day per request, so a calendar request that hits a date the WFH feature hasn't materialised yet will see a smaller WFH count; the next calendar request (after a WFH list page load) is correct.
+The WFH count includes the recurring-WFH rows the WFH service has materialised. A calendar feed is read-only: it never materialises recurring rows and never runs the seat-cap picker — the WFH scheduler owns both (it settles every 15 minutes), so a feed shows the state as of the last settlement.
 
 #### Per-event data fields
 
@@ -608,6 +611,12 @@ refused range exits 1 with the reason and writes nothing.
 ./support-rota calendar subscribe email@example.com
 ./support-rota calendar export email@example.com output.ics
 ```
+
+`calendar subscribe` prints the feed URL built from the app's public
+origin (`NOTIFY_PUBLIC_BASE_URL`, falling back to `NOTIFY_BASE_URL`),
+so the URL points at the server the subscriber's calendar client can
+reach — not at the machine the command ran on. `calendar export` writes
+an .ics file from the member's assignments and creates no subscription.
 
 ### WFH Management
 ```bash

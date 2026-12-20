@@ -16,7 +16,7 @@ to `internal/notify/channels/`.
 | HAT swap rejected | swap handler | requester | After a swap is rejected |
 | HAT swap cancelled | swap handler | target | After a swap is cancelled by the requester |
 | WFH swap requested | wfh swap handler | target member | After a WFH-swap is created (assigned / swap-origin rows only) |
-| WFH swap accepted | wfh swap handler | requester | After the target accepts a WFH-swap |
+| WFH swap accepted | wfh swap handler | requester + target | After the target accepts a WFH-swap. Both sides also get a WFH state-change email, so an accepted swap sends four emails, not one. |
 | WFH swap rejected | wfh swap handler | requester | After the target rejects a WFH-swap |
 | WFH swap cancelled | wfh swap handler | target | After the requester cancels a pending WFH-swap |
 | WFH request approved | WFH service | requester | After settlement approves the request |
@@ -25,7 +25,7 @@ to `internal/notify/channels/`.
 | Cover assigned | rota engine | cover member | After a leave is processed and covers are assigned |
 | Leave request approved | leave proposal handler | proposer | After an admin approves a leave request |
 | Leave request denied | leave proposal handler | proposer | After an admin denies a leave request (the reason is included) |
-| New user pending approval | auth handler | every active admin | After a new user signs in and waits for approval |
+| New user pending approval | auth handler | every active admin who is a team member | After a new user signs in and waits for approval. The recipient is resolved through `team_members`, so an admin account with no team_members row is never told. |
 
 WFH self-cancel and self-withdraw are **not** notified — the user took
 the action themselves.
@@ -71,6 +71,15 @@ All configuration is environment-driven. The defaults are tuned for
 local development (log-only mode); production must set the email
 variables explicitly.
 
+The CLI commands that notify (`support-rota wfh report`) write the
+outbox rows themselves; the running server's worker delivers them.
+They must therefore run with the **same `NOTIFY_*` environment as the
+server**: the channel list decides which rows are written, and a row
+written for a channel the server does not have is never delivered — it
+goes straight to dead. The CLI prints the channels it wrote for, so a
+mismatch is visible in its output, and a configuration it cannot build
+at all is a hard failure (exit 1), not a silent "approved".
+
 ### Base URL
 
 | Variable | Default | Description |
@@ -101,6 +110,12 @@ The flow:
    `List-Unsubscribe-Post: List-Unsubscribe=One-Click`. Mail
    clients that support RFC 8058 show a one-click "unsubscribe"
    button without opening the link.
+   A client that honors the POST sends it to the same URL, with no
+   CSRF token and no session — so `/unsubscribe` is the one path the
+   CSRF middleware exempts. The HMAC token in the query string is the
+   only auth there and there is no session to forge.
+   `/unsubscribe/resume` is a state change (it re-enables the
+   notifications) and keeps its CSRF protection.
 3. The `/unsubscribe` handler verifies the HMAC, sets
    `notification_preferences.email_enabled = 0`, and renders a
    small confirmation page. Invalid tokens, missing tokens, and
@@ -143,7 +158,7 @@ the member to use the resume link from the same email.
 | `NOTIFY_SMTP_USER` | _(empty)_ | SMTP authentication username. Empty = anonymous relay. |
 | `NOTIFY_SMTP_PASSWORD` | _(empty)_ | SMTP authentication password. |
 | `NOTIFY_SMTP_FROM` | `MadHatter Rota <noreply@example.com>` | The From: address (display name + email). |
-| `NOTIFY_SMTP_IDENTITY` | _(empty)_ | `smtp.PlainAuth` identity. Empty defaults to the username. |
+| `NOTIFY_SMTP_IDENTITY` | _(empty)_ | `smtp.PlainAuth` identity, passed **verbatim**. There is no fallback to `NOTIFY_SMTP_USER`: the fallback broke Brevo (every send failed with `535 5.7.8`), so an empty identity is sent as an empty identity. Set it only if your provider asks for one. |
 
 ### Outbox worker
 
@@ -219,7 +234,13 @@ GROUP BY status;
 
 ### Recovering from a dead-letter row
 
-Dead rows are kept for inspection. To retry one manually:
+Dead rows are kept for inspection for 30 days — the server's daily
+cleanup purges delivered **and** dead rows older than that window. A
+dead row is never picked up again, so keeping it for ever would only
+keep the recipient's address, the rendered body and the live
+unsubscribe URL in the table; an SMTP outage turns the whole queue
+dead at once, which is exactly when the table must not grow. To retry
+one manually:
 
 ```sql
 UPDATE notification_outbox
@@ -274,3 +295,4 @@ No producer code changes; producer code only knows the
 | Per-row unsubscribe URL column | `migrations/000015_add_outbox_unsubscribe_url.{up,down}.sql` |
 | Per-member preferences schema | `migrations/000014_add_notification_preferences.{up,down}.sql` |
 | Server wiring | `internal/api/server.go` (`buildNotifier`) |
+| Shared builder (server + CLI) | `internal/notify/build.go` (`BuildChannelNotifier`) |

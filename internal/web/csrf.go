@@ -28,6 +28,22 @@ const csrfCookieName = "csrf"
 // in constant time, and rejects mismatches with 403.
 const csrfFormField = "csrf_token"
 
+// csrfExemptPath is the one path the CSRF check does not cover: the
+// RFC 8058 one-click unsubscribe endpoint.
+//
+// Every email carries `List-Unsubscribe-Post:
+// List-Unsubscribe=One-Click`, and a mail client that honors it
+// POSTs to the URL instead of opening a browser. That POST carries no
+// CSRF cookie and no form field, so the check refused it with 403 —
+// the client ignored the 403, the member believed they had
+// unsubscribed, and the mail kept coming.
+//
+// The HMAC token in the query string is the only auth on this path and
+// there is no session to forge, so the check is skipped for it. The
+// sibling POST /unsubscribe/resume is a state change (it re-enables the
+// notifications) and keeps its protection.
+const csrfExemptPath = "/unsubscribe"
+
 // requestWriter carries the request being served alongside the
 // response writer. The template layer needs the request to render the
 // values that belong to it — the CSRF token, the current path, the
@@ -144,6 +160,10 @@ func csrfEnabled() bool {
 // render and every existing GET route working without
 // template changes.
 //
+// One POST path is exempt too: /unsubscribe, the RFC 8058
+// one-click endpoint a mail client POSTs to. See
+// csrfExemptPath for why the token there is its own auth.
+//
 // CSRF_ENABLED defaults to true so production deployments
 // get protection out of the box. Set CSRF_ENABLED=false
 // to opt out — used by the e2e harness (which POSTs
@@ -196,7 +216,7 @@ func csrfMiddleware(next http.Handler) http.Handler {
 		r = r.WithContext(context.WithValue(r.Context(), csrfTokenKey{}, token))
 		w = &requestWriter{ResponseWriter: w, r: r}
 
-		if !isMutatingMethod(r.Method) {
+		if !isMutatingMethod(r.Method) || r.URL.Path == csrfExemptPath {
 			next.ServeHTTP(w, r)
 			return
 		}

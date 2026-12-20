@@ -103,7 +103,7 @@ var CLI struct {
 	Calendar struct {
 		Subscribe struct {
 			Email string `help:"Member email" arg:""`
-		} `cmd:"" help:"Create calendar subscription"`
+		} `cmd:"" help:"Create calendar subscription. The printed URL uses the app's public origin (NOTIFY_PUBLIC_BASE_URL, falling back to NOTIFY_BASE_URL), so it points at the server rather than at this machine."`
 
 		Export struct {
 			Email  string `help:"Member email" arg:""`
@@ -128,7 +128,7 @@ var CLI struct {
 		} `cmd:"" help:"Purge WFH requests older than the previous quota period"`
 		Report struct {
 			MemberID string `name:"member-id" help:"Member ID (UUID) or email" arg:""`
-		} `cmd:"" help:"Report WFH for today (settled inline against the on-site floor)"`
+		} `cmd:"" help:"Report WFH for today (settled inline against the on-site floor). The member is notified through the running server's outbox worker, so run this with the server's NOTIFY_* environment: a notification written for a channel the server does not have is never delivered."`
 	} `cmd:"" help:"WFH management"`
 
 	Migrate struct {
@@ -508,8 +508,14 @@ func calendarSubscribeCommand(ctx context.Context, db *database.DB) {
 		os.Exit(1)
 	}
 
+	// The URL has to point at the server the subscriber's calendar
+	// client can reach, not at this machine's localhost. The app's
+	// public origin is NOTIFY_PUBLIC_BASE_URL (it falls back to
+	// NOTIFY_BASE_URL).
+	base := strings.TrimSuffix(notify.LoadConfigFromEnv().PublicBaseURL, "/")
+
 	log.Printf("Calendar subscription created for %s\n", CLI.Calendar.Subscribe.Email)
-	log.Printf("Calendar URL: http://localhost:8080/calendar/%s/ics\n", token)
+	log.Printf("Calendar URL: %s/calendar/%s/ics\n", base, token)
 	log.Printf("Subscribe in your calendar app using this URL\n")
 }
 
@@ -521,12 +527,10 @@ func calendarExportCommand(ctx context.Context, db *database.DB) {
 		os.Exit(1)
 	}
 
-	// Get subscription token (needed for ICS generation)
-	_, err = db.CreateCalendarSubscription(ctx, member.ID)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
-	}
+	// The ICS is generated from the member's assignments, so it needs
+	// no subscription token. The export used to create one and throw
+	// the token away, leaving an unused live credential in
+	// calendar_subscriptions on every run.
 
 	// Generate ICS content
 	const defaultLookaheadDays = 90
@@ -855,30 +859,6 @@ func runWFHPurge(ctx context.Context, db *database.DB, svc *wfh.Service, overrid
 	return svc.PurgePastPeriodsDryRun(ctx)
 }
 
-// buildCommandNotifier builds the notifier a CLI command uses to
-// record what happened. It only writes outbox rows: the running
-// server's worker is what delivers them.
-func buildCommandNotifier(db *database.DB) (notify.Notifier, error) {
-	cfg := notify.LoadConfigFromEnv()
-	if err := cfg.Validate(); err != nil {
-		return nil, err
-	}
-
-	// The channel names decide which outbox rows are written; the
-	// server's worker owns the channels themselves.
-	secret := os.Getenv("SESSION_SECRET")
-	var unsubFn func(string) string
-	if secret != "" {
-		unsubFn = notify.UnsubscribeURLFactory(cfg.PublicBaseURL, secret)
-	}
-	r, err := notify.NewRenderer(cfg.BaseURL, unsubFn)
-	if err != nil {
-		return nil, fmt.Errorf("build renderer: %w", err)
-	}
-
-	return notify.NewChannelNotifier(db, notify.NewDBResolver(db), r, nil, cfg.EnabledChannels, nil), nil
-}
-
 // wfhReportTodayCommand is the CLI mirror of the dashboard "WFH
 // today" button. Resolves the member by ID or email, calls
 // Service.ReportToday (which creates + settles inline), and prints
@@ -898,11 +878,22 @@ func wfhReportTodayCommand(ctx context.Context, db *database.DB) {
 	// and the running server's worker delivers it — so a script that
 	// reports a WFH for someone away reaches them like any other
 	// notification.
-	if notifier, nErr := buildCommandNotifier(db); nErr == nil {
-		svc.SetNotifier(notifier)
-	} else {
-		log.Printf("WFH notification not wired: %v", nErr)
+	//
+	// A notifier that cannot be built is FATAL here: the command
+	// would otherwise report "approved" and exit 0 while the
+	// notification went nowhere. The row is written for the channels
+	// in THIS process's environment, and the server delivers only the
+	// channels in ITS environment — so the two must agree, which is
+	// why the command needs the server's NOTIFY_* environment.
+	cfg := notify.LoadConfigFromEnv()
+	notifier, nErr := notify.BuildChannelNotifier(db, cfg)
+	if nErr != nil {
+		fmt.Fprintf(os.Stderr, "WFH notification not wired: %v\n", nErr)
+		os.Exit(1)
 	}
+	svc.SetNotifier(notifier)
+	log.Printf("WFH report: the notification goes to the outbox for channel(s): %s\n",
+		strings.Join(cfg.EnabledChannels, ", "))
 
 	req, err := svc.ReportToday(ctx, memberID)
 	if err != nil {

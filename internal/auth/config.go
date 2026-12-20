@@ -4,11 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/inful/madhatter/internal/envutil"
-	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -17,85 +14,27 @@ const (
 
 // AuthConfig represents the authentication configuration.
 type AuthConfig struct {
-	Providers map[string]ProviderConfig `yaml:"providers"`
-	Sessions  SessionConfig             `yaml:"sessions"`
+	Providers map[string]ProviderConfig
+	Sessions  SessionConfig
 }
 
 // SessionConfig represents session-related settings.
 type SessionConfig struct {
-	DurationHours int    `yaml:"duration_hours"`
-	CookieName    string `yaml:"cookie_name"`
-	SecretKey     string `yaml:"secret_key"`
+	DurationHours int
+	CookieName    string
+	SecretKey     string
 }
 
 // ProviderConfig represents OAuth provider configuration.
 type ProviderConfig struct {
-	ClientID     string `yaml:"client_id"`
-	ClientSecret string `yaml:"client_secret"`
-	RedirectURL  string `yaml:"redirect_url"`
-	AuthURL      string `yaml:"auth_url"`
-	TokenURL     string `yaml:"token_url"`
-	UserInfoURL  string `yaml:"user_info_url"`
-	Scope        string `yaml:"scope"`
-	AllowedGroup string `yaml:"allowed_group"` // Optional: For GitLab, restrict to group members
-}
-
-// LoadConfig loads authentication configuration from a YAML file.
-// The path must resolve to a location within the working directory
-// to prevent directory traversal attacks.
-func LoadConfig(path string) (*AuthConfig, error) {
-	// Validate the path and get the cleaned version
-	cleanPath, err := validateConfigPath(path)
-	if err != nil {
-		return nil, err
-	}
-
-	// #nosec G304 - The path is validated by validateConfigPath to prevent directory traversal
-	data, err := os.ReadFile(cleanPath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read config file: %w", err)
-	}
-
-	var config AuthConfig
-	if err := yaml.Unmarshal(data, &config); err != nil {
-		return nil, fmt.Errorf("failed to parse config: %w", err)
-	}
-
-	return &config, nil
-}
-
-// validateConfigPath ensures the config file path is within allowed directories
-// and doesn't escape via directory traversal. Returns the cleaned path if valid.
-func validateConfigPath(path string) (string, error) {
-	// Clean the path first
-	cleanPath := filepath.Clean(path)
-
-	// Get absolute paths for comparison
-	absPath, err := filepath.Abs(cleanPath)
-	if err != nil {
-		return "", fmt.Errorf("failed to resolve config path: %w", err)
-	}
-
-	// Get current working directory as the base allowed directory
-	workDir, err := os.Getwd()
-	if err != nil {
-		return "", fmt.Errorf("failed to get working directory: %w", err)
-	}
-
-	// Check if the absolute path is within the working directory
-	relPath, err := filepath.Rel(workDir, absPath)
-	if err != nil {
-		return "", fmt.Errorf("failed to determine relative path: %w", err)
-	}
-
-	// filepath.Rel returns a path starting with ".." if the target is outside the base
-	// Check for ".." at the start followed by a separator or as the entire path
-	// Handle both OS-specific separator and forward slash (which can work on Windows)
-	if relPath == ".." || strings.HasPrefix(relPath, ".."+string(filepath.Separator)) || strings.HasPrefix(relPath, "../") {
-		return "", fmt.Errorf("config path %q is outside the allowed directory", path)
-	}
-
-	return cleanPath, nil
+	ClientID     string
+	ClientSecret string
+	RedirectURL  string
+	AuthURL      string
+	TokenURL     string
+	UserInfoURL  string
+	Scope        string
+	AllowedGroup string // Optional: For GitLab, restrict to group members
 }
 
 // LoadConfigFromEnv loads configuration from environment variables.

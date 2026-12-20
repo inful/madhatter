@@ -62,54 +62,52 @@ const busyTimeoutMs = 5000
 // the filename is a URI, so a file path is prefixed with "file:".
 // The in-memory form is left alone: tests rely on the plain
 // ":memory:" spelling.
+//
+// The per-connection PRAGMAs travel in the DSN, not in an ExecContext
+// loop. SQLite's PRAGMAs are per-connection and database/sql opens
+// more connections as concurrency demands, so a PRAGMA applied
+// through the pool only reached the connection that happened to
+// serve it — the audit measured secure_delete=ON on connection 1 and
+// secure_delete=OFF on connections 2-6. The driver applies every
+// `_pragma` to every connection it opens, which is what these
+// settings need:
+//
+//	busy_timeout(5000) — see busyTimeoutMs.
+//	journal_mode(WAL)  — file-level; concurrent readers + writers.
+//	foreign_keys(1)    — FK enforcement stays on.
+//	secure_delete(1)   — zero freed pages so deleted OAuth tokens,
+//	                     sessions and leave records do not survive
+//	                     page reuse.
+//	temp_store(2)      — MEMORY; keep scratch result sets in RAM
+//	                     instead of spilling to /tmp.
+//	synchronous(1)     — NORMAL; pairs with WAL.
+//
+// The order matters: busy_timeout first (the driver's own advice),
+// and journal_mode before synchronous, because changing the journal
+// mode can reset the durability setting.
 func dsn(path string) string {
 	if path == ":memory:" || strings.HasPrefix(path, "file:") {
 		return path
 	}
-	return "file:" + path + "?_pragma=busy_timeout(" + strconv.Itoa(busyTimeoutMs) + ")"
+	pragmas := []string{
+		"busy_timeout(" + strconv.Itoa(busyTimeoutMs) + ")",
+		"journal_mode(WAL)",
+		"foreign_keys(1)",
+		"secure_delete(1)",
+		"temp_store(2)",
+		"synchronous(1)",
+	}
+	parts := make([]string, 0, len(pragmas))
+	for _, p := range pragmas {
+		parts = append(parts, "_pragma="+p)
+	}
+	return "file:" + path + "?" + strings.Join(parts, "&")
 }
 
 func New(path string) (*DB, error) {
 	db, err := sql.Open("sqlite3", dsn(path))
 	if err != nil {
 		return nil, err
-	}
-
-	ctx := context.Background()
-
-	// PRAGMAs are per-connection in SQLite (the ncruces/go-sqlite3
-	// driver exposes a connection pool, so we set them once here
-	// when the pool starts and the connection-level state
-	// persists across queries on the same connection).
-	//
-	// Security review finding #4: the pre-fix code only set
-	// foreign_keys, leaving the database in default
-	// journal_mode=DELETE with synchronous=FULL. That profile
-	// is fsync-heavy and prone to SQLITE_BUSY under concurrent
-	// dashboard + maintenance reads, and it leaves deleted rows
-	// readable in freed pages (a data-hygiene risk if a backup
-	// leaks). Apply the documented production-safe set here:
-	//
-	//   journal_mode = WAL    — concurrent readers + writers
-	//   synchronous  = NORMAL — pairs with WAL; safe durability
-	//                          without per-commit fsync
-	//   secure_delete = ON   — zero freed pages so deleted OAuth
-	//                          tokens, sessions, leave records
-	//                          don't survive page reuse
-	//   temp_store = MEMORY   — keep intermediate result sets in
-	//                          RAM instead of spilling to /tmp
-	//   foreign_keys = ON    — original behavior, preserved
-	pragmas := []string{
-		"PRAGMA foreign_keys = ON",
-		"PRAGMA journal_mode = WAL",
-		"PRAGMA synchronous = NORMAL",
-		"PRAGMA secure_delete = ON",
-		"PRAGMA temp_store = MEMORY",
-	}
-	for _, p := range pragmas {
-		if _, err := db.ExecContext(ctx, p); err != nil {
-			return nil, fmt.Errorf("set %s: %w", p, err)
-		}
 	}
 
 	// Run database migrations

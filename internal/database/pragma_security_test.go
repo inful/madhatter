@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"strconv"
 	"testing"
 
@@ -78,6 +79,55 @@ func TestNew_EnablesTempStoreMemory(t *testing.T) {
 	require.NoError(t, db.db.QueryRowContext(ctx, "PRAGMA temp_store").Scan(&tempStore))
 	assert.Equal(t, 2, tempStore,
 		"temp_store must be MEMORY (2) — FILE spills intermediate results to /tmp")
+}
+
+// TestNew_PragmasHoldOnEveryPooledConnection is the regression
+// guard for the audit finding that the PRAGMA block only reached
+// the first pooled connection.
+//
+// SQLite's PRAGMAs are per-connection, and database/sql opens more
+// connections as concurrency demands. Setting them once through the
+// pool therefore left every connection after the first with
+// secure_delete=OFF and temp_store=DEFAULT — deleted OAuth tokens,
+// sessions and leave records stayed readable in freed pages on those
+// connections. The per-connection pragmas now travel in the DSN, so
+// the driver applies them to every connection it opens.
+//
+// The test holds several connections open at once: a connection that
+// is checked out cannot be handed back by the pool, so the second
+// and later checkouts are guaranteed to be fresh connections.
+func TestNew_PragmasHoldOnEveryPooledConnection(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	db.db.SetMaxOpenConns(8)
+
+	const connCount = 6
+	held := make([]*sql.Conn, 0, connCount)
+	defer func() {
+		for _, c := range held {
+			_ = c.Close()
+		}
+	}()
+	for range connCount {
+		c, err := db.db.Conn(ctx)
+		require.NoError(t, err)
+		held = append(held, c)
+	}
+
+	for i, c := range held {
+		var secureDelete, tempStore, foreignKeys, synchronous int
+		require.NoError(t, c.QueryRowContext(ctx, "PRAGMA secure_delete").Scan(&secureDelete))
+		require.NoError(t, c.QueryRowContext(ctx, "PRAGMA temp_store").Scan(&tempStore))
+		require.NoError(t, c.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&foreignKeys))
+		require.NoError(t, c.QueryRowContext(ctx, "PRAGMA synchronous").Scan(&synchronous))
+
+		assert.Equal(t, 1, secureDelete, "connection %d: secure_delete must be ON", i)
+		assert.Equal(t, 2, tempStore, "connection %d: temp_store must be MEMORY", i)
+		assert.Equal(t, 1, foreignKeys, "connection %d: foreign_keys must be ON", i)
+		assert.Equal(t, 1, synchronous, "connection %d: synchronous must be NORMAL", i)
+	}
 }
 
 // TestNew_PreservesForeignKeyEnablement is a regression guard:

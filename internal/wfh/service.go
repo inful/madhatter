@@ -1235,8 +1235,9 @@ func (s *Service) settleDate(ctx context.Context, date string, pending []databas
 	// was rejected (the row carries the reason to the WFH list page,
 	// the admin manage page, and the email notification — no more
 	// silent "Denied" tags).
-	return s.writeSettlementVerdicts(ctx, prioritized, pendingIDs, availableSlots,
+	s.writeSettlementVerdicts(ctx, prioritized, pendingIDs, availableSlots,
 		denialReason(s.MinOnsiteCount(totalActive), slotsUsed))
+	return nil
 }
 
 // writeSettlementVerdicts writes the verdicts of one settlement:
@@ -1249,7 +1250,7 @@ func (s *Service) writeSettlementVerdicts(
 	pendingIDs map[string]bool,
 	availableSlots int,
 	reason string,
-) error {
+) {
 	// approved counts the slots this settlement hands out. It counts
 	// only the requests it actually approves, so a request that was
 	// decided elsewhere does not use up a slot.
@@ -1274,7 +1275,6 @@ func (s *Service) writeSettlementVerdicts(
 		}
 		s.fireWFHStateChanged(ctx, prioritized[i], database.WFHStatusPending, database.WFHStatusApproved, "system")
 	}
-	return nil
 }
 
 // denialReason returns a human-readable explanation for a request

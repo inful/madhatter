@@ -424,6 +424,14 @@ func (sm *ScheduleMaintenance) reconcileCoversForDateRange(ctx context.Context, 
 		if !assignment.IsCover {
 			continue
 		}
+		// A swap set this row — the swap owns it, not the cover
+		// scheduler. The engine's cover writer leaves these rows
+		// strictly alone, and so does the reconciler: deleting one
+		// would silently undo an accepted swap while the hat_swaps
+		// row still says "accepted".
+		if assignment.IsSwapped {
+			continue
+		}
 		if !coverIsStale(assignment, assignments, leaveIndex) {
 			continue
 		}

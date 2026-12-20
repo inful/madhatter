@@ -74,6 +74,10 @@ So today the only fix is SQL against the database file, with no audit trail.
 | Which members | The service accepts any existing member, including a deactivated one | The motivating case is a row left behind for someone who has since left. The form's dropdown lists active members; a row on the admin page carries the member and the date, so a departed member's dead row is still reachable through clear. |
 | What the admin list shows | A window of rows: the last 90 days and the next 90, in every state, minus the healthy recurring rows | The motivating case is a dead row (withdrawn or denied) left by an older version — and a dead **recurring** row is the most likely one, because the recurring materializer creates exactly those. Today the list hides them: `filterAdminActionable` drops past dates and recurring rows, so the row that took WFH away is invisible. The window is read from the database with `GetWFHRequestsByDateRange`, not from `GetAllWFHRequests`, so the page stays bounded. The healthy recurring rows stay hidden — they are the member's contract, the team page shows that, and there are many of them. |
 | The request horizon | Not bound by `WFH_REQUEST_HORIZON_DAYS` | That horizon is the member's submission rule. An admin recording reality is not a submission. The rota horizon still applies to what the calendar shows. |
+| The quota | Never consulted by the admin path | The quota is the member's own entitlement, and the member's own request path is where it is checked (`CheckQuota` is called by the web and API request handlers and by the member's "report today" button — nowhere else). The admin path does not call it, so an admin can set a day that takes the member past their quota. The day still counts afterwards, so the quota shows the truth and the member's own requests are subject to what is left. |
+| A range of days | The set takes a range; the single date is a range of one | A travelling employee works from home for the length of a trip. Setting five days one form at a time is five submissions, and a weekend inside the trip is not a mistake — it is simply not a working day. |
+| The weekends and the holidays inside a range | Skipped | The single-date path refuses a weekend, because a lone weekend date is a mistake. Inside a range it is not one. |
+| The length of a range | At most 90 days | A typo in the "from" field must not create a year of rows. 90 days is the horizon the codebase already uses for a member's own requests. |
 | The past-period purge | Stands | `Service.PurgePastPeriods` hard-deletes rows older than the previous quota period, so a correction to a date older than one period does not survive the next scheduler tick. The admin is fixing the recent past, not the archive. |
 
 ## Design
@@ -89,10 +93,24 @@ So today the only fix is SQL against the database file, with no audit trail.
 // flag and recording the admin who set it.
 func (s *Service) SetWFHForDate(ctx context.Context, memberID, date, actorUserID, actorName string) (database.WFHRequest, error)
 
+// SetWFHForRange records that memberID worked from home on every
+// working day between from and to, and returns the dates it set.
+// The weekends and the holidays in the range are skipped: a trip
+// spans them, and a weekend inside a trip is not a mistake.
+func (s *Service) SetWFHForRange(ctx context.Context, memberID, from, to, actorUserID, actorName string) ([]string, error)
+
 // ClearWFHForDate withdraws the member's WFH on date. The row's
 // audit trail keeps who withdrew it and when.
 func (s *Service) ClearWFHForDate(ctx context.Context, memberID, date, actorUserID, actorName string) (database.WFHRequest, error)
 ```
+
+**The quota is not consulted.** Neither setter calls `CheckQuota`. The quota is the
+member's own entitlement, and it is checked where the member asks for something
+(`CheckQuota` is called by the web and API request handlers and by the member's
+"report today" button — nowhere else). An admin recording reality is not a member
+asking, so the quota never blocks the admin. The day the admin sets still counts
+afterwards, so the quota shows the truth and the member's own requests are subject to
+what is left of it.
 
 `SetWFHForDate`:
 
@@ -115,6 +133,19 @@ func (s *Service) ClearWFHForDate(ctx context.Context, memberID, date, actorUser
    row and takes the resurrect path.
 6. The member is notified through `notify.WFHEvent`, with the actor's name in
    `ActorName`, exactly as the existing mark does.
+
+`SetWFHForRange`:
+
+1. The feature must be enabled, the member must exist, and the range must be
+   well-formed: `from` and `to` are `YYYY-MM-DD`, `from` is not after `to`, and the
+   range spans at most 90 days (`ErrWFHDateTooFar` — the same sentinel the member's
+   own path uses for a date too far ahead).
+2. The days are walked from `from` to `to`. The weekends and the holidays are
+   **skipped**: they are not working days, and a trip spans them.
+3. Each remaining day goes through `SetWFHForDate`, so the range and the single day
+   share one code path — the insert, the resurrect, `origin='ad_hoc'`, the audit
+   fields and the notification.
+4. The dates that were set are returned, so the flash can say what happened.
 
 `ClearWFHForDate`:
 
@@ -170,10 +201,12 @@ Run `sqlc generate` and commit the generated code with the query change.
 `internal/web/wfh_handlers.go`, `internal/web/routes.go`,
 `internal/web/templates/wfh_manage.html`:
 
-- `POST /admin/wfh/set` — `handleAdminWFHSet`. The form carries `member_id` and
-  `date` (the date field defaults to today). It calls `SetWFHForDate` and sets the
-  existing `FlashKindMarkAdminWFH` flash with the outcome (`ok`, `already`,
-  `error` + reason).
+- `POST /admin/wfh/set` — `handleAdminWFHSet`. The form carries `member_id`, `date_from`
+  and an optional `date_to` (empty means a single day; `date_from` defaults to today).
+  A single day calls `SetWFHForDate`; a range calls `SetWFHForRange`. Both set the
+  existing `FlashKindMarkAdminWFH` flash with the outcome (`ok`, `already`, `error` +
+  reason) — for a range, the ok-flash says how many days were set and which days were
+  skipped.
 - `POST /admin/wfh/clear` — `handleAdminWFHClear`. The form carries `member_id` and
   `date`. It calls `ClearWFHForDate`.
 - `POST /admin/wfh/mark`, `GET /admin/wfh/mark` and `POST /admin/wfh/{id}/unmark` are
@@ -213,6 +246,26 @@ Set WFH
 A cleared row does **not** vanish from the list: with the window above, a withdrawn row
 stays listed with its "Withdrawn" tag until it falls out of the window.
 
+## The travelling employee
+
+An employee who travels but keeps working is on-site nowhere and remote everywhere: the
+dashboard, the presence snapshot and the team's view of who covers support must all say
+WFH for the days of the trip. Nothing in the rota knows about travel, so the admin
+says it.
+
+That is what this feature is for, and it is why the set takes a **range** rather than a
+single date: a trip is consecutive days, and setting them one form at a time is five
+submissions for a five-day trip. The range skips the weekends and the holidays inside
+it — they are not working days, and a trip spans them.
+
+The quota does not stand in the way. It is the member's own entitlement, and it is
+checked where the *member* asks for something; the admin is recording what happened,
+so the admin's set is never refused by the quota. The days still count afterwards, so
+the quota shows the truth.
+
+And once set, the days stay set: a leave approval cannot withdraw them (the leave
+floor skips the admin-marked rows), and the settlement never touches an approved row.
+
 ## The admin list
 
 `filterAdminActionable` is replaced by a window filter:
@@ -233,6 +286,11 @@ with the filter.
 
 Service (`internal/wfh/service_test.go`):
 
+- **the quota does not block the admin**: a member whose quota is exhausted can still
+  be set by the admin, and the admin-set day counts towards the quota afterwards;
+- **a range**: a range over a weekend sets the working days only; a range of one day
+  behaves like the single-day path; a range longer than 90 days is refused; a range
+  over a holiday skips the holiday;
 - set with no row → an approved, admin-marked row exists, with `origin='ad_hoc'`;
 - set over a withdrawn row → approved, `withdrawn_by`/`withdrawn_at` cleared,
   `is_admin_marked` set, the actor recorded, `origin='ad_hoc'`;

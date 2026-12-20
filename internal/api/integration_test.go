@@ -24,6 +24,12 @@ import (
 func setupTestServer(t *testing.T) (*Server, func()) {
 	t.Helper()
 
+	// These tests issue direct HTTP requests without a cookie jar, so
+	// they carry no CSRF token — the same reason the e2e harness turns
+	// the protection off. The guard itself is exercised by
+	// TestAPICSRF_CookieWriteNeedsAToken.
+	t.Setenv("CSRF_ENABLED", "false")
+
 	// Create temporary database
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")

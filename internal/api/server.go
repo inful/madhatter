@@ -186,6 +186,14 @@ func NewServer(db *database.DB, development bool) (*Server, error) {
 		router.Use(s.authMiddleware.OptionalAuth)
 	}
 
+	// The API's cookie-authenticated writes need a CSRF token. The REST
+	// API is registered on this router — above the web router's own
+	// CSRF middleware — so a session cookie alone was enough to make a
+	// write from a same-site origin. The guard reads the auth method
+	// the middleware above just put in the context, so it must come
+	// after it.
+	router.Use(csrfGuard)
+
 	// Create HUMA API with Chi adapter and security scheme documentation
 	s.api = humachi.New(router, buildHumaConfig())
 

@@ -2,8 +2,10 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 
+	"github.com/inful/madhatter/internal/database/sqlc"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -85,4 +87,65 @@ func TestDevelopmentUserStore_ResolveUnknownUser_Fails(t *testing.T) {
 
 	_, err := store.Resolve(context.Background(), "nobody@example.com")
 	require.Error(t, err, "an unknown selection must not be resolved")
+}
+
+// TestDevelopmentUserStore_Resolve_TrimsTheKey pins that the
+// selection is looked up trimmed. The lookup used the raw key, so a
+// selection with whitespace missed the row and fell into the
+// default-user branch instead of resolving the user that was picked.
+func TestDevelopmentUserStore_Resolve_TrimsTheKey(t *testing.T) {
+	db := setupTestDB(t)
+	store := NewDevelopmentUserStore(db.GetQueries())
+	ctx := context.Background()
+
+	_, err := db.GetQueries().CreateActiveUser(ctx, sqlc.CreateActiveUserParams{
+		ID:         "selected-user",
+		Email:      "selected@example.com",
+		Name:       "Selected",
+		Provider:   FakeProviderName,
+		ProviderID: "selected-user",
+		IsAdmin:    sql.NullInt64{Int64: 0, Valid: true},
+	})
+	require.NoError(t, err)
+
+	info, err := store.Resolve(ctx, "  selected@example.com  ")
+	require.NoError(t, err, "the trimmed selection must resolve the selected user")
+	assert.Equal(t, "selected@example.com", info.Email)
+	assert.Equal(t, "selected-user", info.ID)
+}
+
+// TestDevelopmentUserStore_Resolve_DeactivatedDefaultIsNotReactivated
+// pins that a default development user an admin deactivated stays
+// deactivated.
+//
+// The lookup used the untrimmed key, so a selection with whitespace
+// missed the row and fell into the default branch — which activated
+// the row again. The reactivated default could log straight back in,
+// and CreateUserAsFirstAdmin could make it an admin on top of that.
+func TestDevelopmentUserStore_Resolve_DeactivatedDefaultIsNotReactivated(t *testing.T) {
+	db := setupTestDB(t)
+	store := NewDevelopmentUserStore(db.GetQueries())
+	ctx := context.Background()
+
+	created, err := db.GetQueries().CreateActiveUser(ctx, sqlc.CreateActiveUserParams{
+		ID:         "default-user",
+		Email:      DefaultDevelopmentUserEmail,
+		Name:       DefaultDevelopmentUserName,
+		Provider:   FakeProviderName,
+		ProviderID: "default-user",
+		IsAdmin:    sql.NullInt64{Int64: 1, Valid: true},
+	})
+	require.NoError(t, err)
+	_, err = db.GetQueries().DeactivateUser(ctx, created.ID)
+	require.NoError(t, err)
+
+	info, err := store.Resolve(ctx, " "+DefaultDevelopmentUserEmail+" ")
+	require.NoError(t, err, "the deactivated default user must still resolve")
+	assert.Equal(t, DefaultDevelopmentUserEmail, info.Email)
+
+	row, err := db.GetQueries().GetUserByEmail(ctx, DefaultDevelopmentUserEmail)
+	require.NoError(t, err)
+	assert.Equal(t, int64(0), row.IsActive.Int64,
+		"a deactivated default user must not be activated again")
+	assert.True(t, row.DeactivatedAt.Valid, "the audit trail must survive")
 }

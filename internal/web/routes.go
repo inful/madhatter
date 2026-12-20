@@ -44,9 +44,13 @@ func (h *Handler) registerRoutes() {
 		// and a CSRF token, and it destroys nothing on a bad request.
 		if h.authRateLimiter != nil {
 			callbackLimiter := ratelimit.New(defaultAuthRateLimit, defaultAuthRateRefill)
-			h.router.With(ratelimit.MiddlewareFactory(h.authRateLimiter)).
+			// The bucket keys on the client the proxy reports, not on
+			// the socket peer: behind the TLS-terminating proxy the
+			// app documents, every request arrives from the proxy's
+			// address, so a per-peer bucket was the whole team's.
+			h.router.With(ratelimit.MiddlewareFactoryWithKey(h.authRateLimiter, ratelimit.ClientKeyFromRequest)).
 				HandleFunc("/auth/login/{provider}", h.authManager.HandleLogin)
-			h.router.With(ratelimit.MiddlewareFactory(callbackLimiter)).
+			h.router.With(ratelimit.MiddlewareFactoryWithKey(callbackLimiter, ratelimit.ClientKeyFromRequest)).
 				HandleFunc("/auth/callback", h.authManager.HandleCallback)
 		} else {
 			h.router.HandleFunc("/auth/login/{provider}", h.authManager.HandleLogin)

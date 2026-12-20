@@ -443,6 +443,71 @@ func TestAPIAuth_AllOperations(t *testing.T) {
 	})
 }
 
+// TestAPICSRF_CookieWriteNeedsAToken pins the CSRF protection on the
+// API's cookie-authenticated writes.
+//
+// The REST API is registered on the parent router, above the web
+// router's own CSRF middleware, so the session cookie alone was
+// enough: POST /api/v1/team with a session cookie and no CSRF token
+// created a team member. Any same-site origin (a sibling subdomain of
+// the app's own domain) could make a logged-in user's browser do it.
+func TestAPICSRF_CookieWriteNeedsAToken(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	// The protection is on for this test (the shared test server turns
+	// it off for the tests that POST without a cookie jar).
+	t.Setenv("CSRF_ENABLED", "true")
+
+	ctx := context.Background()
+	sessionToken := sessionTokenFor(t, server, "csrf-admin@example.com", true)
+	sessionCookie := &http.Cookie{Name: "session_token", Value: sessionToken, Path: "/", HttpOnly: true, Secure: false, SameSite: http.SameSiteLaxMode} //nolint:gosec // G124 false positive: cookie has all required security attributes
+
+	body := map[string]any{"name": "Mallory", "email": "mallory@example.com"}
+
+	// No CSRF token: the write is refused.
+	w := doJSONRequest(t, server, http.MethodPost, "/api/v1/team", body, nil, []*http.Cookie{sessionCookie})
+	require.Equal(t, http.StatusForbidden, w.Code,
+		"a cookie-authenticated write without a CSRF token must be refused (body %q)", w.Body.String())
+
+	members, err := server.db.GetActiveTeamMembers(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, members, "the refused write must not have created a member")
+
+	// With the matching cookie and token: the write goes through.
+	const csrfValue = "test-csrf-value"
+	csrfCookie := &http.Cookie{Name: "csrf", Value: csrfValue, Path: "/", HttpOnly: true, Secure: false, SameSite: http.SameSiteStrictMode} //nolint:gosec // G124 false positive: cookie has all required security attributes
+	w = doJSONRequest(t, server, http.MethodPost, "/api/v1/team?csrf_token="+csrfValue, body, nil,
+		[]*http.Cookie{sessionCookie, csrfCookie})
+	require.Equal(t, http.StatusOK, w.Code,
+		"a cookie-authenticated write with a CSRF token must go through (body %q)", w.Body.String())
+
+	members, err = server.db.GetActiveTeamMembers(ctx)
+	require.NoError(t, err)
+	assert.Len(t, members, 1, "the member was created")
+}
+
+// TestAPICSRF_BearerWriteIsUnaffected pins that the bearer path is
+// untouched: an API client carries a token in the Authorization header,
+// which no foreign origin can set, so it needs no CSRF token.
+func TestAPICSRF_BearerWriteIsUnaffected(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	sessionToken := sessionTokenFor(t, server, "csrf-bearer@example.com", true)
+	sessionCookie := &http.Cookie{Name: "session_token", Value: sessionToken, Path: "/", HttpOnly: true, Secure: false, SameSite: http.SameSiteLaxMode} //nolint:gosec // G124 false positive: cookie has all required security attributes
+	bearer := generateBearerToken(t, server, sessionCookie, "csrf-bearer")
+
+	// The protection is on for the write under test.
+	t.Setenv("CSRF_ENABLED", "true")
+
+	w := doJSONRequest(t, server, http.MethodPost, "/api/v1/team",
+		map[string]any{"name": "Bearer User", "email": "bearer@example.com"},
+		map[string]string{"Authorization": "Bearer " + bearer}, nil)
+	require.Equal(t, http.StatusOK, w.Code,
+		"a bearer write needs no CSRF token (body %q)", w.Body.String())
+}
+
 func TestAPIAuthDocsVsRuntime_BearerTokenAccepted(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()

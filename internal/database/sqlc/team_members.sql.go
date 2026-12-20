@@ -21,6 +21,25 @@ func (q *Queries) ActivateTeamMember(ctx context.Context, id string) error {
 	return err
 }
 
+const addPendingTeamMember = `-- name: AddPendingTeamMember :execresult
+INSERT INTO team_members (id, name, email, is_active)
+VALUES (?, ?, ?, 0)
+`
+
+type AddPendingTeamMemberParams struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Email string `json:"email"`
+}
+
+// A sign-up that is waiting for an admin's approval. The member row
+// exists so the admin sees the person on the team page, but it is
+// not active: an unapproved member must never reach the rota, the
+// presence snapshot or a calendar feed.
+func (q *Queries) AddPendingTeamMember(ctx context.Context, arg AddPendingTeamMemberParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, addPendingTeamMember, arg.ID, arg.Name, arg.Email)
+}
+
 const addTeamMember = `-- name: AddTeamMember :execresult
 INSERT INTO team_members (id, name, email, birthdate)
 VALUES (?, ?, ?, ?)

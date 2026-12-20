@@ -12,6 +12,11 @@ import (
 
 type Querier interface {
 	ActivateTeamMember(ctx context.Context, id string) error
+	// A sign-up that is waiting for an admin's approval. The member row
+	// exists so the admin sees the person on the team page, but it is
+	// not active: an unapproved member must never reach the rota, the
+	// presence snapshot or a calendar feed.
+	AddPendingTeamMember(ctx context.Context, arg AddPendingTeamMemberParams) (sql.Result, error)
 	AddTeamMember(ctx context.Context, arg AddTeamMemberParams) (sql.Result, error)
 	// Activates a pending user. The deactivated_at column stays NULL
 	// (it was NULL while pending and is cleared on approve).

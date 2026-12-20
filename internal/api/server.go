@@ -186,6 +186,14 @@ func NewServer(db *database.DB, development bool) (*Server, error) {
 		router.Use(s.authMiddleware.OptionalAuth)
 	}
 
+	// The API's cookie-authenticated writes need a CSRF token. The REST
+	// API is registered on this router — above the web router's own
+	// CSRF middleware — so a session cookie alone was enough to make a
+	// write from a same-site origin. The guard reads the auth method
+	// the middleware above just put in the context, so it must come
+	// after it.
+	router.Use(csrfGuard)
+
 	// Create HUMA API with Chi adapter and security scheme documentation
 	s.api = humachi.New(router, buildHumaConfig())
 
@@ -576,6 +584,21 @@ type CleanupExpiredTokensOutput struct {
 	}
 }
 
+// requireSessionAuth refuses a request that did not authenticate with
+// the session cookie.
+//
+// The token endpoints are session-only: a bearer token that leaked must
+// not be able to mint a replacement for itself, and the OpenAPI
+// declaration says sessionAuth for exactly these three endpoints. The
+// bearer path carries no cookie, so a script is unaffected — it simply
+// cannot manage the tokens.
+func requireSessionAuth(ctx context.Context) error {
+	if auth.AuthMethod(ctx) != auth.AuthMethodSession {
+		return huma.Error403Forbidden("This endpoint requires a session login")
+	}
+	return nil
+}
+
 // handleGenerateAPIToken generates a new API token for the authenticated user.
 func (s *Server) handleGenerateAPIToken(ctx context.Context, input *GenerateAPITokenInput) (*GenerateAPITokenOutput, error) {
 	// Check if auth is enabled
@@ -587,6 +610,10 @@ func (s *Server) handleGenerateAPIToken(ctx context.Context, input *GenerateAPIT
 	userSession, ok := auth.GetUserFromContext(ctx)
 	if !ok {
 		return nil, huma.Error401Unauthorized("Authentication required")
+	}
+
+	if err := requireSessionAuth(ctx); err != nil {
+		return nil, err
 	}
 
 	// Generate token
@@ -666,6 +693,10 @@ func (s *Server) handleListAPITokens(ctx context.Context, input *struct{}) (*Lis
 		return nil, huma.Error401Unauthorized("Authentication required")
 	}
 
+	if err := requireSessionAuth(ctx); err != nil {
+		return nil, err
+	}
+
 	// Get tokens from database
 	tokens, err := s.db.GetQueries().GetAPITokensByUser(ctx, userSession.UserID)
 	if err != nil {
@@ -694,6 +725,10 @@ func (s *Server) handleRevokeAPIToken(ctx context.Context, input *RevokeAPIToken
 	userSession, ok := auth.GetUserFromContext(ctx)
 	if !ok {
 		return nil, huma.Error401Unauthorized("Authentication required")
+	}
+
+	if err := requireSessionAuth(ctx); err != nil {
+		return nil, err
 	}
 
 	// Verify token belongs to user

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -67,11 +68,27 @@ func buildFakeProviderConfig() auth.ProviderConfig {
 func setupProductionAuth(db *database.DB) (*auth.AuthManager, *auth.Middleware, *auth.SessionManager, error) {
 	authConfig := auth.LoadConfigFromEnv()
 
-	if err := authConfig.Validate(); err != nil {
+	usable, err := authConfig.Validate()
+	switch {
+	case err == nil:
+		// Every configured provider is complete.
+	case errors.Is(err, auth.ErrNoProvidersConfigured):
+		// No OAuth at all: the server starts without authentication.
+		// This is a deliberate, tested contract — a deployment that
+		// has not set up OAuth yet still runs.
 		slog.Warn("authentication disabled", "error", err)
 		slog.Warn("the server will start without authentication; features requiring login will be unavailable")
 		slog.Warn("to enable authentication, configure OAuth provider environment variables")
 		return nil, nil, nil, nil
+	case len(usable) == 0:
+		// A provider is configured but broken, and none of them works.
+		// Refuse to start: the alternative is serving the rota, the
+		// team names and the birthdays to an anonymous visitor.
+		return nil, nil, nil, fmt.Errorf("no usable OAuth provider configured: %w", err)
+	default:
+		// At least one provider is complete. Keep it, and say which
+		// provider was dropped and why.
+		slog.Warn("ignoring an incomplete OAuth provider", "error", err)
 	}
 
 	encryptor, err := auth.NewTokenEncryptor(true)
@@ -79,14 +96,14 @@ func setupProductionAuth(db *database.DB) (*auth.AuthManager, *auth.Middleware, 
 		return nil, nil, nil, fmt.Errorf("failed to create token encryptor: %w", err)
 	}
 
-	providerFactory := auth.NewProviderFactory(authConfig.Providers)
+	providerFactory := auth.NewProviderFactory(usable)
 	userService := auth.NewUserService(db.GetQueries(), encryptor)
 	sessionManager := auth.NewSessionManager(db.GetQueries(), time.Duration(authConfig.Sessions.DurationHours)*time.Hour)
 
 	authManager := auth.NewAuthManager(providerFactory, userService, sessionManager)
 	authMiddleware := auth.NewMiddleware(sessionManager)
 
-	for providerName := range authConfig.Providers {
+	for providerName := range usable {
 		provider, err := providerFactory.Create(providerName)
 		if err != nil {
 			slog.Warn("failed to create auth provider", "provider", providerName, "error", err)

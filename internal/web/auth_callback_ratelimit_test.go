@@ -37,6 +37,40 @@ func TestAuthCallbackRoute_RateLimited(t *testing.T) {
 		"the callback must be rate limited; got status codes %v", codes)
 }
 
+// TestLoginRoute_RateLimitsPerForwardedClientIP pins that the login
+// limiter keys on the client the proxy reports.
+//
+// The app runs behind the TLS-terminating proxy it documents, so every
+// request arrives from the proxy's address: a per-peer bucket was the
+// whole team's, and ten logins a minute for everybody.
+func TestLoginRoute_RateLimitsPerForwardedClientIP(t *testing.T) {
+	db, cleanup := setupRouteAuditDB(t)
+	defer cleanup()
+	h, _ := newRouteAuditHandler(t, db)
+
+	login := func(client string) int {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/auth/login/fake", nil)
+		req.Header.Set("X-Forwarded-For", client)
+		h.Router().ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	// Fill the first client's bucket.
+	for range defaultAuthRateLimit {
+		require.NotEqual(t, http.StatusTooManyRequests, login("203.0.113.9"),
+			"the login route must admit %d requests per client", defaultAuthRateLimit)
+	}
+
+	// The next request from the same client is refused.
+	assert.Equal(t, http.StatusTooManyRequests, login("203.0.113.9"),
+		"the client that used up its bucket must be refused")
+
+	// Another client behind the same proxy has its own bucket.
+	assert.NotEqual(t, http.StatusTooManyRequests, login("203.0.113.10"),
+		"another client behind the same proxy must have its own bucket")
+}
+
 // TestAuthCallbackRoute_HasItsOwnRateLimitBucket pins that the two
 // halves of a login cost one token each and not two.
 //

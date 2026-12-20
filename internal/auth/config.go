@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/inful/madhatter/internal/envutil"
 )
@@ -84,45 +85,79 @@ func LoadConfigFromEnv() *AuthConfig {
 	return config
 }
 
-// Validate checks if the configuration is valid.
-func (c *AuthConfig) Validate() error {
+// ErrNoProvidersConfigured is returned by Validate when no OAuth
+// provider is configured at all. It is not a misconfiguration: it is
+// the "this deployment has no OAuth" case, which the server treats
+// differently from "a provider is configured but broken".
+var ErrNoProvidersConfigured = errors.New(noProvidersMessage)
+
+// noProvidersMessage tells the operator what to set. It is the body
+// of ErrNoProvidersConfigured.
+const noProvidersMessage = "no OAuth providers configured. Please set at least one of the following environment variables:\n\n" +
+	"For Forgejo:\n" +
+	"  - FORGEJO_CLIENT_ID\n" +
+	"  - FORGEJO_CLIENT_SECRET\n" +
+	"  - FORGEJO_REDIRECT_URL\n\n" +
+	"For GitLab:\n" +
+	"  - GITLAB_CLIENT_ID\n" +
+	"  - GITLAB_CLIENT_SECRET\n" +
+	"  - GITLAB_REDIRECT_URL\n\n" +
+	"Optional environment variables:\n" +
+	"  - FORGEJO_AUTH_URL (default: /login/oauth/authorize)\n" +
+	"  - FORGEJO_TOKEN_URL (default: /login/oauth/access_token)\n" +
+	"  - FORGEJO_USERINFO_URL (default: /api/v1/user)\n" +
+	"  - FORGEJO_SCOPE (default: read:user)\n" +
+	"  - GITLAB_AUTH_URL (default: https://gitlab.com/oauth/authorize)\n" +
+	"  - GITLAB_TOKEN_URL (default: https://gitlab.com/oauth/token)\n" +
+	"  - GITLAB_USERINFO_URL (default: https://gitlab.com/api/v4/user)\n" +
+	"  - GITLAB_SCOPE (default: read_user, or read_api read_user if GITLAB_ALLOWED_GROUP is set)\n" +
+	"  - GITLAB_ALLOWED_GROUP (optional: restrict to group members, e.g., myorg/mygroup)\n\n" +
+	"See AUTH_SETUP.md for detailed configuration instructions"
+
+// Validate checks the configuration provider by provider and returns
+// the providers that are usable.
+//
+// A provider that is not fully configured is reported and dropped —
+// it must not take the other providers down with it. The returned
+// error describes every problem found; it is fatal only when NO
+// provider is usable, which the caller decides (the API server
+// refuses to start in that case).
+//
+// The one exception is ErrNoProvidersConfigured: no OAuth at all is
+// not a misconfiguration, and the caller may choose to run without
+// authentication.
+func (c *AuthConfig) Validate() (usable map[string]ProviderConfig, err error) {
 	if len(c.Providers) == 0 {
-		return errors.New(
-			"no OAuth providers configured. Please set at least one of the following environment variables:\n\n" +
-				"For Forgejo:\n" +
-				"  - FORGEJO_CLIENT_ID\n" +
-				"  - FORGEJO_CLIENT_SECRET\n" +
-				"  - FORGEJO_REDIRECT_URL\n\n" +
-				"For GitLab:\n" +
-				"  - GITLAB_CLIENT_ID\n" +
-				"  - GITLAB_CLIENT_SECRET\n" +
-				"  - GITLAB_REDIRECT_URL\n\n" +
-				"Optional environment variables:\n" +
-				"  - FORGEJO_AUTH_URL (default: /login/oauth/authorize)\n" +
-				"  - FORGEJO_TOKEN_URL (default: /login/oauth/access_token)\n" +
-				"  - FORGEJO_USERINFO_URL (default: /api/v1/user)\n" +
-				"  - FORGEJO_SCOPE (default: read:user)\n" +
-				"  - GITLAB_AUTH_URL (default: https://gitlab.com/oauth/authorize)\n" +
-				"  - GITLAB_TOKEN_URL (default: https://gitlab.com/oauth/token)\n" +
-				"  - GITLAB_USERINFO_URL (default: https://gitlab.com/api/v4/user)\n" +
-				"  - GITLAB_SCOPE (default: read_user, or read_api read_user if GITLAB_ALLOWED_GROUP is set)\n" +
-				"  - GITLAB_ALLOWED_GROUP (optional: restrict to group members, e.g., myorg/mygroup)\n\n" +
-				"See AUTH_SETUP.md for detailed configuration instructions",
-		)
+		return nil, ErrNoProvidersConfigured
 	}
 
+	usable = make(map[string]ProviderConfig, len(c.Providers))
+	var problems []string
 	for name := range c.Providers {
 		provider := c.Providers[name]
-		if provider.ClientID == "" {
-			return fmt.Errorf("provider %s: client_id is required", name)
+		if providerErr := ValidateProvider(name, provider); providerErr != nil {
+			problems = append(problems, providerErr.Error())
+			continue
 		}
-		if provider.ClientSecret == "" {
-			return fmt.Errorf("provider %s: client_secret is required", name)
-		}
-		if provider.RedirectURL == "" {
-			return fmt.Errorf("provider %s: redirect_url is required", name)
-		}
+		usable[name] = provider
 	}
 
+	if len(problems) > 0 {
+		return usable, fmt.Errorf("incomplete OAuth provider configuration: %s", strings.Join(problems, "; "))
+	}
+	return usable, nil
+}
+
+// ValidateProvider checks one provider's configuration.
+func ValidateProvider(name string, provider ProviderConfig) error {
+	if provider.ClientID == "" {
+		return fmt.Errorf("provider %s: client_id is required", name)
+	}
+	if provider.ClientSecret == "" {
+		return fmt.Errorf("provider %s: client_secret is required", name)
+	}
+	if provider.RedirectURL == "" {
+		return fmt.Errorf("provider %s: redirect_url is required", name)
+	}
 	return nil
 }

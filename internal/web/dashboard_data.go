@@ -136,7 +136,12 @@ func (h *Handler) loadCurrentUserPresenceStatus(ctx context.Context, data map[st
 		}
 	}
 
-	today := time.Now().Format("2006-01-02")
+	// UTC: the app works in UTC everywhere else — the calendar feeds,
+	// the database's own date('now'), and the WFH service. On a server
+	// in another timezone the local date and the UTC date differ for part
+	// of every day, and the rota would then work on a different day from
+	// the leave rules.
+	today := time.Now().UTC().Format("2006-01-02")
 
 	// Build the set of dates (>= today) the user is on leave for. This is
 	// reused below to gate the HAT-day badge, the Next HAT day, and the
@@ -714,7 +719,12 @@ func (h *Handler) loadDashboardData(ctx context.Context, data map[string]any) {
 // support today, with the primary/cover split and the "on leave"
 // flag so the template can render the status note.
 func (h *Handler) loadCurrentHAT(ctx context.Context, data map[string]any) {
-	today := time.Now().Format("2006-01-02")
+	// UTC: the app works in UTC everywhere else — the calendar feeds,
+	// the database's own date('now'), and the WFH service. On a server
+	// in another timezone the local date and the UTC date differ for part
+	// of every day, and the rota would then work on a different day from
+	// the leave rules.
+	today := time.Now().UTC().Format("2006-01-02")
 
 	assignments, err := h.db.GetAssignmentsByDate(ctx, today)
 	if err != nil {

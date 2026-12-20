@@ -60,7 +60,7 @@ func TestForceFetch_SurvivesTheRequestThatAskedForIt(t *testing.T) {
 	s := NewScheduler(store, []string{"https://example.com/holidays.ics"})
 	s.fetcher = fetcher
 	require.NoError(t, s.Start())
-	t.Cleanup(func() { s.Stop() })
+	t.Cleanup(func() { _ = s.Stop() })
 
 	// The request that asks for the refresh.
 	reqCtx, cancelReq := context.WithCancel(context.Background())

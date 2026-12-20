@@ -96,6 +96,8 @@ func swapDomainToHumaError(err error) error {
 	case errors.Is(err, database.ErrSwapRequesterDatePassed),
 		errors.Is(err, database.ErrSwapTargetDatePassed):
 		return huma.Error422UnprocessableEntity(err.Error(), nil)
+	case errors.Is(err, database.ErrSwapSameDate):
+		return huma.Error422UnprocessableEntity(err.Error(), nil)
 	default:
 		return huma.Error500InternalServerError("An unexpected error occurred", err)
 	}

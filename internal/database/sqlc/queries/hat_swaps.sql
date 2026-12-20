@@ -62,3 +62,46 @@ SELECT id, requester_assignment_id, target_assignment_id,
 FROM hat_swaps
 WHERE status = 'accepted'
 ORDER BY created_at ASC;
+
+-- name: GetAcceptedSwapsForAssignment :many
+-- Every OTHER accepted swap that references the given assignment.
+-- The reconcile command uses it to spot a side that a newer swap
+-- owns: repairing that side would silently undo the newer swap.
+SELECT id, requester_assignment_id, target_assignment_id,
+       requester_member_id, target_member_id, status, created_at, updated_at
+FROM hat_swaps
+WHERE status = 'accepted'
+  AND id != ?
+  AND (requester_assignment_id = ? OR target_assignment_id = ?);
+
+-- name: WithdrawWFHRequestForSwap :execresult
+-- The requester's row in an accepted WFH assignment swap: the row
+-- flips to 'withdrawn' and withdrawn_by records the actor.
+-- withdrawn_by is a foreign key onto users(id), so it holds the id
+-- of the user who accepted the swap. A synthetic 'swap:<id>'
+-- marker would fail the constraint.
+UPDATE wfh_requests
+SET status = 'withdrawn', withdrawn_by = ?, withdrawn_at = CURRENT_TIMESTAMP
+WHERE id = ?;
+
+-- name: CreateApprovedSwapWFHRequest :execresult
+-- The target's row in an accepted WFH assignment swap: an approved
+-- WFH for the same date, marked origin='swap' so the quota, the
+-- dashboard and the calendar can tell it apart from a day the
+-- target requested themselves.
+INSERT INTO wfh_requests (id, member_id, date, status, is_recurring, settled_at, origin)
+VALUES (?, ?, ?, 'approved', 0, ?, 'swap');
+
+-- name: GetMembersByIDs :many
+-- The members of a batch of swaps, loaded in one query so the
+-- enrichment does not ask the database once per member.
+SELECT id, name
+FROM team_members
+WHERE id IN (sqlc.slice('ids'));
+
+-- name: GetAssignmentsByIDs :many
+-- The assignment rows of a batch of swaps, loaded in one query so the
+-- enrichment does not ask the database once per assignment.
+SELECT id, date
+FROM rota_assignments
+WHERE id IN (sqlc.slice('ids'));

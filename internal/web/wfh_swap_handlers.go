@@ -309,20 +309,15 @@ func (h *Handler) handleWFHSwapInbox(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleWFHSwapAccept is the target's accept button.
-// POST /wfh/swap/{swapId}/accept. The actual cap-preserving
-// swap transaction (withdraw assigned, insert target's WFH
-// with origin='swap') happens in the WFH service so the
-// quota / floor / notifier invariants stay in one place. The
-// handler here just flips the swap status — the swap row
-// state transition is the auth gate, and the WFH mutation
-// runs in the service.
+// POST /wfh/swap/{swapId}/accept. Accepting moves the day: the
+// requester's assigned row is withdrawn and an approved row with
+// origin='swap' is inserted for the target, in one transaction (see
+// database.DB.AcceptWFHAssignmentSwap).
 //
-// Phase 3 ships the swap rows + state transitions. The
-// cap-preserving WFH transaction (the actual mutation
-// pair) lands in a follow-up commit so the handler can be
-// unit-tested without the picker running. The 409-conflict
-// guard on the row already exists at the DB layer (see
-// step 13).
+// Flipping the swap's status alone would tell both sides the swap
+// was accepted while nothing moved: the requester kept the day they
+// gave away, the target got nothing, and the dashboard showed a
+// member away on a day somebody else believed they had.
 func (h *Handler) handleWFHSwapAccept(w http.ResponseWriter, r *http.Request) {
 	h.transitionWFHSwap(w, r, "accepted", "/wfh/swap/inbox?flash=swap_accepted")
 }
@@ -412,6 +407,11 @@ func (h *Handler) handleWFHSwapCancel(w http.ResponseWriter, r *http.Request) {
 // fires SwapAccepted or SwapRejected after the status
 // transition lands so the requester learns the outcome by
 // email.
+//
+// Accepting is more than a status flip: it moves the WFH day
+// from the requester to the target. The mutation runs in one
+// transaction in the database layer; this handler only
+// orchestrates it and reports the outcome.
 func (h *Handler) transitionWFHSwap(w http.ResponseWriter, r *http.Request, newStatus database.WFHSwapStatus, redirectOnSuccess string) {
 	ctx := r.Context()
 	swapID := chi.URLParam(r, "swapId")
@@ -437,7 +437,14 @@ func (h *Handler) transitionWFHSwap(w http.ResponseWriter, r *http.Request, newS
 		return
 	}
 
-	if err := h.db.UpdateWFHAssignmentSwapStatus(ctx, swapID, newStatus, time.Now().UTC()); err != nil {
+	if newStatus == database.WFHSwapStatusAccepted {
+		if err := h.db.AcceptWFHAssignmentSwap(ctx, swapID, user.UserID); err != nil {
+			slog.ErrorContext(ctx, "swap acceptance failed", "swap", swapID, "error", err)
+			writeSwapAcceptError(w, err)
+			return
+		}
+		h.notifyWFHSwapAccepted(ctx, swap, user.Name)
+	} else if err := h.db.UpdateWFHAssignmentSwapStatus(ctx, swapID, newStatus, time.Now().UTC()); err != nil {
 		slog.ErrorContext(ctx, "swap state transition failed", "error", err)
 		http.Error(w, "Failed to update swap", http.StatusInternalServerError)
 		return
@@ -446,6 +453,60 @@ func (h *Handler) transitionWFHSwap(w http.ResponseWriter, r *http.Request, newS
 	fireSwapTransitionEvent(ctx, h, swap, newStatus, user.Name)
 
 	http.Redirect(w, r, redirectOnSuccess, http.StatusSeeOther)
+}
+
+// writeSwapAcceptError maps the failures of a swap acceptance to
+// their HTTP responses. The interesting one is the conflict: the
+// target picked up a WFH for that day in the meantime, so the swap
+// cannot be accepted and the requester keeps their day.
+func writeSwapAcceptError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, database.ErrWFHDuplicateRequest):
+		http.Error(w, "You already have a WFH on that date, so the swap cannot be accepted.", http.StatusConflict)
+	case errors.Is(err, database.ErrWFHSwapNotPending):
+		http.Error(w, "Swap is no longer pending", http.StatusConflict)
+	case errors.Is(err, database.ErrWFHDatePassed), errors.Is(err, database.ErrWFHNotApproved):
+		http.Error(w, "The assigned WFH day is no longer available for a swap.", http.StatusConflict)
+	default:
+		http.Error(w, "Failed to accept swap", http.StatusInternalServerError)
+	}
+}
+
+// notifyWFHSwapAccepted fires the two WFH state changes an accepted
+// swap causes: the requester's row is withdrawn and the target gets
+// an approved row with origin='swap'. The swap email tells the two
+// sides the outcome; these tell the WFH surfaces (the dashboard, the
+// calendar feed) what changed.
+func (h *Handler) notifyWFHSwapAccepted(ctx context.Context, swap *database.WFHAssignmentSwap, actorName string) {
+	requester, err := h.db.GetWFHRequestByID(ctx, swap.RequesterWFHRequestID)
+	if err != nil {
+		return
+	}
+
+	h.notifierOrNil().WFHStateChanged(ctx, notify.WFHEvent{
+		RequestID:  requester.ID,
+		MemberID:   requester.MemberID,
+		MemberName: h.memberName(ctx, requester.MemberID),
+		Date:       requester.Date,
+		OldStatus:  database.WFHStatusApproved,
+		NewStatus:  database.WFHStatusWithdrawn,
+		ActorName:  actorName,
+	})
+
+	target, err := h.db.GetWFHRequestByMemberAndDate(ctx, swap.TargetMemberID, requester.Date)
+	if err != nil {
+		return
+	}
+
+	h.notifierOrNil().WFHStateChanged(ctx, notify.WFHEvent{
+		RequestID:  target.ID,
+		MemberID:   target.MemberID,
+		MemberName: h.memberName(ctx, target.MemberID),
+		Date:       target.Date,
+		OldStatus:  "",
+		NewStatus:  database.WFHStatusApproved,
+		ActorName:  actorName,
+	})
 }
 
 // fireSwapTransitionEvent resolves the requester member and

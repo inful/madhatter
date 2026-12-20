@@ -23,23 +23,24 @@ type countingFetcher struct {
 	startOnce sync.Once
 }
 
-func (f *countingFetcher) FetchMultiple(ctx context.Context, urls []string) ([]Holiday, error) {
+func (f *countingFetcher) FetchFeeds(ctx context.Context, urls []string) []FeedResult {
 	f.mu.Lock()
 	f.contexts = append(f.contexts, ctx)
 	first := len(f.contexts) == 1
 	f.mu.Unlock()
+
 	if first {
-		return []Holiday{{Name: "Test Day", Date: "2026-12-25"}}, nil
+		return []FeedResult{{URL: urls[0], Holidays: []Holiday{{Name: "Test Day", Date: "2026-12-25"}}}}
 	}
 	f.startOnce.Do(func() { close(f.started) })
 	if f.releaseCh != nil {
 		select {
 		case <-f.releaseCh:
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return []FeedResult{{URL: urls[0], Err: ctx.Err()}}
 		}
 	}
-	return []Holiday{{Name: "Test Day", Date: "2026-12-25"}}, nil
+	return []FeedResult{{URL: urls[0], Holidays: []Holiday{{Name: "Test Day", Date: "2026-12-25"}}}}
 }
 
 func (f *countingFetcher) lastContext() context.Context {

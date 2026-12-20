@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,10 +36,12 @@ var (
 	ErrSwapTargetDatePassed        = errors.New("the target HAT day has already passed and cannot be swapped")
 	ErrSwapRequesterDateInvalid    = errors.New("requester assignment date is invalid")
 	ErrSwapTargetDateInvalid       = errors.New("target assignment date is invalid")
+	ErrSwapSameDate                = errors.New("both HAT days are on the same date")
 )
 
 // ValidateSwapAssignments checks that both assignments exist, the requester owns their
-// assignment, the target belongs to a different member, and both dates are in the future.
+// assignment, the target belongs to a different member, both dates are in the future,
+// and the two days are not the same day.
 // It returns the two resolved assignments when all checks pass.
 func (db *DB) ValidateSwapAssignments(ctx context.Context, requesterAssignmentID, targetAssignmentID, requesterMemberID string) (*RotaAssignment, *RotaAssignment, error) {
 	if requesterAssignmentID == targetAssignmentID {
@@ -68,6 +72,14 @@ func (db *DB) ValidateSwapAssignments(ctx context.Context, requesterAssignmentID
 
 	if tgtAssignment.MemberID == reqAssignment.MemberID {
 		return nil, nil, ErrSwapTargetSelf
+	}
+
+	// A swap trades one day for another. Two rows on the same day
+	// would leave the day with two members and no clear duty: the
+	// dashboard's HAT cell shows the cover row and never checks
+	// leave on that branch, so it named somebody who was away.
+	if reqAssignment.Date == tgtAssignment.Date {
+		return nil, nil, ErrSwapSameDate
 	}
 
 	if err = validateSwapAssignmentDates(reqAssignment.Date, tgtAssignment.Date); err != nil {
@@ -148,7 +160,7 @@ func (db *DB) CheckNoOpenSwaps(ctx context.Context, assignmentIDs ...string) err
 // ValidateSwapAssignments; this is the defense in depth at the
 // database boundary. See CreateHatSwap for the rationale.
 func (db *DB) validateCreateHatSwap(ctx context.Context, requesterAssignmentID, targetAssignmentID, requesterMemberID, targetMemberID string) error {
-	if requesterAssignmentID == "" || targetAssignmentID == "" || requesterMemberID == "" || targetMemberID == "" {
+	if !swapFieldsPresent(requesterAssignmentID, targetAssignmentID, requesterMemberID, targetMemberID) {
 		return errors.New("all swap fields are required")
 	}
 	if requesterMemberID == targetMemberID {
@@ -169,7 +181,19 @@ func (db *DB) validateCreateHatSwap(ctx context.Context, requesterAssignmentID, 
 	if tgtAssignment.MemberID != targetMemberID {
 		return errors.New("recorded target member does not own the target assignment")
 	}
+	// A swap trades one day for another: two rows on the same date
+	// would leave the day with two members and no clear duty.
+	if reqAssignment.Date.Format("2006-01-02") == tgtAssignment.Date.Format("2006-01-02") {
+		return ErrSwapSameDate
+	}
 	return nil
+}
+
+// swapFieldsPresent reports whether every field of a new swap row is
+// set. Extracted so validateCreateHatSwap stays under the
+// cyclomatic-complexity cap.
+func swapFieldsPresent(fields ...string) bool {
+	return !slices.Contains(fields, "")
 }
 
 // CreateHatSwap creates a new pending HAT day swap request.
@@ -502,7 +526,8 @@ func (db *DB) loadSwapAssignmentsForExecution(ctx context.Context, swap *HatSwap
 }
 
 // GetEnrichedSwaps enriches a slice of HatSwap with member names and assignment dates.
-// It batch-loads members and assignments to avoid N+1 queries.
+// It batch-loads members and assignments to avoid N+1 queries: one
+// query for the members, one for the assignments.
 func (db *DB) GetEnrichedSwaps(ctx context.Context, swaps []HatSwap) ([]HatSwap, error) {
 	if len(swaps) == 0 {
 		return swaps, nil
@@ -512,18 +537,22 @@ func (db *DB) GetEnrichedSwaps(ctx context.Context, swaps []HatSwap) ([]HatSwap,
 
 	// Batch-load member names.
 	memberNames := make(map[string]string, len(memberIDSet))
-	for id := range memberIDSet {
-		if member, err := db.queries.GetMemberByID(ctx, id); err == nil {
-			memberNames[id] = member.Name
-		}
+	members, err := db.queries.GetMembersByIDs(ctx, slices.Collect(maps.Keys(memberIDSet)))
+	if err != nil {
+		return nil, err
+	}
+	for _, member := range members {
+		memberNames[member.ID] = member.Name
 	}
 
 	// Batch-load assignment dates.
 	assignmentDates := make(map[string]string, len(assignmentIDSet))
-	for id := range assignmentIDSet {
-		if assignment, err := db.queries.GetAssignmentByID(ctx, id); err == nil {
-			assignmentDates[id] = assignment.Date.Format("2006-01-02")
-		}
+	assignments, err := db.queries.GetAssignmentsByIDs(ctx, slices.Collect(maps.Keys(assignmentIDSet)))
+	if err != nil {
+		return nil, err
+	}
+	for _, assignment := range assignments {
+		assignmentDates[assignment.ID] = assignment.Date.Format("2006-01-02")
 	}
 
 	applySwapEnrichment(swaps, memberNames, assignmentDates)
@@ -612,6 +641,14 @@ type HatSwapReconcileResult struct {
 	RequesterDrift    []FieldChange
 	TargetDrift       []FieldChange
 	AssignmentMissing bool // true if either side's assignment no longer exists
+	// RequesterSuperseded and TargetSuperseded mark a side whose
+	// assignment another accepted swap owns. That swap is the newer
+	// one, so the row is not this swap's to repair: it is reported as
+	// superseded instead of as drift, and the repair leaves it alone.
+	// Repairing it would undo the newer swap's agreement while the
+	// newer swap's row still says "accepted".
+	RequesterSuperseded bool
+	TargetSuperseded    bool
 }
 
 // FieldChange is one column-level drift report: the row's field
@@ -676,16 +713,70 @@ func (db *DB) ReconcileAcceptedSwap(ctx context.Context, swapID string, apply bo
 		return result, err
 	}
 
-	computeReconcileDrift(&result, swap, reqAssignment, tgtAssignment)
+	// A newer accepted swap that owns one of these rows owns it: the
+	// older swap must not report that row as drift, and its repair
+	// must not revert the newer swap.
+	requesterSuperseded, err := db.supersedingSwap(ctx, swap, swap.RequesterAssignmentID)
+	if err != nil {
+		return result, err
+	}
+	targetSuperseded, err := db.supersedingSwap(ctx, swap, swap.TargetAssignmentID)
+	if err != nil {
+		return result, err
+	}
+	result.RequesterSuperseded = requesterSuperseded != ""
+	result.TargetSuperseded = targetSuperseded != ""
+
+	computeReconcileDrift(&result, swap, reqAssignment, tgtAssignment, requesterSuperseded, targetSuperseded)
 
 	if !apply || (len(result.RequesterDrift) == 0 && len(result.TargetDrift) == 0) {
 		return result, nil
 	}
 
-	if err := db.applyReconciliation(ctx, swap); err != nil {
+	if err := db.applyReconciliation(ctx, swap, &result); err != nil {
 		return result, err
 	}
 	return result, nil
+}
+
+// supersedingSwap returns the id of the newer accepted swap that owns
+// the given assignment, or an empty string when this swap still owns
+// it.
+//
+// The case: Aug 3 = Alice, Aug 10 = Bob. Alice and Bob swap, so Aug 3
+// is Bob's. Bob swaps Aug 3 with Carol's Aug 17, so Aug 3 is Carol's.
+// The first swap no longer owns the Aug 3 row: repairing it would put
+// Bob back on a day Carol agreed to take.
+func (db *DB) supersedingSwap(ctx context.Context, swap *HatSwap, assignmentID string) (string, error) {
+	rows, err := db.queries.GetAcceptedSwapsForAssignment(ctx, sqlc.GetAcceptedSwapsForAssignmentParams{
+		ID:                    swap.ID,
+		RequesterAssignmentID: assignmentID,
+		TargetAssignmentID:    assignmentID,
+	})
+	if err != nil {
+		return "", err
+	}
+
+	for i := range rows {
+		other := hatSwapFromRow(rows[i])
+		if isNewerSwap(other, swap) {
+			return other.ID, nil
+		}
+	}
+	return "", nil
+}
+
+// isNewerSwap reports whether other came after swap. The timestamps
+// have a second's resolution, so the id breaks the tie: the same pair
+// of swaps must always be judged the same way.
+func isNewerSwap(other, swap *HatSwap) bool {
+	if !other.CreatedAt.Equal(swap.CreatedAt) {
+		return other.CreatedAt.After(swap.CreatedAt)
+	}
+	if !other.UpdatedAt.Equal(swap.UpdatedAt) {
+		return other.UpdatedAt.After(swap.UpdatedAt)
+	}
+	return other.ID > swap.ID
 }
 
 // loadAcceptedSwapForReconcile returns the swap if it exists and
@@ -731,38 +822,57 @@ func (db *DB) loadAssignmentForReconcile(ctx context.Context, assignmentID strin
 //
 // Pure function — no DB calls, no error returns — so it stays
 // under the cyclomatic cap.
-func computeReconcileDrift(result *HatSwapReconcileResult, swap *HatSwap, reqAssignment, tgtAssignment sqlc.GetAssignmentByIDRow) {
+func computeReconcileDrift(result *HatSwapReconcileResult, swap *HatSwap, reqAssignment, tgtAssignment sqlc.GetAssignmentByIDRow, requesterSuperseded, targetSuperseded string) {
 	expectedReqMember := swap.TargetMemberID
 	expectedTgtMember := swap.RequesterMemberID
 
-	if reqAssignment.MemberID != expectedReqMember {
-		result.RequesterDrift = append(result.RequesterDrift, FieldChange{
-			Field:    "member_id",
-			OldValue: reqAssignment.MemberID,
-			NewValue: expectedReqMember,
-		})
-	}
-	if !isSwappedFlagSet(reqAssignment.IsSwapped) {
-		result.RequesterDrift = append(result.RequesterDrift, FieldChange{
-			Field:    "is_swapped",
-			OldValue: boolToZeroOne(reqAssignment.IsSwapped),
-			NewValue: "1",
-		})
+	if requesterSuperseded != "" {
+		result.RequesterDrift = append(result.RequesterDrift, supersededChange(requesterSuperseded))
+	} else {
+		if reqAssignment.MemberID != expectedReqMember {
+			result.RequesterDrift = append(result.RequesterDrift, FieldChange{
+				Field:    "member_id",
+				OldValue: reqAssignment.MemberID,
+				NewValue: expectedReqMember,
+			})
+		}
+		if !isSwappedFlagSet(reqAssignment.IsSwapped) {
+			result.RequesterDrift = append(result.RequesterDrift, FieldChange{
+				Field:    "is_swapped",
+				OldValue: boolToZeroOne(reqAssignment.IsSwapped),
+				NewValue: "1",
+			})
+		}
 	}
 
-	if tgtAssignment.MemberID != expectedTgtMember {
-		result.TargetDrift = append(result.TargetDrift, FieldChange{
-			Field:    "member_id",
-			OldValue: tgtAssignment.MemberID,
-			NewValue: expectedTgtMember,
-		})
+	if targetSuperseded != "" {
+		result.TargetDrift = append(result.TargetDrift, supersededChange(targetSuperseded))
+	} else {
+		if tgtAssignment.MemberID != expectedTgtMember {
+			result.TargetDrift = append(result.TargetDrift, FieldChange{
+				Field:    "member_id",
+				OldValue: tgtAssignment.MemberID,
+				NewValue: expectedTgtMember,
+			})
+		}
+		if !isSwappedFlagSet(tgtAssignment.IsSwapped) {
+			result.TargetDrift = append(result.TargetDrift, FieldChange{
+				Field:    "is_swapped",
+				OldValue: boolToZeroOne(tgtAssignment.IsSwapped),
+				NewValue: "1",
+			})
+		}
 	}
-	if !isSwappedFlagSet(tgtAssignment.IsSwapped) {
-		result.TargetDrift = append(result.TargetDrift, FieldChange{
-			Field:    "is_swapped",
-			OldValue: boolToZeroOne(tgtAssignment.IsSwapped),
-			NewValue: "1",
-		})
+}
+
+// supersededChange is the entry a superseded side gets instead of a
+// repair: the row belongs to a newer swap, so there is nothing to fix
+// here. The CLI prints it as the side's drift list.
+func supersededChange(newerSwapID string) FieldChange {
+	return FieldChange{
+		Field:    "superseded",
+		OldValue: newerSwapID,
+		NewValue: "not repaired: a newer accepted swap owns this day",
 	}
 }
 
@@ -770,7 +880,7 @@ func computeReconcileDrift(result *HatSwapReconcileResult, swap *HatSwap, reqAss
 // transaction. Atomicity matters: partial reconciliation would
 // leave the swap in a worse state than the dry-run revealed (one
 // side flipped, the other still drifted).
-func (db *DB) applyReconciliation(ctx context.Context, swap *HatSwap) error {
+func (db *DB) applyReconciliation(ctx context.Context, swap *HatSwap, result *HatSwapReconcileResult) error {
 	tx, err := db.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -783,28 +893,35 @@ func (db *DB) applyReconciliation(ctx context.Context, swap *HatSwap) error {
 	}()
 
 	qtx := db.queries.WithTx(tx)
-	if err := qtx.UpdateAssignmentMember(ctx, sqlc.UpdateAssignmentMemberParams{
-		MemberID: swap.TargetMemberID,
-		ID:       swap.RequesterAssignmentID,
-	}); err != nil {
-		return fmt.Errorf("update requester assignment member: %w", err)
+	if !result.RequesterSuperseded {
+		if err := applyReconciliationSide(ctx, qtx, "requester", swap.RequesterAssignmentID, swap.TargetMemberID); err != nil {
+			return err
+		}
 	}
-	if err := qtx.MarkAssignmentSwapped(ctx, swap.RequesterAssignmentID); err != nil {
-		return fmt.Errorf("mark requester assignment swapped: %w", err)
-	}
-	if err := qtx.UpdateAssignmentMember(ctx, sqlc.UpdateAssignmentMemberParams{
-		MemberID: swap.RequesterMemberID,
-		ID:       swap.TargetAssignmentID,
-	}); err != nil {
-		return fmt.Errorf("update target assignment member: %w", err)
-	}
-	if err := qtx.MarkAssignmentSwapped(ctx, swap.TargetAssignmentID); err != nil {
-		return fmt.Errorf("mark target assignment swapped: %w", err)
+	if !result.TargetSuperseded {
+		if err := applyReconciliationSide(ctx, qtx, "target", swap.TargetAssignmentID, swap.RequesterMemberID); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit reconciliation: %w", err)
 	}
 	committed = true
+	return nil
+}
+
+// applyReconciliationSide writes the captured member onto one side of
+// the swap and marks the row as swapped.
+func applyReconciliationSide(ctx context.Context, qtx *sqlc.Queries, label, assignmentID, memberID string) error {
+	if err := qtx.UpdateAssignmentMember(ctx, sqlc.UpdateAssignmentMemberParams{
+		MemberID: memberID,
+		ID:       assignmentID,
+	}); err != nil {
+		return fmt.Errorf("update %s assignment member: %w", label, err)
+	}
+	if err := qtx.MarkAssignmentSwapped(ctx, assignmentID); err != nil {
+		return fmt.Errorf("mark %s assignment swapped: %w", label, err)
+	}
 	return nil
 }
 
@@ -860,4 +977,119 @@ func boolToZeroOne(v int64) string {
 		return "1"
 	}
 	return "0"
+}
+
+// AcceptWFHAssignmentSwap accepts a pending WFH assignment swap:
+// the requester's assigned row is withdrawn and an approved row with
+// origin='swap' is inserted for the target, in a single transaction.
+//
+// The contract the model documents (see WFHAssignmentSwap): the cap
+// stays met across the swap — one row out, one row in. Without the
+// mutation the accept path only flipped the swap's status, so the
+// requester kept the day, the target got nothing, and both were
+// told the swap was accepted.
+//
+// actorUserID is the user who accepted the swap. It lands in
+// withdrawn_by, which is a foreign key onto users(id): a synthetic
+// 'swap:<id>' marker would fail the constraint. A recorded actor
+// also keeps the row out of the set the owner may resurrect.
+//
+// The transaction is abandoned as a whole if any step fails, so the
+// requester never loses their day without the target getting one.
+func (db *DB) AcceptWFHAssignmentSwap(ctx context.Context, swapID, actorUserID string) (retErr error) {
+	tx, err := db.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if retErr != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	if retErr = acceptWFHAssignmentSwapTx(ctx, db.queries.WithTx(tx), swapID, actorUserID); retErr != nil {
+		return retErr
+	}
+
+	return tx.Commit()
+}
+
+// acceptWFHAssignmentSwapTx performs the swap's mutation inside the
+// caller's transaction. Extracted from AcceptWFHAssignmentSwap so
+// the orchestrator stays under the cyclomatic-complexity cap.
+func acceptWFHAssignmentSwapTx(ctx context.Context, qtx *sqlc.Queries, swapID, actorUserID string) error {
+	swap, err := qtx.GetSwapByID(ctx, swapID)
+	if err != nil {
+		return err
+	}
+	if swap.Status != string(WFHSwapStatusPending) {
+		return ErrWFHSwapNotPending
+	}
+
+	requester, err := qtx.GetWFHRequestByID(ctx, swap.RequesterWfhRequestID)
+	if err != nil {
+		return err
+	}
+	if requester.Status != WFHStatusApproved {
+		return ErrWFHNotApproved
+	}
+	now := time.Now().UTC()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	if requester.Date.Before(today) {
+		return ErrWFHDatePassed
+	}
+
+	if _, err = qtx.WithdrawWFHRequestForSwap(ctx, sqlc.WithdrawWFHRequestForSwapParams{
+		WithdrawnBy: sql.NullString{String: actorUserID, Valid: actorUserID != ""},
+		ID:          requester.ID,
+	}); err != nil {
+		return err
+	}
+
+	// The target must have no row for that day. UNIQUE(member_id,
+	// date) allows one row per member per day, so a stale row (a
+	// cancelled request, say) would block the insert.
+	if err = insertSwapTargetRow(ctx, qtx, swap.TargetMemberID, requester.Date); err != nil {
+		return err
+	}
+
+	if _, err = qtx.UpdateSwapStatus(ctx, sqlc.UpdateSwapStatusParams{
+		Status:     string(WFHSwapStatusAccepted),
+		ResolvedAt: sql.NullTime{Time: now, Valid: true},
+		ID:         swapID,
+	}); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// insertSwapTargetRow inserts the target's approved row with
+// origin='swap'. The lookup compares dates numerically, so it finds
+// an existing row whatever shape its date was written in.
+func insertSwapTargetRow(ctx context.Context, qtx *sqlc.Queries, targetMemberID string, date time.Time) error {
+	if _, err := qtx.GetWFHRequestByMemberAndDate(ctx, sqlc.GetWFHRequestByMemberAndDateParams{
+		MemberID:  targetMemberID,
+		Julianday: date,
+	}); err == nil {
+		return ErrWFHDuplicateRequest
+	}
+
+	if _, err := qtx.CreateApprovedSwapWFHRequest(ctx, sqlc.CreateApprovedSwapWFHRequestParams{
+		ID:        uuid.New().String(),
+		MemberID:  targetMemberID,
+		Date:      date,
+		SettledAt: sql.NullTime{Time: time.Now().UTC(), Valid: true},
+	}); err != nil {
+		if isUniqueConstraintError(err) {
+			// The target already has a WFH for that day — the swap
+			// cannot be accepted. The transaction is abandoned, so
+			// the requester keeps their day.
+			return ErrWFHDuplicateRequest
+		}
+
+		return err
+	}
+
+	return nil
 }

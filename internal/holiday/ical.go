@@ -293,10 +293,20 @@ func sanitizeHolidayName(name string) string {
 	return name
 }
 
-// FetchMultiple fetches holidays from multiple URLs and combines them.
-func (f *ICalFetcher) FetchMultiple(ctx context.Context, urls []string) ([]Holiday, error) {
-	allHolidays := make([]Holiday, 0)
-	errors := make([]error, 0)
+// FeedResult is the outcome of one feed in a fetch round: the
+// holidays it delivered, or the error that stopped it.
+type FeedResult struct {
+	URL      string
+	Holidays []Holiday
+	Err      error
+}
+
+// FetchFeeds fetches every URL and reports the outcome per feed.
+// The per-feed split is what lets a feed that fails keep the
+// holidays it delivered last time: the caller updates the store feed
+// by feed, and a feed with an error is simply not updated.
+func (f *ICalFetcher) FetchFeeds(ctx context.Context, urls []string) []FeedResult {
+	results := make([]FeedResult, 0, len(urls))
 
 	for _, url := range urls {
 		url = strings.TrimSpace(url)
@@ -305,26 +315,10 @@ func (f *ICalFetcher) FetchMultiple(ctx context.Context, urls []string) ([]Holid
 		}
 
 		holidays, err := f.FetchAndParse(ctx, url)
-		if err != nil {
-			errors = append(errors, fmt.Errorf("failed to fetch %s: %w", url, err))
-			continue
-		}
-
-		allHolidays = append(allHolidays, holidays...)
+		results = append(results, FeedResult{URL: url, Holidays: holidays, Err: err})
 	}
 
-	// If we got some holidays but had some errors, return the holidays with partial success
-	if len(allHolidays) > 0 && len(errors) > 0 {
-		return allHolidays, fmt.Errorf("partial success: got %d holidays but had %d errors: %v",
-			len(allHolidays), len(errors), errors)
-	}
-
-	// If no holidays were fetched and there were errors, return the first error
-	if len(allHolidays) == 0 && len(errors) > 0 {
-		return nil, errors[0]
-	}
-
-	return allHolidays, nil
+	return results
 }
 
 // FilterHolidaysByDateRange filters holidays to include only those within the specified date range.

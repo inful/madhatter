@@ -32,17 +32,20 @@ func pendingLeaveCountMiddleware(db *database.DB) func(http.Handler) http.Handle
 				next.ServeHTTP(w, r)
 				return
 			}
-			proposals, err := db.ListLeaveProposalsByStatus(ctx, database.LeaveProposalStatusProposed)
+			// The badge needs the size of the queue, not its
+			// contents: counting in SQL avoids loading every
+			// proposed row on every admin page view.
+			count, err := db.CountLeaveProposalsByStatus(ctx, database.LeaveProposalStatusProposed)
 			if err != nil {
 				next.ServeHTTP(w, r)
 				return
 			}
-			ctx = context.WithValue(ctx, pendingLeaveCountKey{}, len(proposals))
+			ctx = context.WithValue(ctx, pendingLeaveCountKey{}, int(count))
 			r = r.WithContext(ctx)
 			// The template layer reads the count from the writer the
 			// middleware carries, so the count has to travel there.
 			if rw, ok := w.(*requestWriter); ok {
-				rw.pendingLeaveCount = len(proposals)
+				rw.pendingLeaveCount = int(count)
 			}
 			next.ServeHTTP(w, r)
 		})

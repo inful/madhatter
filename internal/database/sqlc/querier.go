@@ -49,6 +49,11 @@ type Querier interface {
 	CleanupExpiredTokens(ctx context.Context) (sql.Result, error)
 	CountAdmins(ctx context.Context) (int64, error)
 	CountApprovedWFHByDate(ctx context.Context, julianday interface{}) (int64, error)
+	// The size of the approval queue. The menu badge needs the number,
+	// not the rows: loading every proposal to print a count is N times
+	// the work for no extra information.
+	//
+	CountLeaveProposalsByStatus(ctx context.Context, status string) (int64, error)
 	CountPendingSwapsForMember(ctx context.Context, targetMemberID string) (int64, error)
 	CountPendingUsers(ctx context.Context) (int64, error)
 	CountWFHRequestsBefore(ctx context.Context, julianday interface{}) (int64, error)

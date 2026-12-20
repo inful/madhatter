@@ -11,6 +11,21 @@ import (
 	"time"
 )
 
+const countLeaveProposalsByStatus = `-- name: CountLeaveProposalsByStatus :one
+SELECT COUNT(*) FROM leave_proposals
+WHERE status = ?
+`
+
+// The size of the approval queue. The menu badge needs the number,
+// not the rows: loading every proposal to print a count is N times
+// the work for no extra information.
+func (q *Queries) CountLeaveProposalsByStatus(ctx context.Context, status string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countLeaveProposalsByStatus, status)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createLeaveProposal = `-- name: CreateLeaveProposal :execresult
 INSERT INTO leave_proposals (id, member_id, start_date, end_date, leave_type, status)
 VALUES (?, ?, ?, ?, ?, ?)

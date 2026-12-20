@@ -144,6 +144,16 @@ func (db *DB) ListLeaveProposalsByStatus(ctx context.Context, status string) ([]
 	return leaveProposalsFromSQLC(rows), nil
 }
 
+// CountLeaveProposalsByStatus returns how many proposals carry the
+// given status.
+//
+// The menu badge needs the size of the approval queue, not its
+// contents: loading every proposed row to print a number is N times
+// the work for no extra information.
+func (db *DB) CountLeaveProposalsByStatus(ctx context.Context, status string) (int64, error) {
+	return db.queries.CountLeaveProposalsByStatus(ctx, status)
+}
+
 // ListLeaveProposalsInRange returns the proposals whose date range
 // overlaps [startDate, endDate]. An empty status matches every status.
 func (db *DB) ListLeaveProposalsInRange(ctx context.Context, status, startDate, endDate string) ([]LeaveProposal, error) {

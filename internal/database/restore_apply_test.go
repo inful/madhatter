@@ -129,6 +129,60 @@ func TestValidateSQLiteIntegrityTx_Healthy(t *testing.T) {
 	assert.NoError(t, validateSQLiteIntegrityTx(ctx, tx))
 }
 
+// TestApplyRestoreCandidate_RestoresRows is the behavioral test the
+// restore path never had: it applies a restore to a database that
+// HAS rows.
+//
+// The seeded rows (a member, a leave, an assignment) come back, the
+// rows written after the snapshot are gone, and the foreign key check
+// passes — so the copy really did run with the foreign keys intact.
+func TestApplyRestoreCandidate_RestoresRows(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	// Seed a member, a leave and an assignment.
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	_, err = db.CreateLeaveRecord(ctx, memberID, "2026-01-05", "2026-01-06", "leave")
+	require.NoError(t, err)
+	_, err = db.CreateRotaAssignment(ctx, "2026-01-05", memberID, false, nil)
+	require.NoError(t, err)
+
+	// The snapshot of that state.
+	backupBytes, err := db.CreateBackup(ctx)
+	require.NoError(t, err)
+
+	// Something written after the snapshot.
+	_, err = db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	require.NoError(t, err)
+
+	// Apply the snapshot.
+	require.NoError(t, db.ApplyRestoreCandidate(ctx, backupBytes))
+
+	members, err := db.GetActiveTeamMembers(ctx)
+	require.NoError(t, err)
+	require.Len(t, members, 1, "the post-snapshot member must be gone")
+	assert.Equal(t, "Alice", members[0].Name)
+
+	leaves, err := db.GetLeaveRecords(ctx)
+	require.NoError(t, err)
+	require.Len(t, leaves, 1, "the leave must be restored")
+	assert.Equal(t, memberID, leaves[0].MemberID)
+
+	assignments, err := db.GetAssignmentsByDate(ctx, "2026-01-05")
+	require.NoError(t, err)
+	require.Len(t, assignments, 1, "the assignment must be restored")
+
+	// The foreign keys of the restored rows hold.
+	rows, err := db.QueryContext(ctx, "PRAGMA foreign_key_check")
+	require.NoError(t, err)
+	defer func() {
+		_ = rows.Close()
+	}()
+	assert.False(t, rows.Next(), "the restored rows must not violate a foreign key")
+}
+
 // TestValidateSQLiteIntegrityTx_FailsOnCorruption covers the failure
 // path of the transactional variant. We run the integrity check
 // against a *sql.Tx that points at a database whose integrity is

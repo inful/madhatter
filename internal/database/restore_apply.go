@@ -47,6 +47,24 @@ func (db *DB) applyRestoreFromFile(ctx context.Context, restorePath string) erro
 		_ = conn.Close()
 	}()
 
+	// PRAGMA foreign_keys is a no-op inside a transaction (SQLite
+	// documents it), so the switch has to happen here, on the
+	// dedicated connection, before the transaction starts. The copy
+	// deletes and re-inserts every table, and the order in which
+	// the tables are copied is not guaranteed to put the parents
+	// first — with the enforcement on, a delete of a parent row
+	// that still has children fails.
+	//
+	// The connection is checked out of the pool for the whole
+	// operation, so the switch does not leak to anybody else, and it
+	// is switched back before the connection goes back to the pool.
+	if _, pragmaErr := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); pragmaErr != nil {
+		return pragmaErr
+	}
+	defer func() {
+		_, _ = conn.ExecContext(ctx, "PRAGMA foreign_keys = ON")
+	}()
+
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -68,10 +86,6 @@ func (db *DB) applyRestoreFromFile(ctx context.Context, restorePath string) erro
 		return err
 	}
 
-	if _, err := tx.ExecContext(ctx, "PRAGMA foreign_keys = ON"); err != nil {
-		return err
-	}
-
 	if err := postRestoreIntegrityChecksTx(ctx, tx); err != nil {
 		return err
 	}
@@ -89,10 +103,6 @@ func (db *DB) applyRestoreFromFile(ctx context.Context, restorePath string) erro
 }
 
 func prepareRestoreTransaction(ctx context.Context, tx *sql.Tx, restorePath string) ([]string, error) {
-	if _, err := tx.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
-		return nil, err
-	}
-
 	if _, err := tx.ExecContext(ctx, "ATTACH DATABASE ? AS restore_db", restorePath); err != nil {
 		return nil, err
 	}

@@ -94,8 +94,25 @@ func runRestore(ctx context.Context, db *database.DB, inputPath string, apply bo
 		return "validate", nil
 	}
 
-	if err := db.ApplyRestoreCandidate(ctx, content); err != nil {
-		return "apply", fmt.Errorf("apply restore: %w", err)
+	if err := applyRestore(ctx, db, content); err != nil {
+		return "apply", err
 	}
 	return "apply", nil
+}
+
+// applyRestore commits a validated candidate to the live database.
+//
+// A restore rewrites every table of the live database — the sessions,
+// the notification outbox, the WFH requests, the assignments. Under a
+// running server that logs everybody out, loses the queued
+// notifications and races the background jobs. The server holds the
+// lock, so the restore refuses.
+func applyRestore(ctx context.Context, db *database.DB, content []byte) error {
+	if err := database.CheckServerLock(db.Path()); err != nil {
+		return fmt.Errorf("restore refused: %w", err)
+	}
+	if err := db.ApplyRestoreCandidate(ctx, content); err != nil {
+		return fmt.Errorf("apply restore: %w", err)
+	}
+	return nil
 }

@@ -15,6 +15,14 @@ FROM leave_proposals
 WHERE status = ?
 ORDER BY start_date, created_at;
 
+-- The size of the approval queue. The menu badge needs the number,
+-- not the rows: loading every proposal to print a count is N times
+-- the work for no extra information.
+--
+-- name: CountLeaveProposalsByStatus :one
+SELECT COUNT(*) FROM leave_proposals
+WHERE status = ?;
+
 -- The range queries use named parameters on purpose: with positional
 -- placeholders the two dates bind to the comparison in the order they
 -- appear, which silently swaps "range start" and "range end".

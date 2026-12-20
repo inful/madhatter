@@ -49,6 +49,11 @@ type Querier interface {
 	CleanupExpiredTokens(ctx context.Context) (sql.Result, error)
 	CountAdmins(ctx context.Context) (int64, error)
 	CountApprovedWFHByDate(ctx context.Context, julianday interface{}) (int64, error)
+	// The size of the approval queue. The menu badge needs the number,
+	// not the rows: loading every proposal to print a count is N times
+	// the work for no extra information.
+	//
+	CountLeaveProposalsByStatus(ctx context.Context, status string) (int64, error)
 	CountPendingSwapsForMember(ctx context.Context, targetMemberID string) (int64, error)
 	CountPendingUsers(ctx context.Context) (int64, error)
 	CountWFHRequestsBefore(ctx context.Context, julianday interface{}) (int64, error)
@@ -214,6 +219,11 @@ type Querier interface {
 	GetSubscriptionsByMemberID(ctx context.Context, memberID string) ([]CalendarSubscription, error)
 	GetSwapByID(ctx context.Context, id string) (WfhAssignmentSwap, error)
 	GetSwapsForMember(ctx context.Context, arg GetSwapsForMemberParams) ([]HatSwap, error)
+	// The window bounds are compared with julianday(), not as strings: the
+	// driver encodes the DATE column as RFC3339 ("2027-01-19T00:00:00Z")
+	// while date('now', ...) yields "2027-01-19", so a plain string compare
+	// dropped the last day of the window.
+	//
 	GetUpcomingAssignments(ctx context.Context, arg GetUpcomingAssignmentsParams) ([]GetUpcomingAssignmentsRow, error)
 	// Birthday probe for the dashboard banner (#60). Returns every
 	// active member whose birthdate is set. The Go wrapper

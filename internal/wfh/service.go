@@ -648,6 +648,10 @@ func (s *Service) AutoCancelExpiredSwaps(ctx context.Context) error {
 // plans/assigned-wfh-plan.md. Called from the scheduler
 // (SettlePendingRequests) after each settlement tick.
 //
+// The pass also prunes the rows older than the retention window, so
+// the documented retention is real: the table only ever holds the
+// history the picker reads.
+//
 // Eventual consistency: the daily backfill re-reads current
 // state for each day and writes pair rows via INSERT OR
 // IGNORE. Original (possibly incomplete) writes survive
@@ -657,9 +661,20 @@ func (s *Service) AutoCancelExpiredSwaps(ctx context.Context) error {
 // the original co-presence rows — that's the
 // eventually-consistent semantic the plan documents.
 func (s *Service) BackfillCoPresence(ctx context.Context) error {
-	if !s.cfg.CoPresenceEnabled {
-		return nil
+	if s.cfg.CoPresenceEnabled {
+		s.backfillCoPresenceWindow(ctx)
 	}
+	// The retention is only real if something deletes the rows the
+	// backfill writes, so the prune runs after every pass — with the
+	// writer switched off too, or the rows written before the switch
+	// would stay forever.
+	return s.pruneCoPresence(ctx)
+}
+
+// backfillCoPresenceWindow writes the co-presence pairs for the last
+// few working days. Split out of BackfillCoPresence so the pass and
+// the prune can be gated separately.
+func (s *Service) backfillCoPresenceWindow(ctx context.Context) {
 	nowUTC := time.Now().UTC()
 	today := time.Date(nowUTC.Year(), nowUTC.Month(), nowUTC.Day(), 0, 0, 0, 0, time.UTC)
 	// 7 working days back, capped at retention. The upper bound
@@ -686,7 +701,19 @@ func (s *Service) BackfillCoPresence(ctx context.Context) error {
 		}
 		daysBack--
 	}
-	return nil
+}
+
+// pruneCoPresence deletes the co-presence rows older than the
+// retention window (WFH_COPRESENCE_RETENTION_DAYS). The backfill
+// writes C(n,2) pairs per working day, so without a prune the table
+// grows forever — a 5-person team writes about 2,600 rows a year.
+//
+// The cutoff is midnight UTC of (today - retention); a row dated
+// exactly on the cutoff survives, so the picker still sees a full
+// retention window of history.
+func (s *Service) pruneCoPresence(ctx context.Context) error {
+	cutoff := todayUTC().AddDate(0, 0, -s.cfg.CoPresenceRetentionDays)
+	return s.db.PruneWFHCoPresenceOlderThan(ctx, cutoff)
 }
 
 // ReportToday is the same-day "unforeseen WFH" entry point. It is the

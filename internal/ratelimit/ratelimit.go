@@ -58,6 +58,15 @@ func (b *TokenBucket) Allow() (bool, time.Duration) {
 	return false, wait
 }
 
+// lastUsed returns when the bucket last saw a request. The refill
+// anchor moves on every Allow, so it doubles as the idle clock the
+// sweep reads.
+func (b *TokenBucket) lastUsed() time.Time {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.lastRefill
+}
+
 // Limiter is a keyed token-bucket registry. The key is typically the
 // client IP; the registry lazily creates a bucket the first time it
 // sees a key. The per-bucket mutexes keep contention inside a single
@@ -68,6 +77,7 @@ type Limiter struct {
 	RefillRate float64
 	mu         sync.Mutex
 	buckets    map[string]*TokenBucket
+	lastSweep  time.Time
 }
 
 // New creates a limiter that admits `capacity` requests immediately
@@ -85,6 +95,10 @@ func New(capacity int, refillRate float64) *Limiter {
 // (false, retryAfter) if the bucket is empty.
 func (r *Limiter) Allow(key string) (bool, time.Duration) {
 	r.mu.Lock()
+	// The sweep runs before the lookup: a bucket it drops was idle
+	// for a whole window, so it was full again anyway — the request
+	// below gets the same allowance either way.
+	r.sweepLocked(time.Now())
 	b, ok := r.buckets[key]
 	if !ok {
 		b = NewTokenBucket(r.Capacity, r.RefillRate)
@@ -92,6 +106,52 @@ func (r *Limiter) Allow(key string) (bool, time.Duration) {
 	}
 	r.mu.Unlock()
 	return b.Allow()
+}
+
+// idleTTL is how long a bucket may sit unused before the sweep may
+// drop it: the time an empty bucket needs to refill to capacity.
+// An idle bucket is full again by then, so dropping it loses
+// nothing.
+//
+// A limiter with no refill (RefillRate 0) has no idle window: its
+// buckets stay empty forever, and dropping one would hand the caller
+// a fresh full bucket — a rate-limit bypass. The TTL is zero there,
+// so nothing is ever evicted.
+func (r *Limiter) idleTTL() time.Duration {
+	if r.RefillRate <= 0 {
+		return 0
+	}
+	seconds := float64(r.Capacity) / r.RefillRate
+	return time.Duration(seconds * float64(time.Second))
+}
+
+// sweepLocked drops the buckets that have been idle for longer than
+// the idle window. Without it the registry grows forever: the
+// calendar feed routes key the bucket on the token in a PUBLIC,
+// unauthenticated URL, so a loop of requests to random token paths
+// left one permanent bucket per request.
+//
+// The sweep runs at most once per idle window, so the cost is
+// amortized: one pass over the registry per window, not one per
+// request.
+//
+// The caller holds r.mu; the buckets' own mutexes are taken inside,
+// always in the order r.mu then bucket.mu, so the sweep cannot
+// deadlock against Allow.
+func (r *Limiter) sweepLocked(now time.Time) {
+	ttl := r.idleTTL()
+	if ttl <= 0 {
+		return
+	}
+	if !r.lastSweep.IsZero() && now.Sub(r.lastSweep) < ttl {
+		return
+	}
+	r.lastSweep = now
+	for key, b := range r.buckets {
+		if now.Sub(b.lastUsed()) >= ttl {
+			delete(r.buckets, key)
+		}
+	}
 }
 
 // Middleware enforces a per-key rate limit. When the bucket for the

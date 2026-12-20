@@ -47,6 +47,48 @@ func TestCreateLeaveProposal_DefaultsToProposed(t *testing.T) {
 	require.NotEmpty(t, got.CreatedAt)
 }
 
+// TestCountLeaveProposalsByStatus pins the count the menu badge
+// shows: the number of proposals in one status, and nothing else.
+// The badge must not need the rows themselves.
+func TestCountLeaveProposalsByStatus(t *testing.T) {
+	// Arrange
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	for range 3 {
+		_, err = db.CreateLeaveProposal(ctx, LeaveProposal{
+			MemberID:  memberID,
+			StartDate: "2026-01-05",
+			EndDate:   "2026-01-06",
+		})
+		require.NoError(t, err)
+	}
+	_, err = db.CreateLeaveProposal(ctx, LeaveProposal{
+		MemberID:  memberID,
+		StartDate: "2026-01-07",
+		EndDate:   "2026-01-08",
+		Status:    LeaveProposalStatusApproved,
+	})
+	require.NoError(t, err)
+
+	// Act
+	proposed, err := db.CountLeaveProposalsByStatus(ctx, LeaveProposalStatusProposed)
+	require.NoError(t, err)
+	approved, err := db.CountLeaveProposalsByStatus(ctx, LeaveProposalStatusApproved)
+	require.NoError(t, err)
+	denied, err := db.CountLeaveProposalsByStatus(ctx, LeaveProposalStatusDenied)
+	require.NoError(t, err)
+
+	// Assert
+	require.Equal(t, int64(3), proposed)
+	require.Equal(t, int64(1), approved)
+	require.Equal(t, int64(0), denied)
+}
+
 func TestTransitionLeaveProposal_RejectsWrongFromStatus(t *testing.T) {
 	// Arrange
 	db, cleanup := setupTestDB(t)

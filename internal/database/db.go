@@ -21,10 +21,21 @@ import (
 type DB struct {
 	queries *sqlc.Queries
 	db      *sql.DB
+	// path is the file the database lives in. It is empty for the
+	// in-memory database. The restore path needs it: the lock file
+	// that tells a running server from a free database sits next to
+	// it.
+	path string
 	// holidayChecker, if set, reports whether a given UTC date (year/month/day
 	// at midnight UTC) falls on a holiday. Used by feature layers to reject
 	// state that would be meaningless on non-working days.
 	holidayChecker func(time.Time) bool
+}
+
+// Path returns the file the database lives in. It is empty for the
+// in-memory database.
+func (db *DB) Path() string {
+	return db.path
 }
 
 // HolidayChecker is the function signature for checking whether a date is a holiday.
@@ -62,63 +73,179 @@ const busyTimeoutMs = 5000
 // the filename is a URI, so a file path is prefixed with "file:".
 // The in-memory form is left alone: tests rely on the plain
 // ":memory:" spelling.
+//
+// The per-connection PRAGMAs travel in the DSN, not in an ExecContext
+// loop. SQLite's PRAGMAs are per-connection and database/sql opens
+// more connections as concurrency demands, so a PRAGMA applied
+// through the pool only reached the connection that happened to
+// serve it — the audit measured secure_delete=ON on connection 1 and
+// secure_delete=OFF on connections 2-6. The driver applies every
+// `_pragma` to every connection it opens, which is what these
+// settings need:
+//
+//	busy_timeout(5000) — see busyTimeoutMs.
+//	journal_mode(WAL)  — file-level; concurrent readers + writers.
+//	foreign_keys(1)    — FK enforcement stays on.
+//	secure_delete(1)   — zero freed pages so deleted OAuth tokens,
+//	                     sessions and leave records do not survive
+//	                     page reuse.
+//	temp_store(2)      — MEMORY; keep scratch result sets in RAM
+//	                     instead of spilling to /tmp.
+//	synchronous(1)     — NORMAL; pairs with WAL.
+//
+// The order matters: busy_timeout first (the driver's own advice),
+// and journal_mode before synchronous, because changing the journal
+// mode can reset the durability setting.
 func dsn(path string) string {
 	if path == ":memory:" || strings.HasPrefix(path, "file:") {
 		return path
 	}
-	return "file:" + path + "?_pragma=busy_timeout(" + strconv.Itoa(busyTimeoutMs) + ")"
+	pragmas := []string{
+		"busy_timeout(" + strconv.Itoa(busyTimeoutMs) + ")",
+		"journal_mode(WAL)",
+		"foreign_keys(1)",
+		"secure_delete(1)",
+		"temp_store(2)",
+		"synchronous(1)",
+	}
+	parts := make([]string, 0, len(pragmas))
+	for _, p := range pragmas {
+		parts = append(parts, "_pragma="+p)
+	}
+	return "file:" + path + "?" + strings.Join(parts, "&")
 }
 
-func New(path string) (*DB, error) {
-	db, err := sql.Open("sqlite3", dsn(path))
+// privateFileMode is the mode for the files that hold the whole
+// database: the live database file, its WAL siblings and the
+// snapshots. The database carries session tokens, encrypted OAuth
+// tokens and API token hashes, so no other local user may read it.
+const privateFileMode = 0o600
+
+// secureDatabaseFile tightens the permissions of the database file
+// and its WAL siblings to 0600.
+//
+// The driver creates the file with the process umask (typically 0644,
+// world readable) and the -wal/-shm siblings the same way — they do
+// not inherit the database file's mode — so all three are chmodded
+// here. SQLite creates the WAL siblings as soon as the connection
+// opens the database in WAL mode, so one pass after the open covers
+// them.
+//
+// The in-memory database has no file, and a caller-supplied URI
+// ("file:...") is left alone: the path cannot be derived from it.
+func secureDatabaseFile(path string) error {
+	if path == ":memory:" || strings.HasPrefix(path, "file:") {
+		return nil
+	}
+	for _, p := range []string{path, path + "-wal", path + "-shm"} {
+		if err := os.Chmod(p, privateFileMode); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("tighten permissions on %s: %w", p, err)
+		}
+	}
+	return nil
+}
+
+// createPrivateFile creates the database file with 0600 when it does
+// not exist yet, so a brand-new database never exists world-readable
+// even for the moment between the driver's create and the chmod. An
+// existing file keeps its mode here — secureDatabaseFile tightens
+// it.
+func createPrivateFile(path string) error {
+	if path == ":memory:" || strings.HasPrefix(path, "file:") {
+		return nil
+	}
+	//nolint:gosec // G304: the path is the operator's own database file, not user input.
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, privateFileMode)
+	if err != nil {
+		if _, statErr := os.Stat(path); statErr == nil {
+			// The file exists but could not be opened for writing
+			// (owned by another user, read-only). The driver may
+			// still open it read-only, so this is not fatal.
+			return nil
+		}
+		return fmt.Errorf("create database file %s: %w", path, err)
+	}
+	return f.Close()
+}
+
+// open opens the database at path without touching the schema. The
+// caller decides whether to migrate.
+func open(path string) (*DB, error) {
+	if err := createPrivateFile(path); err != nil {
+		return nil, err
+	}
+
+	sqlDB, err := sql.Open("sqlite3", dsn(path))
 	if err != nil {
 		return nil, err
 	}
 
-	ctx := context.Background()
-
-	// PRAGMAs are per-connection in SQLite (the ncruces/go-sqlite3
-	// driver exposes a connection pool, so we set them once here
-	// when the pool starts and the connection-level state
-	// persists across queries on the same connection).
-	//
-	// Security review finding #4: the pre-fix code only set
-	// foreign_keys, leaving the database in default
-	// journal_mode=DELETE with synchronous=FULL. That profile
-	// is fsync-heavy and prone to SQLITE_BUSY under concurrent
-	// dashboard + maintenance reads, and it leaves deleted rows
-	// readable in freed pages (a data-hygiene risk if a backup
-	// leaks). Apply the documented production-safe set here:
-	//
-	//   journal_mode = WAL    — concurrent readers + writers
-	//   synchronous  = NORMAL — pairs with WAL; safe durability
-	//                          without per-commit fsync
-	//   secure_delete = ON   — zero freed pages so deleted OAuth
-	//                          tokens, sessions, leave records
-	//                          don't survive page reuse
-	//   temp_store = MEMORY   — keep intermediate result sets in
-	//                          RAM instead of spilling to /tmp
-	//   foreign_keys = ON    — original behavior, preserved
-	pragmas := []string{
-		"PRAGMA foreign_keys = ON",
-		"PRAGMA journal_mode = WAL",
-		"PRAGMA synchronous = NORMAL",
-		"PRAGMA secure_delete = ON",
-		"PRAGMA temp_store = MEMORY",
-	}
-	for _, p := range pragmas {
-		if _, err := db.ExecContext(ctx, p); err != nil {
-			return nil, fmt.Errorf("set %s: %w", p, err)
-		}
-	}
-
-	// Run database migrations
-	if err := RunMigrations(db); err != nil {
+	// sql.Open is lazy: the file and its WAL siblings only exist
+	// once a connection has actually been opened.
+	if err := sqlDB.PingContext(context.Background()); err != nil {
+		_ = sqlDB.Close()
 		return nil, err
 	}
 
-	queries := sqlc.New(db)
-	return &DB{queries: queries, db: db}, nil
+	// SQLite creates the -wal/-shm siblings when the first
+	// transaction starts, and it creates them with the process
+	// umask — they do not inherit the database file's mode. A
+	// trivial read forces them into existence now, so the chmod
+	// below reaches them instead of a later first write.
+	if err := forceWALSiblings(sqlDB); err != nil {
+		_ = sqlDB.Close()
+		return nil, err
+	}
+
+	if err := secureDatabaseFile(path); err != nil {
+		_ = sqlDB.Close()
+		return nil, err
+	}
+
+	return &DB{queries: sqlc.New(sqlDB), db: sqlDB, path: path}, nil
+}
+
+// forceWALSiblings starts a read transaction so that SQLite creates
+// the -wal and -shm files. A ping is not enough: it opens the
+// connection but runs no statement, and the WAL files only appear
+// with the first transaction.
+func forceWALSiblings(sqlDB *sql.DB) error {
+	var one int
+	return sqlDB.QueryRowContext(context.Background(), "SELECT 1").Scan(&one)
+}
+
+// Open opens the database at path without touching the schema.
+//
+// Only the server may migrate. A CLI command that advanced the
+// schema would break a running server — the old binary does not know
+// the new columns, so its queries fail ("no such column: ...") and
+// every page 500s until the server is restarted — and two processes
+// migrating at the same time leave the schema dirty, with the loser
+// exiting 1. The other commands open the database as it is: a pending
+// migration is the server's business, and a dirty schema must not
+// stop a read-only command.
+func Open(path string) (*DB, error) {
+	return open(path)
+}
+
+func New(path string) (*DB, error) {
+	db, err := open(path)
+	if err != nil {
+		return nil, err
+	}
+
+	// Run database migrations
+	if err := RunMigrations(db.db); err != nil {
+		return nil, err
+	}
+
+	// The migrations wrote, so SQLite has (re)created the WAL
+	// siblings — with the process umask. Tighten them again.
+	if err := secureDatabaseFile(path); err != nil {
+		return nil, err
+	}
+
+	return db, nil
 }
 
 func (db *DB) Close() error {
@@ -191,6 +318,14 @@ func (db *DB) CreateBackupTo(ctx context.Context, backupPath string) error {
 
 	if _, err := db.db.ExecContext(ctx, "VACUUM INTO ?", backupPath); err != nil {
 		return err
+	}
+
+	// VACUUM INTO creates the snapshot with the process umask, so it
+	// would sit in the temp directory world-readable for the length
+	// of the request — and it holds the whole database (sessions,
+	// OAuth tokens, API token hashes).
+	if err := os.Chmod(backupPath, privateFileMode); err != nil {
+		return fmt.Errorf("tighten permissions on %s: %w", backupPath, err)
 	}
 	return nil
 }

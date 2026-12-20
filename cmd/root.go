@@ -165,17 +165,36 @@ func Execute() {
 		os.Exit(1)
 	}
 
-	// Initialize database
-	db, err := database.New(dbFile)
+	// The server holds the database lock for its lifetime: a restore
+	// rewrites every table, and it must not do that under a running
+	// server. The lock is taken before the migrations, so two servers
+	// cannot migrate at the same time and leave the schema dirty.
+	if isServeCommand(command) {
+		if serveErr := runServer(ctxBg, dbFile); serveErr != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", serveErr)
+			os.Exit(1)
+		}
+		return
+	}
+
+	// Open the database. Only the server migrates it — every other
+	// command opens the database as it is.
+	db, err := openCommandDatabase(dbFile, command)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
 
+	// The schema can be behind: only the server applies the pending
+	// migrations. Say so, so the "no such table" that a write command
+	// hits afterwards is explainable.
+	if pending, pendingErr := db.PendingMigrationCount(); pendingErr == nil && pending > 0 {
+		fmt.Fprintf(os.Stderr,
+			"Note: the database schema is %d migration(s) behind — the server applies them when it starts.\n", pending)
+	}
+
 	// Map command to handler
 	handlers := map[string]func(context.Context, *database.DB){
-		"serve":                            serveCommand,
-		"serve <port>":                     serveCommand,
 		"team add <name> <email>":          teamAddCommand,
 		"team list":                        teamListCommand,
 		"leave list":                       leaveListCommand,
@@ -197,6 +216,67 @@ func Execute() {
 		fmt.Fprintf(os.Stderr, "Unknown command: %s\n", command)
 		os.Exit(1)
 	}
+}
+
+// runServer takes the database lock, opens the database (migrating
+// it) and runs the server until it stops.
+//
+// The lock is taken before the migrations, so a second server cannot
+// migrate the same database at the same time and leave the schema
+// dirty for both of them.
+func runServer(ctx context.Context, dbFile string) error {
+	lock, err := database.AcquireServerLock(dbFile)
+	if err != nil {
+		return err
+	}
+	serverLock = lock
+	defer func() {
+		_ = serverLock.Release()
+		serverLock = nil
+	}()
+
+	//nolint:contextcheck // ctx is reserved for the long-running server lifecycle; the database constructor uses its own short-lived contexts
+	db, err := openCommandDatabase(dbFile, "serve")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = db.Close()
+	}()
+
+	serveCommand(ctx, db)
+	return nil
+}
+
+// openCommandDatabase opens the database for a CLI command.
+//
+// Only the server migrates. A command that advanced the schema would
+// break a running server: the old binary's queries then fail ("no
+// such column: ...") and every leave page 500s until the server is
+// restarted. It also races the server's own migration — the server
+// and a cron backup starting in the same second both call migrate
+// Up, and the loser sees a dirty schema and exits 1.
+//
+// The other commands open the database as it is: a pending migration
+// is the server's business, and a dirty schema must not stop a
+// read-only command from running.
+func openCommandDatabase(dbFile, command string) (*database.DB, error) {
+	if isServeCommand(command) {
+		return database.New(dbFile)
+	}
+	return database.Open(dbFile)
+}
+
+// serverLock is the lock the running server holds on its database
+// file. It is released when the server stops, so a restore can run
+// against a free database.
+var serverLock *database.ServerLock
+
+// isServeCommand reports whether the parsed command starts the
+// server. Kong spells it "serve" or "serve <port>" depending on
+// whether the port argument was given.
+func isServeCommand(command string) bool {
+	return command == "serve" || command == "serve <port>"
 }
 
 func serveCommand(ctx context.Context, db *database.DB) {
@@ -235,6 +315,11 @@ func serveCommand(ctx context.Context, db *database.DB) {
 	}
 	if err := server.Start(ctx, CLI.Serve.Port); err != nil {
 		log.Printf("Server error: %v\n", err)
+		// The lock is released here: the deferred release in Execute
+		// does not run when the process exits.
+		if serverLock != nil {
+			_ = serverLock.Release()
+		}
 		os.Exit(1)
 	}
 }

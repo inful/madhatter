@@ -174,6 +174,41 @@ func TestGetUpcomingAssignments(t *testing.T) {
 	require.Len(t, assignments, 2) // Only tomorrow and 4 days away, not 14 days away
 }
 
+// TestGetUpcomingAssignments_IncludesLastDayOfWindow pins the
+// boundary of the upcoming window: an assignment exactly on the last
+// day of the window must be returned.
+//
+// The comparison used to be a string compare between the stored date
+// text (the driver encodes a time.Time as RFC3339, so
+// "2027-01-19T00:00:00Z") and SQLite's date('now', '+N days')
+// ("2027-01-19"). The stored text is longer than the prefix, so it
+// sorts after it and the boundary day fell outside the window —
+// silently, on every calendar export and ICS feed.
+//
+// The window is anchored on UTC because date('now') is UTC.
+func TestGetUpcomingAssignments_IncludesLastDayOfWindow(t *testing.T) {
+	// Arrange
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	const windowDays = 10
+	lastDay := time.Now().UTC().AddDate(0, 0, windowDays).Format("2006-01-02")
+	_, err = db.CreateRotaAssignment(ctx, lastDay, memberID, false, nil)
+	require.NoError(t, err)
+
+	// Act
+	assignments, err := db.GetUpcomingAssignments(ctx, memberID, windowDays)
+
+	// Assert
+	require.NoError(t, err)
+	require.Len(t, assignments, 1, "the assignment on the last day of the window must be returned")
+	require.Equal(t, lastDay, assignments[0].Date)
+}
+
 func TestGetUpcomingAssignments_Empty(t *testing.T) {
 	// Arrange
 	db, cleanup := setupTestDB(t)

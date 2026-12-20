@@ -44,10 +44,23 @@ func TestNew_BusyTimeoutIsShorterThanTheHTTPWriteTimeout(t *testing.T) {
 
 // TestNew_KeepsInMemoryDSN guards the test fixtures: ":memory:" must
 // not be turned into a URI, or the driver would parse the query string
-// as part of the filename.
+// as part of the filename. The file form must carry every
+// per-connection pragma in the DSN — see dsn() and
+// TestNew_PragmasHoldOnEveryPooledConnection.
 func TestNew_KeepsInMemoryDSN(t *testing.T) {
 	require.Equal(t, ":memory:", dsn(":memory:"))
 	require.Equal(t, "file:already-a-uri.db?_pragma=busy_timeout(1)", dsn("file:already-a-uri.db?_pragma=busy_timeout(1)"))
-	require.Equal(t, "file:support_rota.db?_pragma=busy_timeout(5000)", dsn("support_rota.db"))
-	require.Equal(t, "file:/tmp/x/test.db?_pragma=busy_timeout(5000)", dsn(filepath.Join("/tmp/x", "test.db")))
+
+	for _, want := range []string{
+		"file:support_rota.db?",
+		"_pragma=busy_timeout(5000)",
+		"_pragma=journal_mode(WAL)",
+		"_pragma=foreign_keys(1)",
+		"_pragma=secure_delete(1)",
+		"_pragma=temp_store(2)",
+		"_pragma=synchronous(1)",
+	} {
+		require.Contains(t, dsn("support_rota.db"), want)
+	}
+	require.Contains(t, dsn(filepath.Join("/tmp/x", "test.db")), "_pragma=busy_timeout(5000)")
 }

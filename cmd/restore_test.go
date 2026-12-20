@@ -116,6 +116,38 @@ func TestRunRestore_InputFileNotSQLite(t *testing.T) {
 		"failed apply must not mutate the live database")
 }
 
+// TestRunRestore_RefusesWhileTheServerRuns pins the guard. A restore
+// rewrites every table of the live database — the sessions, the
+// notification outbox, the WFH requests, the assignments — so under a
+// running server it logs everybody out, loses the queued
+// notifications and races the background jobs. The server holds the
+// lock, so the restore is refused and the database is left alone.
+func TestRunRestore_RefusesWhileTheServerRuns(t *testing.T) {
+	db := setupBackupTestDB(t)
+	ctx := context.Background()
+
+	_, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	inputPath := writeBackupFromCurrentDB(t, db)
+
+	// The server holds the lock for its lifetime.
+	lock, err := database.AcquireServerLock(db.Path())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lock.Release() })
+
+	_, err = db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	require.NoError(t, err)
+
+	_, err = runRestore(ctx, db, inputPath, true)
+	require.Error(t, err, "a restore must be refused while the server runs")
+	assert.Contains(t, err.Error(), "server is running")
+
+	members, err := db.GetActiveTeamMembers(ctx)
+	require.NoError(t, err)
+	require.Len(t, members, 2,
+		"a refused restore must leave the live database untouched")
+}
+
 // TestRunRestore_RefusesEmptyInput pins the empty-file guard. An
 // empty backup applied against the live database would issue
 // DELETE FROM <every-table> with no follow-up INSERTs, silently wiping

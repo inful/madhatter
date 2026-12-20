@@ -347,6 +347,13 @@ func (s *Server) startLeaveCleanup() {
 // bounded — without it every notification kept its recipient and
 // rendered body for ever.
 func (s *Server) runDailyCleanup() {
+	// The absences that have ended become "completed": a finished
+	// leave is not an absence any more, so the engine must stop
+	// assigning covers for it. The rows stay — they are the record
+	// of who was away, and when.
+	if err := s.db.CompleteEndedLeaveRecords(s.cleanupCtx); err != nil {
+		slog.Error("leave completion error", "error", err)
+	}
 	if err := s.db.DeleteExpiredLeaveRecords(s.cleanupCtx); err != nil {
 		slog.Error("leave cleanup error", "error", err)
 	}

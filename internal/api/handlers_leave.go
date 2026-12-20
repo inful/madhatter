@@ -242,6 +242,17 @@ func (s *Server) handleUpdateLeave(ctx context.Context, input *UpdateLeaveInput)
 	oldStartDate := existing.StartDate.Format("2006-01-02")
 	oldEndDate := existing.EndDate.Format("2006-01-02")
 
+	// The new dates must not overlap another leave of the same
+	// member. The row being edited is excluded: a leave always
+	// overlaps itself.
+	overlap, err := s.db.HasOverlappingLeaveExcluding(ctx, input.Body.MemberID, input.Body.StartDate, input.Body.EndDate, input.ID)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("Failed to check for overlapping leave", err)
+	}
+	if overlap {
+		return nil, huma.Error409Conflict("These dates overlap existing leave")
+	}
+
 	if err := s.db.UpdateLeaveRecord(ctx, input.ID, input.Body.MemberID, input.Body.StartDate, input.Body.EndDate, existing.Status, normalizeLeaveType(input.Body.LeaveType)); err != nil {
 		return nil, huma.Error500InternalServerError("Failed to update leave record", err)
 	}

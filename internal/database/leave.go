@@ -262,8 +262,41 @@ func (db *DB) DeleteLeaveRecord(ctx context.Context, leaveID string) error {
 // hoursPerDay is the number of hours in a day.
 const hoursPerDay = 24
 
-// DeleteExpiredLeaveRecords removes leave records whose end date is before today.
-func (db *DB) DeleteExpiredLeaveRecords(ctx context.Context) error {
+// leaveRetentionDays is how long a finished leave record is kept.
+//
+// The cleanup used to delete every leave whose end date had passed,
+// so "who was away last Tuesday?" had no answer: the record was gone
+// the morning after it ended. A quarter of history is what a rota is
+// for.
+const leaveRetentionDays = 90
+
+// LeaveStatusCompleted is the status a finished leave carries. A
+// completed leave is not an absence any more: the engine must not
+// keep assigning covers for it, and the queries that ask "who is
+// away" must not report it. The row itself stays — it is the record
+// of who was away, and when.
+const LeaveStatusCompleted = "completed"
+
+// CompleteEndedLeaveRecords marks the absences that have ended as
+// completed.
+//
+// The rows stay: they are the record of who was away, and when. Only
+// the status changes, so the engine stops treating a finished
+// absence as one that still needs a cover.
+func (db *DB) CompleteEndedLeaveRecords(ctx context.Context) error {
 	today := time.Now().UTC().Truncate(hoursPerDay * time.Hour)
-	return db.queries.DeleteExpiredLeaveRecords(ctx, today)
+	return db.queries.CompleteEndedLeaveRecords(ctx, sqlc.CompleteEndedLeaveRecordsParams{
+		Status:  LeaveStatusCompleted,
+		EndDate: today,
+	})
+}
+
+// DeleteExpiredLeaveRecords removes leave records that ended before
+// the retention window.
+//
+// The rows are kept until then, not deleted: the dashboard shows who
+// was away, and the calendar feed still carries the absence.
+func (db *DB) DeleteExpiredLeaveRecords(ctx context.Context) error {
+	cutoff := time.Now().UTC().Truncate(hoursPerDay*time.Hour).AddDate(0, 0, -leaveRetentionDays)
+	return db.queries.DeleteExpiredLeaveRecords(ctx, cutoff)
 }

@@ -11,6 +11,22 @@ import (
 	"time"
 )
 
+const completeEndedLeaveRecords = `-- name: CompleteEndedLeaveRecords :exec
+UPDATE leave_records
+SET status = ?
+WHERE end_date < ? AND status != 'completed'
+`
+
+type CompleteEndedLeaveRecordsParams struct {
+	Status  string    `json:"status"`
+	EndDate time.Time `json:"end_date"`
+}
+
+func (q *Queries) CompleteEndedLeaveRecords(ctx context.Context, arg CompleteEndedLeaveRecordsParams) error {
+	_, err := q.db.ExecContext(ctx, completeEndedLeaveRecords, arg.Status, arg.EndDate)
+	return err
+}
+
 const createLeaveRecord = `-- name: CreateLeaveRecord :execresult
 INSERT INTO leave_records (id, member_id, start_date, end_date, status, leave_type, source_proposal_id)
 VALUES (?, ?, ?, ?, 'pending', ?, ?)
@@ -234,6 +250,38 @@ type HasOverlappingLeaveParams struct {
 
 func (q *Queries) HasOverlappingLeave(ctx context.Context, arg HasOverlappingLeaveParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, hasOverlappingLeave, arg.MemberID, arg.EndDate, arg.StartDate)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const hasOverlappingLeaveExcluding = `-- name: HasOverlappingLeaveExcluding :one
+SELECT EXISTS(
+    SELECT 1 FROM leave_records
+    WHERE member_id = ?1
+      AND id != ?2
+      AND status != 'completed'
+      AND start_date <= ?3 AND end_date >= ?4
+)
+`
+
+type HasOverlappingLeaveExcludingParams struct {
+	MemberID  string    `json:"member_id"`
+	ExcludeID string    `json:"exclude_id"`
+	EndDate   time.Time `json:"end_date"`
+	StartDate time.Time `json:"start_date"`
+}
+
+// The same check, ignoring one row. The edit path moves a leave
+// that already exists: without the exclusion the row would overlap
+// itself and every edit would be refused.
+func (q *Queries) HasOverlappingLeaveExcluding(ctx context.Context, arg HasOverlappingLeaveExcludingParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, hasOverlappingLeaveExcluding,
+		arg.MemberID,
+		arg.ExcludeID,
+		arg.EndDate,
+		arg.StartDate,
+	)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err

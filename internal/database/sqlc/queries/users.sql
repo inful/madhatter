@@ -124,6 +124,26 @@ WHERE users.id = ?
   )
 RETURNING *;
 
+-- name: DemoteUserUnlessLastAdmin :one
+-- Admin-initiated demotion that keeps the installation administrable.
+-- The guard ("would another admin be left?") and the write are the
+-- same statement, so SQLite's single writer serializes them: two
+-- admins who demote each other at the same time cannot both read
+-- "two admins left" and both write. The first statement commits and
+-- the second one sees that write, so it is refused.
+--
+-- The guard only applies to admins: a regular user is always
+-- demotable, so the roster can be pruned even when the last admin
+-- is the only one left.
+UPDATE users
+SET is_admin = 0, updated_at = CURRENT_TIMESTAMP
+WHERE users.id = ?
+  AND (
+      COALESCE(users.is_admin, 0) = 0
+      OR (SELECT COUNT(*) FROM users AS admins WHERE admins.is_admin = 1 AND admins.is_active = 1) > 1
+  )
+RETURNING *;
+
 -- name: ReactivateUser :one
 UPDATE users
 SET is_active = 1, deactivated_at = NULL, updated_at = CURRENT_TIMESTAMP

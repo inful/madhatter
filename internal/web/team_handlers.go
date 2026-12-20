@@ -502,25 +502,6 @@ func parseCheckboxBool(v string) bool {
 	return v == "1" || v == "on" || strings.EqualFold(v, "true")
 }
 
-// guardAdminDemotion returns a non-zero HTTP status and error when demoting isCurrentlyAdmin
-// to non-admin would violate the last-admin invariant.
-func (h *Handler) guardAdminDemotion(ctx context.Context, isCurrentlyAdmin, makeAdmin bool) (int, error) {
-	if !isCurrentlyAdmin || makeAdmin {
-		return 0, nil
-	}
-
-	adminCount, err := h.db.GetQueries().CountAdmins(ctx)
-	if err != nil {
-		return http.StatusInternalServerError, err
-	}
-
-	if adminCount <= 1 {
-		return http.StatusBadRequest, errors.New("cannot remove the last admin")
-	}
-
-	return 0, nil
-}
-
 func (h *Handler) handleUserAdminUpdate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	userID := chi.URLParam(r, "id")
@@ -546,30 +527,34 @@ func (h *Handler) handleUserAdminUpdate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	isAdmin := auth.IsAdmin(user.IsAdmin)
-	if status, guardErr := h.guardAdminDemotion(ctx, isAdmin, makeAdmin); guardErr != nil {
-		http.Error(w, guardErr.Error(), status)
-		return
-	}
-
-	if err = h.db.GetQueries().UpdateUser(ctx, sqlc.UpdateUserParams{
-		Name:     user.Name,
-		IsAdmin:  sql.NullInt64{Int64: boolToAdminInt(makeAdmin), Valid: true},
-		IsActive: user.IsActive,
-		ID:       user.ID,
-	}); err != nil {
+	// The last-admin guard and the demotion are ONE statement: the
+	// database refuses the write that would leave the installation
+	// without an administrator. A guard that counts the admins and a
+	// write that demotes one are two statements, and nothing
+	// serializes them — two admins who demote each other at the same
+	// moment both read "two admins left" and both write, and the next
+	// person who completes the OAuth flow is handed is_admin=1 by
+	// CreateUserAsFirstAdmin.
+	if makeAdmin {
+		if err := h.db.GetQueries().UpdateUser(ctx, sqlc.UpdateUserParams{
+			Name:     user.Name,
+			IsAdmin:  sql.NullInt64{Int64: 1, Valid: true},
+			IsActive: user.IsActive,
+			ID:       user.ID,
+		}); err != nil {
+			httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+			return
+		}
+	} else if _, err := h.db.GetQueries().DemoteUserUnlessLastAdmin(ctx, user.ID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "cannot remove the last admin", http.StatusBadRequest)
+			return
+		}
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}
 
 	http.Redirect(w, r, "/team", http.StatusSeeOther)
-}
-
-func boolToAdminInt(isAdmin bool) int64 {
-	if isAdmin {
-		return 1
-	}
-	return 0
 }
 
 func (h *Handler) handleTeamMemberDelete(w http.ResponseWriter, r *http.Request) {

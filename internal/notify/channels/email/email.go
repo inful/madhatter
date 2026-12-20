@@ -22,10 +22,9 @@ import (
 )
 
 // Channel implements channels.Channel by sending each message over SMTP
-// using a fresh *email.Email instance. The Headers field on the
-// outbound message is merged into the email's MIME headers so callers
-// can add List-Unsubscribe and other RFC 8058 headers without us
-// having to know the vocabulary ahead of time.
+// using a fresh *email.Email instance. The List-Unsubscribe headers
+// are set from the per-message UnsubscribeURL when the producer
+// supplies one (RFC 8058).
 type Channel struct {
 	host     string // "smtp.example.com:587"
 	from     string
@@ -51,29 +50,24 @@ func New(host, from, identity, user, password string) *Channel {
 // Name implements channels.Channel.
 func (c *Channel) Name() string { return "email" }
 
-// buildMessage assembles the outgoing email: the headers, the body,
-// and the per-message headers the producer supplied.
+// buildMessage assembles the outgoing email: the headers and the body.
 func (c *Channel) buildMessage(msg channels.OutboundMessage) *email.Email {
-	m := email.NewEmail()
-	m.From = c.from
-	m.To = []string{msg.Recipient}
-	m.Subject = msg.Subject
-	m.Text = []byte(msg.Body)
-	m.Headers = textproto.MIMEHeader{}
-	// Add per-message headers (e.g. List-Unsubscribe) supplied by
-	// the producer. We set the email's Headers map only when there
-	// is something to set so the empty-map default doesn't
-	// accidentally suppress jordan-wright's default Content-Type.
+	e := email.NewEmail()
+	e.From = c.from
+	e.To = []string{msg.Recipient}
+	e.Subject = msg.Subject
+	e.Text = []byte(msg.Body)
+	e.Headers = textproto.MIMEHeader{}
+	// We set the email's Headers map only when there is something to
+	// set so the empty-map default doesn't accidentally suppress
+	// jordan-wright's default Content-Type.
 	if msg.UnsubscribeURL != "" {
-		m.Headers.Set("List-Unsubscribe", "<"+msg.UnsubscribeURL+">")
+		e.Headers.Set("List-Unsubscribe", "<"+msg.UnsubscribeURL+">")
 		// RFC 8058 one-click: mail clients can POST to the URL to
 		// unsubscribe without opening a browser.
-		m.Headers.Set("List-Unsubscribe-Post", "List-Unsubscribe=One-Click")
+		e.Headers.Set("List-Unsubscribe-Post", "List-Unsubscribe=One-Click")
 	}
-	for k, v := range msg.Headers {
-		m.Headers.Set(k, v)
-	}
-	return m
+	return e
 }
 
 // Send implements channels.Channel. It builds a fresh *email.Email per

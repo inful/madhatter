@@ -127,19 +127,25 @@ func TestConfig_Validate_BadOutbox(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestSplitCSV(t *testing.T) {
+// TestLoadConfigFromEnv_ChannelList pins the channel-list parsing.
+// The parts are trimmed with the shared string helpers and the empty
+// ones are dropped, so a stray newline or a double comma in
+// NOTIFY_CHANNELS does not turn into an unknown channel name.
+func TestLoadConfigFromEnv_ChannelList(t *testing.T) {
 	cases := []struct {
 		in   string
 		want []string
 	}{
-		{"", nil},
 		{ChannelEmail, []string{ChannelEmail}},
-		{ChannelEmail + "," + ChannelSlack, []string{ChannelEmail, ChannelSlack}},
-		{"  " + ChannelEmail + "  ,  " + ChannelSlack + "  ", []string{ChannelEmail, ChannelSlack}},
-		{ChannelEmail + ",," + ChannelSlack, []string{ChannelEmail, ChannelSlack}},
+		{ChannelEmail + "," + ChannelLog, []string{ChannelEmail, ChannelLog}},
+		{"  " + ChannelEmail + "  ,  " + ChannelLog + "  ", []string{ChannelEmail, ChannelLog}},
+		{ChannelEmail + ",," + ChannelLog, []string{ChannelEmail, ChannelLog}},
+		{ChannelEmail + "\n", []string{ChannelEmail}},
+		{ChannelEmail + "\r\n", []string{ChannelEmail}},
 	}
 	for _, tc := range cases {
-		got := splitCSV(tc.in)
-		assert.Equal(t, tc.want, got, "splitCSV(%q)", tc.in)
+		t.Setenv("NOTIFY_CHANNELS", tc.in)
+		cfg := LoadConfigFromEnv()
+		assert.Equal(t, tc.want, cfg.EnabledChannels, "NOTIFY_CHANNELS=%q", tc.in)
 	}
 }

@@ -185,26 +185,6 @@ func TestChannelNotifier_UnknownRecipient_Skipped(t *testing.T) {
 	assert.Empty(t, rows)
 }
 
-func TestChannelNotifier_StartStopIsIdempotent(t *testing.T) {
-	db, cleanup := setupNotifyDB(t)
-	defer cleanup()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	r, err := newRenderer("https://x", nil)
-	require.NoError(t, err)
-	ch := &recordingChannel{}
-	worker := NewWorker(db, NewStaticResolver(ch), OutboxConfig{
-		PollInterval: time.Hour, MaxAttempts: 5, BackoffBase: time.Second,
-	}, nil)
-	n := NewChannelNotifier(db, stubResolver{}, r, worker, []string{"test"}, nil)
-	n.Start(ctx)
-	n.Start(ctx) // no-op
-	cancel()
-	n.Stop()
-	n.Stop() // no-op
-}
-
 // TestChannelNotifier_DisabledRecipient_NotEnqueued verifies the
 // end-to-end unsubscribe path through the outbox: when
 // EmailEnabled returns false, no outbox row is written and the

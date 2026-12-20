@@ -243,7 +243,7 @@ func flipFirstChar(s string) string {
 	if s[0] == 'A' {
 		return "B" + s[1:]
 	}
-	return "B" + s[1:]
+	return "A" + s[1:]
 }
 
 // req is a thin wrapper that exposes a stand-in request that

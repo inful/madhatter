@@ -32,13 +32,21 @@ func (h *Handler) registerRoutes() {
 		// The callback is limited too: it validates the state cookie
 		// and then makes the server call the provider, so an
 		// attacker with one captured state could otherwise keep the
-		// server talking to the provider on every request. The
-		// logout route is not limited because it needs a session and
-		// a CSRF token, and it destroys nothing on a bad request.
+		// server talking to the provider on every request. It gets a
+		// bucket of its own, because a login is two requests (the
+		// initiation and the callback) and one shared bucket made a
+		// login cost two tokens: five logins per minute per client
+		// instead of ten. Behind the TLS-terminating proxy the app
+		// documents, every request arrives from the proxy's address,
+		// so that bucket was the whole team's.
+		//
+		// The logout route is not limited because it needs a session
+		// and a CSRF token, and it destroys nothing on a bad request.
 		if h.authRateLimiter != nil {
+			callbackLimiter := ratelimit.New(defaultAuthRateLimit, defaultAuthRateRefill)
 			h.router.With(ratelimit.MiddlewareFactory(h.authRateLimiter)).
 				HandleFunc("/auth/login/{provider}", h.authManager.HandleLogin)
-			h.router.With(ratelimit.MiddlewareFactory(h.authRateLimiter)).
+			h.router.With(ratelimit.MiddlewareFactory(callbackLimiter)).
 				HandleFunc("/auth/callback", h.authManager.HandleCallback)
 		} else {
 			h.router.HandleFunc("/auth/login/{provider}", h.authManager.HandleLogin)

@@ -148,6 +148,13 @@ func (am *AuthManager) HandleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The state cookie is single-use: clear it on every attempt, not
+	// only on the successful one. Before this, a callback that failed
+	// (a wrong code, a provider error) left the cookie in place, so
+	// one captured state stayed valid for the whole cookie lifetime
+	// and the callback could be replayed — or hammered — with it.
+	am.clearOAuthStateCookie(w, r)
+
 	queryState := r.URL.Query().Get("state")
 	if !validateState(stateCookie.Value, queryState) {
 		http.Error(w, "State mismatch", http.StatusBadRequest)
@@ -224,7 +231,6 @@ func (am *AuthManager) HandleCallback(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Internal server error.", http.StatusInternalServerError)
 			return
 		}
-		am.clearOAuthStateCookie(w, r)
 		am.notifyPendingApproval(ctx, user, providerName)
 		am.renderPendingApproval(w, userInfo.Email, providerName, am.baseURL(r))
 		return
@@ -266,17 +272,6 @@ func (am *AuthManager) HandleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	isSecure := scheme == "https"
 	am.sessionManager.SetSessionCookie(w, sessionToken, isSecure)
-
-	// Clear state cookie
-	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124 false positive: cookie has all required security attributes (HttpOnly, Secure, SameSite); gosec source analysis cannot see through AddCookie call site
-		Name:     "oauth_state",
-		Value:    "",
-		Path:     "/auth/callback",
-		MaxAge:   -1,
-		HttpOnly: true,
-		Secure:   isSecure,
-		SameSite: http.SameSiteLaxMode,
-	})
 
 	// Redirect to dashboard
 	http.Redirect(w, r, "/", http.StatusSeeOther)

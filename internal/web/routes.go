@@ -27,15 +27,23 @@ func (h *Handler) registerRoutes() {
 		// The OAuth initiation route is the one an attacker would
 		// brute-force against. Apply the per-IP rate limit so a
 		// single source can't drive the whole login flow at full
-		// TCP speed. The callback and logout routes are not limited
-		// because they require a session/state machine to do damage.
+		// TCP speed.
+		//
+		// The callback is limited too: it validates the state cookie
+		// and then makes the server call the provider, so an
+		// attacker with one captured state could otherwise keep the
+		// server talking to the provider on every request. The
+		// logout route is not limited because it needs a session and
+		// a CSRF token, and it destroys nothing on a bad request.
 		if h.authRateLimiter != nil {
 			h.router.With(ratelimit.MiddlewareFactory(h.authRateLimiter)).
 				HandleFunc("/auth/login/{provider}", h.authManager.HandleLogin)
+			h.router.With(ratelimit.MiddlewareFactory(h.authRateLimiter)).
+				HandleFunc("/auth/callback", h.authManager.HandleCallback)
 		} else {
 			h.router.HandleFunc("/auth/login/{provider}", h.authManager.HandleLogin)
+			h.router.HandleFunc("/auth/callback", h.authManager.HandleCallback)
 		}
-		h.router.HandleFunc("/auth/callback", h.authManager.HandleCallback)
 		// Logout is a POST: the session cookie is SameSite=Lax, so a
 		// cross-site top-level GET carries it, and a GET logout would
 		// let an attacker's page destroy the victim's session with a

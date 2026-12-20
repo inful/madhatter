@@ -25,15 +25,16 @@ func blockMarkSent(t *testing.T, db *database.DB) {
 	require.NoError(t, err)
 }
 
-// TestWorker_SendSucceededButMarkFailed_CountsTheAttempt pins the
-// fix for the endless resend: the message went out, but the row
-// could not be marked as sent, so the next poll would send it again.
+// TestWorker_DeliveredButNotMarked_IsNeverSentAgain pins the fix for
+// the seven-times resend: the message went out, but the row could not
+// be marked as sent.
 //
-// Before the fix the attempt counter was only bumped on the failure
-// path, so a row whose mark failed stayed at attempts = 0 and was
-// re-sent on every poll, for ever, with no dead-letter ceiling. The
-// attempt is now counted, so the backoff and the ceiling apply.
-func TestWorker_SendSucceededButMarkFailed_CountsTheAttempt(t *testing.T) {
+// Before the fix the row was rescheduled as pending, so the next poll
+// sent the same mail again — seven times over half an hour, with the
+// 30s base backoff — and the row was then dead-lettered for a message
+// that had been delivered. A successful send is final now: the worker
+// remembers the delivered row and retries only the bookkeeping.
+func TestWorker_DeliveredButNotMarked_IsNeverSentAgain(t *testing.T) {
 	db, cleanup := setupNotifyDB(t)
 	defer cleanup()
 	ctx := context.Background()
@@ -45,28 +46,31 @@ func TestWorker_SendSucceededButMarkFailed_CountsTheAttempt(t *testing.T) {
 	worker := NewWorker(db, NewStaticResolver(ch), OutboxConfig{
 		PollInterval: time.Second,
 		MaxAttempts:  3,
-		BackoffBase:  time.Minute,
+		BackoffBase:  time.Millisecond,
 	}, nil)
 
 	worker.drain(ctx)
+	require.Equal(t, 1, ch.Calls())
 
-	got, err := db.GetOutboxEntry(ctx, mustFirstOutboxID(t, db))
+	// The row is still pending (the mark was blocked), so it comes
+	// back around. Make it due again and drain once more.
+	id := mustFirstOutboxID(t, db)
+	require.NoError(t, db.MarkOutboxFailed(ctx, id, "", time.Now().Add(-time.Minute)))
+
+	worker.drain(ctx)
+	assert.Equal(t, 1, ch.Calls(), "a delivered message must never be sent again")
+
+	got, err := db.GetOutboxEntry(ctx, id)
 	require.NoError(t, err)
-	assert.Equal(t, database.OutboxStatusPending, got.Status,
-		"the row cannot be marked sent, so it stays pending")
-	assert.Equal(t, 1, got.Attempts,
-		"a send that could not be marked must still count as an attempt")
-	assert.Contains(t, got.LastError, "mark sent",
-		"the reason the row was not marked has to be recorded")
-	assert.True(t, got.NextAttemptAt.After(time.Now()),
-		"the retry must be scheduled in the future, not immediately")
+	assert.NotEqual(t, database.OutboxStatusDead, got.Status,
+		"a delivered message must not be dead-lettered")
 }
 
-// TestWorker_SendSucceededButMarkFailed_DiesAtTheCeiling pins the
-// other half: the counted attempt means the dead-letter ceiling
-// applies too. A row that keeps failing to be marked is dead after
-// MaxAttempts, so it is not re-sent for ever.
-func TestWorker_SendSucceededButMarkFailed_DiesAtTheCeiling(t *testing.T) {
+// TestWorker_DeliveredButNotMarked_TheMarkIsRetried pins the other
+// half: the bookkeeping is retried in-process, so the row is marked as
+// sent as soon as the database lets the update through — without the
+// message going out a second time.
+func TestWorker_DeliveredButNotMarked_TheMarkIsRetried(t *testing.T) {
 	db, cleanup := setupNotifyDB(t)
 	defer cleanup()
 	ctx := context.Background()
@@ -77,17 +81,26 @@ func TestWorker_SendSucceededButMarkFailed_DiesAtTheCeiling(t *testing.T) {
 	ch := &workerFakeChannel{name: "test"}
 	worker := NewWorker(db, NewStaticResolver(ch), OutboxConfig{
 		PollInterval: time.Second,
-		MaxAttempts:  1,
-		BackoffBase:  time.Minute,
+		MaxAttempts:  3,
+		BackoffBase:  time.Millisecond,
 	}, nil)
 
 	worker.drain(ctx)
+	require.Equal(t, 1, ch.Calls())
+	id := mustFirstOutboxID(t, db)
 
-	got, err := db.GetOutboxEntry(ctx, mustFirstOutboxID(t, db))
+	// The database recovers: the trigger that blocked the update is
+	// dropped.
+	_, err := db.ExecContext(ctx, "DROP TRIGGER block_mark_sent")
 	require.NoError(t, err)
-	assert.Equal(t, database.OutboxStatusDead, got.Status,
-		"the row must be dead once the attempt ceiling is reached")
-	assert.Equal(t, 1, got.Attempts)
+
+	worker.drain(ctx)
+
+	got, err := db.GetOutboxEntry(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, database.OutboxStatusSent, got.Status,
+		"the bookkeeping must be retried without sending the message again")
+	assert.Equal(t, 1, ch.Calls(), "the message must not go out again")
 }
 
 // TestOutboxLease_OutlastsTheWorstCaseDrain pins the lease against

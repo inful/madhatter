@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"math"
+	"sync"
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
@@ -62,6 +63,14 @@ type Worker struct {
 	resolver channelResolver
 	cfg      OutboxConfig
 	logger   *slog.Logger
+
+	// mu guards unmarked, the rows whose message went out but whose
+	// bookkeeping could not be written.
+	mu sync.Mutex
+	// unmarked holds the ids of the delivered rows that are still not
+	// marked as sent. A delivered message is never sent again: only
+	// the mark is retried.
+	unmarked map[string]bool
 }
 
 // NewWorker returns a Worker that uses the given DB, channel resolver,
@@ -75,6 +84,7 @@ func NewWorker(db *database.DB, resolver channelResolver, cfg OutboxConfig, logg
 		resolver: resolver,
 		cfg:      cfg,
 		logger:   logger,
+		unmarked: make(map[string]bool),
 	}
 }
 
@@ -115,6 +125,7 @@ func (w *Worker) Run(ctx context.Context) {
 // than being a private helper) so tests can drive a single drain
 // deterministically without depending on the ticker.
 func (w *Worker) drain(ctx context.Context) {
+	w.retryUnmarked(ctx)
 	rows, err := w.db.ClaimDueOutboxEntries(ctx, drainBatchSize, outboxLeaseSeconds)
 	if err != nil {
 		w.logger.Warn("notify worker: claim due entries failed",
@@ -148,6 +159,14 @@ func (w *Worker) dispatch(ctx context.Context, row database.OutboxEntry) {
 		return
 	}
 
+	// The message already went out on an earlier attempt; only the
+	// bookkeeping is left. Sending it again would deliver the same
+	// notification twice.
+	if w.wasDelivered(row.ID) {
+		w.markDelivered(ctx, row.ID)
+		return
+	}
+
 	msg := channels.OutboundMessage{
 		EventKind:      row.EventKind,
 		Recipient:      row.Recipient,
@@ -158,18 +177,10 @@ func (w *Worker) dispatch(ctx context.Context, row database.OutboxEntry) {
 	}
 	err := ch.Send(ctx, msg)
 	if err == nil {
-		if markErr := w.db.MarkOutboxSent(ctx, row.ID); markErr != nil {
-			// The message went out, but the row still says pending:
-			// the next poll would send it again. Count the attempt
-			// so the backoff and the dead-letter ceiling apply —
-			// otherwise the same mail goes out on every poll, for
-			// ever.
-			w.logger.Warn("notify worker: mark sent failed",
-				slog.String("id", row.ID),
-				slog.String("err", markErr.Error()))
-			w.reschedule(ctx, row, row.Attempts+1,
-				"delivered but not marked: "+markErr.Error())
-		}
+		// A successful send is final. The mark is bookkeeping, not
+		// delivery: a failure here must never turn into a second
+		// send of the same message.
+		w.markDelivered(ctx, row.ID)
 		return
 	}
 
@@ -178,12 +189,54 @@ func (w *Worker) dispatch(ctx context.Context, row database.OutboxEntry) {
 	w.reschedule(ctx, row, row.Attempts+1, err.Error())
 }
 
+// markDelivered writes the bookkeeping for a row whose message went
+// out. When the update fails — a locked database is the usual cause —
+// the row is remembered as delivered, so only the mark is retried and
+// the message is never sent a second time.
+func (w *Worker) markDelivered(ctx context.Context, id string) {
+	if err := w.db.MarkOutboxSent(ctx, id); err != nil {
+		w.mu.Lock()
+		w.unmarked[id] = true
+		w.mu.Unlock()
+		w.logger.Warn("notify worker: delivered but not marked",
+			slog.String("id", id),
+			slog.String("err", err.Error()))
+		return
+	}
+	w.mu.Lock()
+	delete(w.unmarked, id)
+	w.mu.Unlock()
+}
+
+// wasDelivered reports whether the row's message already went out.
+func (w *Worker) wasDelivered(id string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.unmarked[id]
+}
+
+// retryUnmarked re-attempts the bookkeeping for the rows that were
+// delivered but could not be marked as sent. It runs on every drain,
+// so the row is marked as sent as soon as the database lets the
+// update through.
+func (w *Worker) retryUnmarked(ctx context.Context) {
+	w.mu.Lock()
+	ids := make([]string, 0, len(w.unmarked))
+	for id := range w.unmarked {
+		ids = append(ids, id)
+	}
+	w.mu.Unlock()
+	for _, id := range ids {
+		w.markDelivered(ctx, id)
+	}
+}
+
 // reschedule records a failed attempt: the attempt counter grows by
 // one, the row is pushed to the backoff window, and a row that hit
 // the attempt ceiling is marked dead instead.
 //
-// It is used for both failure modes: the send failed, and the send
-// worked but the row could not be marked as sent.
+// It is used when the send failed. A send that worked is never
+// rescheduled — see markDelivered.
 func (w *Worker) reschedule(ctx context.Context, row database.OutboxEntry, attempts int, reason string) {
 	if attempts >= w.cfg.MaxAttempts {
 		_ = w.db.MarkOutboxDead(ctx, row.ID, reason, time.Now())

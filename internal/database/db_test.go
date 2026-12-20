@@ -271,7 +271,7 @@ func TestSetTeamMemberExemptFromAssignment_IndependentOfPermanentWFH(t *testing.
 	require.True(t, m.IsExemptFromAssignment, "permanent-WFH must not flip the exemption flag")
 }
 
-func TestCreateWFHRequest_RecurringDayReturnsDuplicateAfterMaterialization(t *testing.T) {
+func TestCreateWFHRequest_ContractualDayRefusedAfterMaterialization(t *testing.T) {
 	db, cleanup := setupTestDB(t)
 	defer cleanup()
 
@@ -286,10 +286,11 @@ func TestCreateWFHRequest_RecurringDayReturnsDuplicateAfterMaterialization(t *te
 	// Simulate the materializer having run for this period.
 	require.NoError(t, db.CreateApprovedRecurringWFHRequest(ctx, memberID, dateStr, time.Now().UTC()))
 
-	// A second ad-hoc request for the same date now collides on UNIQUE
-	// (member_id, date) and is rejected with ErrWFHDuplicateRequest.
+	// An ad-hoc request for a contractual day is refused before the
+	// insert: the row that is already there is the contractual one, and
+	// a second row would take the date away from the materializer.
 	request, err := db.CreateWFHRequest(ctx, memberID, dateStr)
-	require.ErrorIs(t, err, ErrWFHDuplicateRequest)
+	require.ErrorIs(t, err, ErrWFHRecurringContractDay)
 	assert.Nil(t, request)
 }
 
@@ -503,7 +504,7 @@ func TestCreateWFHRequest_NonCancelledStillDuplicates(t *testing.T) {
 			// able to resurrect it by re-requesting. withdrawn_by IS NOT
 			// NULL distinguishes this from self-withdraw.
 			name:    "admin-withdrawn",
-			weekday: time.Saturday,
+			weekday: time.Wednesday,
 			seed: func(t *testing.T, date string) string {
 				t.Helper()
 				req, err := db.CreateWFHRequest(ctx, memberID, date)

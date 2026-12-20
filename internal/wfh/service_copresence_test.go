@@ -108,3 +108,95 @@ func countCoPresence(t *testing.T, ctx context.Context, db *database.DB, date st
 	require.NoError(t, rows.Scan(&count))
 	return count
 }
+
+// copresenceInsertMarker installs a trigger that records every insert
+// the co-presence writer attempts, and returns a function that counts
+// the records for a date.
+//
+// The trigger fires per row, not per statement, so it cannot count
+// statements — but it does show whether the writer touched a day at
+// all, which is what the backfill's short-circuit is about.
+func copresenceInsertMarker(t *testing.T, db *database.DB) func(date string) int {
+	t.Helper()
+	_, err := db.ExecContext(context.Background(),
+		`CREATE TABLE IF NOT EXISTS copresence_insert_log (working_date TEXT)`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(context.Background(),
+		`CREATE TRIGGER mark_copresence_insert AFTER INSERT ON wfh_co_presence
+		 BEGIN INSERT INTO copresence_insert_log (working_date) VALUES (NEW.working_date); END;`)
+	require.NoError(t, err)
+
+	return func(date string) int {
+		t.Helper()
+		rows, err := db.QueryContext(context.Background(),
+			`SELECT COUNT(*) FROM copresence_insert_log WHERE julianday(working_date) = julianday(?)`, date)
+		require.NoError(t, err)
+		defer func() { _ = rows.Close() }()
+		require.True(t, rows.Next())
+		var count int
+		require.NoError(t, rows.Scan(&count))
+		return count
+	}
+}
+
+// TestBackfillCoPresence_DayWithRowsIsNotRewritten pins the
+// backfill's short-circuit: a day that already has its pairs is left
+// alone. Before the fix the pass wrote one INSERT per member pair on
+// every tick — all of them no-ops after the first day, but each its
+// own write transaction on the single SQLite writer.
+func TestBackfillCoPresence_DayWithRowsIsNotRewritten(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	svc := NewService(db, pickerTestConfig())
+	alice := seedPickerMember(t, ctx, db, "Alice", "alice@example.com")
+	bob := seedPickerMember(t, ctx, db, "Bob", "bob@example.com")
+	carol := seedPickerMember(t, ctx, db, "Carol", "carol@example.com")
+	_ = carol
+
+	// The last working day (the backfill walks back from yesterday).
+	day := time.Now().UTC().AddDate(0, 0, -1)
+	for day.Weekday() == time.Saturday || day.Weekday() == time.Sunday {
+		day = day.AddDate(0, 0, -1)
+	}
+	dayStr := day.Format("2006-01-02")
+
+	// The day already has its pairs. The first argument is the
+	// working date, not a row id.
+	require.NoError(t, db.RecordWFHCoPresencePair(ctx, dayStr, alice, bob))
+
+	mark := copresenceInsertMarker(t, db)
+	require.NoError(t, svc.BackfillCoPresence(ctx))
+
+	assert.Equal(t, 0, mark(dayStr),
+		"a day that already has its pairs must not be rewritten")
+}
+
+// TestBackfillCoPresence_CoversTheDocumentedWorkingDays pins the
+// pass's window: the last seven working days. The days-back counter
+// used to be decremented but never read, so the pass wrote ten days'
+// worth of pairs on every tick.
+func TestBackfillCoPresence_CoversTheDocumentedWorkingDays(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	svc := NewService(db, pickerTestConfig())
+	for _, name := range []string{"Alice", "Bob", "Carol"} {
+		seedPickerMember(t, ctx, db, name, name+"@example.com")
+	}
+
+	require.NoError(t, svc.BackfillCoPresence(ctx))
+
+	rows, err := db.QueryContext(ctx, `SELECT DISTINCT working_date FROM wfh_co_presence`)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+	days := 0
+	for rows.Next() {
+		days++
+	}
+	require.NoError(t, rows.Err())
+	assert.Equal(t, 7, days,
+		"the backfill covers the last seven working days, not ten")
+}

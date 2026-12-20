@@ -188,9 +188,11 @@ func TestNewCohort_ApprovedWFHExcludedFromOnSite(t *testing.T) {
 
 // TestNewCohort_PendingWFHDoesNotExclude pins the
 // settlement contract: a pending WFH hasn't settled yet, so
-// the member isn't actually WFH today. They stay in OnSite
-// and Candidates. Excluded once settlement flips them to
-// approved.
+// the member isn't actually WFH today. They stay in OnSite.
+// They do leave the picker's candidate pool: a row exists for
+// the date, so the picker cannot insert one for them — it would
+// collide with the existing row and the office would stay over
+// cap.
 func TestNewCohort_PendingWFHDoesNotExclude(t *testing.T) {
 	ctx := context.Background()
 	svc, db, cleanup := cohortTestService(t)
@@ -208,7 +210,10 @@ func TestNewCohort_PendingWFHDoesNotExclude(t *testing.T) {
 	assert.Empty(t, c.ApprovedWFH, "pending WFH is not in ApprovedWFH")
 	assert.Len(t, c.OnSite(), 3, "pending WFH stays in OnSite until settlement")
 	assert.ElementsMatch(t, []string{alice, bob, pending}, c.OnSiteIDs())
-	assert.Len(t, c.Candidates(), 3, "pending WFH stays in Candidates")
+	assert.Contains(t, c.RequestedOn, pending,
+		"a pending row still counts as 'this member has a row for the date'")
+	assert.Len(t, c.Candidates(), 2,
+		"a member with a row for the date cannot be a picker candidate")
 }
 
 // TestNewCohort_RecurringWFHMaterializedAsApproved pins the

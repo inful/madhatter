@@ -123,7 +123,7 @@ func (s *Service) withdrawWFHUntilFloorHolds(ctx context.Context, date string, c
 	withdrawn := []database.WFHRequest{}
 
 	for {
-		shortfall := s.MinOnsiteCount(len(cohort.All)) - len(cohort.OnSite())
+		shortfall := s.MinOnsiteCount(cohort.PoolSize()) - len(cohort.OnSite())
 		if shortfall <= 0 {
 			return withdrawn, nil
 		}
@@ -212,4 +212,9 @@ const (
 	leavesOwnWFHReason = "You are on leave that day, so your WFH day was withdrawn and your quota slot was freed."
 
 	leaveConflictReason = "An approved leave left too few people on site, so this WFH day was withdrawn. Please pick another day."
+
+	// leaveConflictDenialReason is the reason a pending request is
+	// denied at settlement because the member is away that day. The
+	// request never becomes a WFH day, so the quota day is not spent.
+	leaveConflictDenialReason = "You are on leave that day, so this WFH request was denied and no quota day was spent."
 )

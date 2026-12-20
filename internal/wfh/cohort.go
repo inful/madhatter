@@ -40,6 +40,12 @@ type Cohort struct {
 	// status=approved for this date. Pending / denied / withdrawn
 	// rows do not count — settlement hasn't approved them yet.
 	ApprovedWFH map[string]struct{}
+	// RequestedOn is the set of member IDs with ANY wfh_requests
+	// row for this date, whatever its status. A member with a row
+	// cannot be picked by the seat-cap picker: the insert would
+	// collide with the existing row, so the candidate is dropped
+	// and the office would stay over cap.
+	RequestedOn map[string]struct{}
 	// Exempt is the set of member IDs the admin has marked
 	// exempt from picker assignment. They stay in OnSite but
 	// are excluded from Candidates and EligibleSwapTargets.
@@ -49,12 +55,21 @@ type Cohort struct {
 	// once so every public method is O(1) over the snapshot.
 	onSite    []database.TeamMember
 	onSiteIDs []string
+	// poolSize is the number of members who could be in the office
+	// for the date: the active members minus the ones who never come
+	// on site. The on-site floor is a floor on this pool — the
+	// permanently-remote members are never in the room, so they must
+	// not inflate it.
+	poolSize int
+	// poolAway is the number of pool members who are away for the
+	// date: on leave or approved for WFH.
+	poolAway int
 }
 
 // NewCohort issues the three SQL lookups (GetActiveTeamMembers,
-// GetLeaveByDate, GetWFHRequestsByDateAndStatus) and pre-computes
-// the OnSite / OnSiteIDs projections. Every Cohort method is then
-// O(1) over the in-memory snapshot.
+// GetLeaveByDate, GetWFHRequestsByDate) and pre-computes the OnSite /
+// OnSiteIDs projections. Every Cohort method is then O(1) over the
+// in-memory snapshot.
 //
 // Use this once per (Service, date) and pass the Cohort to any
 // downstream function that needs a projection — picker candidate
@@ -75,13 +90,17 @@ func (s *Service) NewCohort(ctx context.Context, date string) (*Cohort, error) {
 		onLeave[leaveRecords[i].MemberID] = struct{}{}
 	}
 
-	approvedWFH, err := s.db.GetWFHRequestsByDateAndStatus(ctx, date, database.WFHStatusApproved)
+	approvedWFH, err := s.db.GetWFHRequestsByDate(ctx, date)
 	if err != nil {
 		return nil, err
 	}
 	approvedIDs := make(map[string]struct{}, len(approvedWFH))
+	requestedIDs := make(map[string]struct{}, len(approvedWFH))
 	for i := range approvedWFH {
-		approvedIDs[approvedWFH[i].MemberID] = struct{}{}
+		requestedIDs[approvedWFH[i].MemberID] = struct{}{}
+		if approvedWFH[i].Status == database.WFHStatusApproved {
+			approvedIDs[approvedWFH[i].MemberID] = struct{}{}
+		}
 	}
 
 	c := &Cohort{
@@ -89,6 +108,7 @@ func (s *Service) NewCohort(ctx context.Context, date string) (*Cohort, error) {
 		All:         members,
 		OnLeave:     onLeave,
 		ApprovedWFH: approvedIDs,
+		RequestedOn: requestedIDs,
 	}
 	c.precomputeOnSite()
 	return c, nil
@@ -105,19 +125,18 @@ func (c *Cohort) precomputeOnSite() {
 	onSiteIDs := make([]string, 0, len(c.All))
 	for i := range c.All {
 		m := &c.All[i]
-		if m.IsPermanentWFH {
-			permanent[m.ID] = struct{}{}
-		}
 		if m.IsExemptFromAssignment {
 			exempt[m.ID] = struct{}{}
 		}
-		if _, onLeave := c.OnLeave[m.ID]; onLeave {
-			continue
-		}
 		if m.IsPermanentWFH {
+			permanent[m.ID] = struct{}{}
 			continue
 		}
-		if _, wfh := c.ApprovedWFH[m.ID]; wfh {
+		c.poolSize++
+		_, onLeave := c.OnLeave[m.ID]
+		_, approved := c.ApprovedWFH[m.ID]
+		if onLeave || approved {
+			c.poolAway++
 			continue
 		}
 		onSite = append(onSite, *m)
@@ -127,6 +146,22 @@ func (c *Cohort) precomputeOnSite() {
 	c.Exempt = exempt
 	c.onSite = onSite
 	c.onSiteIDs = onSiteIDs
+}
+
+// PoolSize returns the number of members who could be in the office
+// for the date: the active members minus the ones who never come on
+// site. The on-site floor is computed against this pool — the
+// permanently-remote members are never in the room, so counting them
+// in the floor would demand more people than the office can hold.
+func (c *Cohort) PoolSize() int {
+	return c.poolSize
+}
+
+// PoolAway returns the number of pool members who are away for the
+// date: on leave or approved for WFH. The members who never come on
+// site are not in the pool, so their rows do not count here.
+func (c *Cohort) PoolAway() int {
+	return c.poolAway
 }
 
 // SlotsUsed returns the count of members unavailable for on-site
@@ -201,7 +236,9 @@ func (c *Cohort) PickerCohortIDs(n int) []string {
 
 // Candidates returns the active members who could be assigned WFH:
 // NOT permanent WFH, NOT exempt from assignment, NOT on leave, and
-// NOT already approved WFH. This is the picker's candidate pool.
+// NOT already carrying a row for that date (whatever its status —
+// approved, pending, denied or withdrawn: a row exists, so the
+// picker cannot insert one). This is the picker's candidate pool.
 // Order matches the underlying GetActiveTeamMembers order.
 func (c *Cohort) Candidates() []database.TeamMember {
 	out := make([]database.TeamMember, 0, len(c.All))
@@ -216,7 +253,7 @@ func (c *Cohort) Candidates() []database.TeamMember {
 		if _, onLeave := c.OnLeave[m.ID]; onLeave {
 			continue
 		}
-		if _, wfh := c.ApprovedWFH[m.ID]; wfh {
+		if _, requested := c.RequestedOn[m.ID]; requested {
 			continue
 		}
 		out = append(out, *m)

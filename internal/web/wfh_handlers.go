@@ -106,8 +106,19 @@ func (h *Handler) handleWFHRequest(w http.ResponseWriter, r *http.Request) {
 
 // handleWFHRequestPost processes a WFH request form submission. Validates the
 // date format, horizon, quota, and delegates persistence to the DB layer.
+//
+// The WFH feature switch comes first: with WFH_ENABLED=false the service is
+// not built at all, so the horizon and the quota cannot be enforced. Writing
+// the row anyway would produce a pending request the settlement never looks
+// at — and one that skipped every rule the feature exists to enforce. This
+// mirrors the API's twin handler.
 func (h *Handler) handleWFHRequestPost(w http.ResponseWriter, r *http.Request, data map[string]any, memberID string) {
 	ctx := r.Context()
+
+	if h.wfhService == nil || !h.wfhService.IsEnabled() {
+		http.Error(w, "WFH service is not enabled", http.StatusServiceUnavailable)
+		return
+	}
 
 	if err := r.ParseForm(); err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
@@ -129,25 +140,21 @@ func (h *Handler) handleWFHRequestPost(w http.ResponseWriter, r *http.Request, d
 
 	// Enforce the request horizon. The date was already validated as parseable
 	// above, so ValidateRequestDate can only fail with ErrWFHDateTooFar here.
-	if h.wfhService != nil {
-		if err := h.wfhService.ValidateRequestDate(date); err != nil {
-			horizon := h.wfhService.Config().RequestHorizonDays
-			h.renderWFHRequestFormAt(w, r, data, memberID, wfhBeyondHorizonMessage(horizon), date)
-			return
-		}
+	if err := h.wfhService.ValidateRequestDate(date); err != nil {
+		horizon := h.wfhService.Config().RequestHorizonDays
+		h.renderWFHRequestFormAt(w, r, data, memberID, wfhBeyondHorizonMessage(horizon), date)
+		return
 	}
 
 	// Check quota.
-	if h.wfhService != nil {
-		hasQuota, err := h.wfhService.CheckQuota(ctx, memberID, date)
-		if err != nil {
-			h.renderWFHRequestFormAt(w, r, data, memberID, "Failed to check WFH quota.", date)
-			return
-		}
-		if !hasQuota {
-			h.renderWFHRequestFormAt(w, r, data, memberID, "You have reached your WFH quota for this period.", date)
-			return
-		}
+	hasQuota, err := h.wfhService.CheckQuota(ctx, memberID, date)
+	if err != nil {
+		h.renderWFHRequestFormAt(w, r, data, memberID, "Failed to check WFH quota.", date)
+		return
+	}
+	if !hasQuota {
+		h.renderWFHRequestFormAt(w, r, data, memberID, "You have reached your WFH quota for this period.", date)
+		return
 	}
 
 	if _, err := h.db.CreateWFHRequest(ctx, memberID, date); err != nil {

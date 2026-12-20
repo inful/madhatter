@@ -307,7 +307,7 @@ func TestWithdrawWFHConflictingWithLeave_KeepsTheFloorWithAPermanentlyRemoteMemb
 	cohort, err := svc.NewCohort(ctx, day)
 	require.NoError(t, err)
 	require.Len(t, withdrawn, 1, "the WFH day has to be freed")
-	require.GreaterOrEqual(t, len(cohort.OnSite()), svc.MinOnsiteCount(len(cohort.All)),
+	require.GreaterOrEqual(t, len(cohort.OnSite()), svc.MinOnsiteCount(cohort.PoolSize()),
 		"the on-site headcount must hold the floor")
 	_ = carol
 }

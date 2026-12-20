@@ -71,6 +71,20 @@ func (db *DB) InsertWFHCoPresencePair(ctx context.Context, workingDate, memberID
 	return rows > 0, nil
 }
 
+// HasCoPresenceForDate reports whether a day already has co-presence
+// rows.
+//
+// The backfill writes a day's pairs once. Writing them again is a
+// no-op per row, but each no-op is still its own write transaction on
+// the single SQLite writer — the backfill runs every settlement tick.
+func (db *DB) HasCoPresenceForDate(ctx context.Context, workingDate string) (bool, error) {
+	found, err := db.queries.HasCoPresenceForDate(ctx, parseCoPresenceDate(workingDate))
+	if err != nil {
+		return false, err
+	}
+	return found > 0, nil
+}
+
 // parseCoPresenceDate parses YYYY-MM-DD for the co-presence
 // writer. Errors fall back to today so a malformed date in the
 // writer path doesn't crash the scheduler — the co-presence

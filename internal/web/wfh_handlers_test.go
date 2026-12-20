@@ -482,6 +482,7 @@ func TestHandleWFHPurge_FlashOnAdminPage(t *testing.T) {
 //   - redirect back to the dashboard with a flash banner that
 //     surfaces the outcome as a query-string param
 func TestHandleWFHReportToday_Approves_RedirectsWithFlashBanner(t *testing.T) {
+	requireBusinessDay(t)
 	ctx := context.Background()
 	db, cleanup := setupSwapTestDB(t)
 	defer cleanup()
@@ -810,6 +811,7 @@ func TestHandleWFHOnSiteOnDate_MissingDate_FlashesError(t *testing.T) {
 // (no approved row). The flash banner must surface the denied
 // outcome so the user knows they were not approved.
 func TestHandleWFHReportToday_Denied_AtFloor(t *testing.T) {
+	requireBusinessDay(t)
 	ctx := context.Background()
 	db, cleanup := setupSwapTestDB(t)
 	defer cleanup()
@@ -854,6 +856,7 @@ func TestHandleWFHReportToday_Denied_AtFloor(t *testing.T) {
 // A raw curl can't escalate to another member even with a tampered
 // body. This test pins that contract.
 func TestHandleWFHReportToday_RawHTTPRejectsEscalation(t *testing.T) {
+	requireBusinessDay(t)
 	ctx := context.Background()
 	db, cleanup := setupSwapTestDB(t)
 	defer cleanup()
@@ -1415,4 +1418,58 @@ func TestHandleWFHList_RecurringRowsRenderComingInInsteadButton(t *testing.T) {
 	// "Withdraw" *button* for the recurring row.
 	assert.NotContains(t, body, ">Withdraw<",
 		"recurring-WFH button must not use the generic single-word 'Withdraw' label")
+}
+
+// TestHandleWFHRequestPost_DisabledServiceWritesNothing pins the
+// disabled-feature guard on the request form. With the WFH service
+// missing (WFH_ENABLED=false) the horizon and quota checks were
+// wrapped in `if h.wfhService != nil`, so the row was written anyway:
+// a pending request three years out that nothing would ever settle
+// or clean up.
+func TestHandleWFHRequestPost_DisabledServiceWritesNothing(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupSwapTestDB(t)
+	defer cleanup()
+
+	memberID, err := db.AddTeamMember(ctx, "alice@example.com", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	h, err := NewHandler(db, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
+	require.NoError(t, err)
+	require.Nil(t, h.wfhService, "the WFH feature is off in this test")
+
+	form := url.Values{}
+	form.Set("date", "2029-12-20")
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/wfh/request", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req = withUser(req, "alice@example.com", "Alice", false)
+	rr := httptest.NewRecorder()
+	h.handleWFHRequest(rr, req)
+
+	assert.Equal(t, http.StatusServiceUnavailable, rr.Code,
+		"a disabled WFH feature must refuse the request, body=%s", rr.Body.String())
+
+	rows, err := db.GetWFHRequestsByMember(ctx, memberID)
+	require.NoError(t, err)
+	assert.Empty(t, rows, "a disabled WFH feature must not write rows")
+}
+
+// wfhBusinessDay returns a business-day date string (YYYY-MM-DD) for
+// the WFH fixtures. A request for a weekend is refused at the data
+// layer — nobody is in the office on a Saturday or a Sunday — so a
+// fixture that used the wall clock's weekday would fail every
+// weekend.
+func wfhBusinessDay() string {
+	return testutil.NextBusinessDay(time.Now().UTC()).Format("2006-01-02")
+}
+
+// requireBusinessDay skips a test that needs the wall clock to be on
+// a weekday. The "WFH today" flow is a business-day feature: the
+// dashboard button is gated on it and a weekend request is refused at
+// the data layer.
+func requireBusinessDay(t *testing.T) {
+	t.Helper()
+	if now := time.Now().UTC().Weekday(); now == time.Saturday || now == time.Sunday {
+		t.Skip("test scenario requires a business day (today is a weekend)")
+	}
 }

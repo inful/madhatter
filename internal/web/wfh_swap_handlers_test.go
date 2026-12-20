@@ -507,3 +507,39 @@ func TestHandleWFHSwapCancel_FiresSwapCancelled(t *testing.T) {
 	assert.Equal(t, aliceID, notifier.lastSwapEvent.RequesterMemberID)
 	assert.Equal(t, bobID, notifier.lastSwapEvent.TargetMemberID)
 }
+
+// TestHandleWFHSwapForm_DisabledServiceDoesNotPanic pins the
+// disabled-feature guard on the swap form. The nil check must come
+// before the EligibleSwapTargets call — otherwise the handler
+// dereferences a nil service and panics on every hit.
+func TestHandleWFHSwapForm_DisabledServiceDoesNotPanic(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupSwapTestDB(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "alice@example.com", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	date := time.Now().UTC().AddDate(0, 0, 5).Format("2006-01-02")
+	assignedID := "assigned-disabled-service"
+	_, err = db.ExecContext(ctx,
+		`INSERT INTO wfh_requests (id, member_id, date, status, origin)
+		 VALUES (?, ?, ?, 'approved', 'assigned')`,
+		assignedID, aliceID, date)
+	require.NoError(t, err)
+
+	h := newSwapHandler(t, db)
+	require.Nil(t, h.wfhService, "the WFH feature is off in this test")
+
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/wfh/"+assignedID+"/swap", nil)
+	req = withUser(req, "alice@example.com", "Alice", false)
+	req = withChiParam(req, assignedID)
+	rr := httptest.NewRecorder()
+
+	require.NotPanics(t, func() {
+		h.handleWFHSwapForm(rr, req)
+	}, "the swap form must not panic when the WFH service is off")
+
+	assert.Equal(t, http.StatusServiceUnavailable, rr.Code,
+		"the swap form must refuse cleanly, body=%s", rr.Body.String())
+}

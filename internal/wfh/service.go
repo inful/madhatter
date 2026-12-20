@@ -57,11 +57,6 @@ const (
 	coPresenceCohortCap = 3
 
 	// backfillSafetyMultiplier bounds the backfill loop
-	// iterations above the daysBack target. The weekday-skip
-	// logic can skip weekends, so the loop needs more
-	// iterations than daysBack to actually reach daysBack
-	// working days. A multiplier of 2 gives ample slack.
-	backfillSafetyMultiplier = 2
 	// defaultCoPresenceEnabled is the kill switch for the
 	// co-presence tiebreaker (step 10 of
 	// plans/assigned-wfh-plan.md). Default true so the picker
@@ -205,12 +200,46 @@ func defaultSettlementIntervalFromEnv() time.Duration {
 // window and the retention is "how far back we keep history"; the
 // retention must dominate the horizon so every horizon-day has
 // data to read.
-func (c Config) Validate() error {
+//
+//   - SeatCap >= the on-site floor.
+//
+// A seat cap below the floor would let the picker empty the office.
+// The floor is the larger of MinOnsiteAbsolute and the percentage of
+// the on-site-eligible pool, and the pool size is not known when the
+// config is loaded — so it is an optional argument. The caller that
+// knows it (the picker, which builds the pool for the day) passes it
+// and the percentage half of the floor is checked as well; without
+// it, only the absolute half is.
+func (c Config) Validate(pool ...int) error {
 	if c.CoPresenceRetentionDays < c.CoPresenceHorizonDays {
 		return fmt.Errorf("wfh config: CoPresenceRetentionDays (%d) must be >= CoPresenceHorizonDays (%d) — the picker scans the horizon window and would see pruned rows otherwise",
 			c.CoPresenceRetentionDays, c.CoPresenceHorizonDays)
 	}
+	if c.SeatCap > 0 {
+		floor := c.MinOnsiteAbsolute
+		if len(pool) > 0 {
+			floor = c.minOnsiteCount(pool[0])
+		}
+		if c.SeatCap < floor {
+			return fmt.Errorf("wfh config: SeatCap (%d) must be >= the on-site floor (%d) — a seat cap below the floor would empty the office",
+				c.SeatCap, floor)
+		}
+	}
 	return nil
+}
+
+// minOnsiteCount is the on-site floor for a pool of the given size:
+// the larger of MinOnsiteAbsolute and the percentage of the pool,
+// rounded up. The pool is the set of members who could be in the
+// office — the permanently-remote members are never there, so they
+// must not count towards the floor.
+func (c Config) minOnsiteCount(pool int) int {
+	const pctDivisor = 100.0
+	pctMin := int(math.Ceil(float64(pool) * c.MinOnsitePercentage / pctDivisor))
+	if pctMin < c.MinOnsiteAbsolute {
+		return c.MinOnsiteAbsolute
+	}
+	return pctMin
 }
 
 // Service orchestrates WFH request settlement and quota management.
@@ -691,26 +720,40 @@ func (s *Service) backfillCoPresenceWindow(ctx context.Context) {
 	// 7 working days back, capped at retention. The upper bound
 	// on `d` is set to 2 * daysBack as a generous safety margin
 	// so the loop terminates even if the weekday-skip logic
-	// skips too many days; daysBack decrements per actual write.
+	// skips too many days.
 	daysBack := 7
 	if s.cfg.CoPresenceRetentionDays < daysBack {
 		daysBack = min(s.cfg.CoPresenceRetentionDays, daysBack)
 	}
-	maxIter := daysBack * backfillSafetyMultiplier
-	for d, iter := today.AddDate(0, 0, -1), 0; iter < maxIter; d = d.AddDate(0, 0, -1) {
-		iter++
-		if iter >= maxIter {
-			break
-		}
+	// The counter counts the WORKING days written, not the days
+	// walked: it used to count calendar days, so the pass reached
+	// ten days back instead of the seven it documents.
+	written := 0
+	for d := today.AddDate(0, 0, -1); written < daysBack; d = d.AddDate(0, 0, -1) {
 		if dates.IsWeekend(d) {
 			continue
 		}
 		date := d.Format("2006-01-02")
+
+		// A day that already has its pairs is left alone. Writing
+		// them again is a no-op per row, but each no-op is still its
+		// own write transaction on the single SQLite writer — and the
+		// pass runs on every settlement tick.
+		has, err := s.db.HasCoPresenceForDate(ctx, date)
+		if err != nil {
+			slog.Error("WFH co-presence backfill failed", "date", date, "error", err)
+			continue
+		}
+		if has {
+			written++
+			continue
+		}
+
 		if _, err := s.WriteCoPresenceForPastDate(ctx, date); err != nil {
 			slog.Error("WFH co-presence backfill failed", "date", date, "error", err)
 			continue
 		}
-		daysBack--
+		written++
 	}
 }
 
@@ -1208,8 +1251,7 @@ func (s *Service) settleDate(ctx context.Context, date string, pending []databas
 	if err != nil {
 		return nil, err
 	}
-	totalActive := len(cohort.All)
-	if totalActive == 0 {
+	if cohort.PoolSize() == 0 {
 		return nil, nil
 	}
 
@@ -1241,17 +1283,26 @@ func (s *Service) settleDate(ctx context.Context, date string, pending []databas
 	// was rejected (the row carries the reason to the WFH list page,
 	// the admin manage page, and the email notification — no more
 	// silent "Denied" tags).
-	return s.writeSettlementVerdicts(ctx, date, prioritized, pendingIDs, availableSlots, maxApproved,
-		denialReason(s.MinOnsiteCount(totalActive), cohort.SlotsUsed())), nil
+	events, err := s.writeSettlementVerdicts(ctx, date, prioritized, pendingIDs, cohort.OnLeave, availableSlots, maxApproved,
+		denialReason(s.MinOnsiteCount(cohort.PoolSize()), cohort.PoolAway()))
+	if err != nil {
+		return nil, err
+	}
+	return events, nil
 }
 
 // settlementBounds returns the free slots for the date and the number
 // of approved WFH rows the date may carry in total.
 //
-// The free slots are what this settlement may hand out: the active
-// members minus the ones who are already away (any leave row plus any
-// approved WFH) minus the on-site floor. Recurring-WFH occurrences are
-// materialized as approved rows too, so they are counted here as well.
+// The free slots are what this settlement may hand out: the pool of
+// members who could be in the office (the active members minus the
+// ones who never come on site) minus the pool members who are already
+// away (any leave row plus any approved WFH) minus the on-site floor.
+// The floor is computed against the same pool, so the two numbers
+// count the same people.
+//
+// Recurring-WFH occurrences are materialized as approved rows too, so
+// they are counted here as well.
 //
 // The total is the guard the database applies. The verdict is written
 // with a WHERE clause that counts the rows already approved for the
@@ -1259,9 +1310,9 @@ func (s *Service) settleDate(ctx context.Context, date string, pending []databas
 // process's memory: the CLI settles in another process, and two
 // processes must not both take the last slot.
 func (s *Service) settlementBounds(cohort *Cohort) (availableSlots, maxApproved int) {
-	totalActive := len(cohort.All)
-	minOnsite := s.MinOnsiteCount(totalActive)
-	availableSlots = max(totalActive-cohort.SlotsUsed()-minOnsite, 0)
+	pool := cohort.PoolSize()
+	minOnsite := s.MinOnsiteCount(pool)
+	availableSlots = max(pool-cohort.PoolAway()-minOnsite, 0)
 	maxApproved = availableSlots + len(cohort.ApprovedWFH)
 	return availableSlots, maxApproved
 }
@@ -1276,10 +1327,30 @@ type settlementEvent struct {
 	actorName string
 }
 
-// writeSettlementVerdicts writes the verdicts of one settlement:
-// approve up to availableSlots, deny the rest. A request that is no
-// longer pending — decided while this settlement was waiting — keeps
-// the verdict it has.
+// sqlExecer is the write side the settlement's verdicts go through:
+// the transaction that carries one date's verdicts, or the database
+// itself when a caller writes a single verdict on its own.
+type sqlExecer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// writeSettlementVerdicts writes the verdicts of one settlement as
+// one transaction: approve up to availableSlots, deny the rest.
+//
+// The verdicts of a date are one decision, so they land together: a
+// failure in the middle rolls the whole date back instead of leaving
+// it half-settled. The transaction is committed before the members
+// are told, so an approved row is never left un-notified.
+//
+// A request that is no longer pending — decided while this settlement
+// was waiting — keeps the verdict it has.
+//
+// A request whose member is away that day (on leave) is denied with
+// its own reason: they would be on leave and working from home at the
+// same time, and the quota day would be spent on a day they were
+// never going to be in the office. The capacity math cannot catch it
+// — the member already consumes a slot, so approving their request
+// looks like there is room.
 //
 // The verdicts are returned, not told: the caller tells them once the
 // settlement lock is released.
@@ -1288,6 +1359,31 @@ func (s *Service) writeSettlementVerdicts(
 	date string,
 	prioritized []database.WFHRequest,
 	pendingIDs map[string]bool,
+	onLeave map[string]struct{},
+	availableSlots int,
+	maxApproved int,
+	reason string,
+) ([]settlementEvent, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	events := s.writeVerdicts(ctx, tx, date, prioritized, pendingIDs, onLeave, availableSlots, maxApproved, reason)
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return events, nil
+}
+
+// writeVerdicts writes the verdicts through the given executor. The
+// caller owns the transaction.
+func (s *Service) writeVerdicts(
+	ctx context.Context,
+	exec sqlExecer,
+	date string,
+	prioritized []database.WFHRequest,
+	pendingIDs map[string]bool,
+	onLeave map[string]struct{},
 	availableSlots int,
 	maxApproved int,
 	reason string,
@@ -1304,42 +1400,104 @@ func (s *Service) writeSettlementVerdicts(
 			// Already decided while this settlement was waiting.
 			continue
 		}
-		if approved >= availableSlots {
-			denied, err := s.denySettlementVerdict(ctx, prioritized[i].ID, reason)
-			if err != nil {
-				slog.Error("WFH: failed to update denied request", "id", prioritized[i].ID, "error", err)
-				continue
-			}
-			if denied {
-				events = append(events, settlementEvent{
-					request:   prioritized[i],
-					oldStatus: database.WFHStatusPending,
-					newStatus: database.WFHStatusDenied,
-					reason:    reason,
-					actorName: "system",
-				})
-			}
-			continue
-		}
-		ok, err := s.approveSettlementVerdict(ctx, prioritized[i].ID, date, maxApproved)
+		event, tookSlot, err := s.decideRequest(ctx, exec, date, prioritized[i], onLeave, approved, availableSlots, maxApproved, reason)
 		if err != nil {
-			slog.Error("WFH: failed to update request", "id", prioritized[i].ID, "status", database.WFHStatusApproved, "error", err)
+			// A write that failed for this request alone does not
+			// cost the next request its slot: the request stays
+			// pending and the next tick decides it.
+			slog.Error("WFH: settlement write failed",
+				"date", date, "request_id", prioritized[i].ID, "error", err)
 			continue
 		}
-		if !ok {
-			// The row was decided elsewhere, or the date has no
-			// room left: the next settlement decides it.
-			continue
+		if event != nil {
+			events = append(events, *event)
 		}
-		approved++
-		events = append(events, settlementEvent{
-			request:   prioritized[i],
-			oldStatus: database.WFHStatusPending,
-			newStatus: database.WFHStatusApproved,
-			actorName: "system",
-		})
+		if tookSlot {
+			approved++
+		}
 	}
 	return events
+}
+
+// decideRequest writes the verdict for one pending request and reports
+// the event it produced and whether it took a free slot.
+//
+// A write that fails is the caller's problem: the request stays
+// pending and the next tick decides it, so the free slot it was
+// holding is not spent.
+func (s *Service) decideRequest(
+	ctx context.Context,
+	exec sqlExecer,
+	date string,
+	req database.WFHRequest,
+	onLeave map[string]struct{},
+	approved, availableSlots, maxApproved int,
+	reason string,
+) (*settlementEvent, bool, error) {
+	if _, away := onLeave[req.MemberID]; away {
+		event, denied, err := s.denyLeaveConflict(ctx, exec, req)
+		if err != nil {
+			return nil, false, err
+		}
+		if !denied {
+			return nil, false, nil
+		}
+		return event, false, nil
+	}
+
+	if approved >= availableSlots {
+		denied, err := s.denySettlementVerdict(ctx, exec, req.ID, reason)
+		if err != nil {
+			return nil, false, err
+		}
+		if !denied {
+			return nil, false, nil
+		}
+		return &settlementEvent{
+			request:   req,
+			oldStatus: database.WFHStatusPending,
+			newStatus: database.WFHStatusDenied,
+			reason:    reason,
+			actorName: "system",
+		}, false, nil
+	}
+
+	ok, err := s.approveSettlementVerdict(ctx, exec, req.ID, date, maxApproved)
+	if err != nil {
+		return nil, false, err
+	}
+	if !ok {
+		// The row was decided elsewhere, or the date has no room
+		// left: the next settlement decides it.
+		return nil, false, nil
+	}
+	return &settlementEvent{
+		request:   req,
+		oldStatus: database.WFHStatusPending,
+		newStatus: database.WFHStatusApproved,
+		actorName: "system",
+	}, true, nil
+}
+
+// denyLeaveConflict denies a pending request whose member is away that
+// day (on leave). The request never becomes a WFH day, so the quota
+// day is not spent. Returns the event when the denial was written —
+// the row may have been decided elsewhere in the meantime.
+func (s *Service) denyLeaveConflict(ctx context.Context, exec sqlExecer, req database.WFHRequest) (*settlementEvent, bool, error) {
+	denied, err := s.denySettlementVerdict(ctx, exec, req.ID, leaveConflictDenialReason)
+	if err != nil {
+		return nil, false, err
+	}
+	if !denied {
+		return nil, false, nil
+	}
+	return &settlementEvent{
+		request:   req,
+		oldStatus: database.WFHStatusPending,
+		newStatus: database.WFHStatusDenied,
+		reason:    leaveConflictDenialReason,
+		actorName: "system",
+	}, true, nil
 }
 
 // approveSettlementVerdict writes the approval if the row is still
@@ -1350,7 +1508,7 @@ func (s *Service) writeSettlementVerdicts(
 // the same date cannot both take the last slot. Returns false when the
 // row was decided elsewhere or the date is full — the row keeps the
 // verdict it has.
-func (s *Service) approveSettlementVerdict(ctx context.Context, id, date string, maxApproved int) (bool, error) {
+func (s *Service) approveSettlementVerdict(ctx context.Context, exec sqlExecer, id, date string, maxApproved int) (bool, error) {
 	const query = `UPDATE wfh_requests
 		SET status = 'approved', settled_at = ?
 		WHERE id = ?
@@ -1358,7 +1516,7 @@ func (s *Service) approveSettlementVerdict(ctx context.Context, id, date string,
 		  AND (SELECT COUNT(*) FROM wfh_requests
 		       WHERE julianday(date) = julianday(?) AND status = 'approved') < ?`
 
-	result, err := s.db.ExecContext(ctx, query, time.Now().UTC(), id, date, maxApproved)
+	result, err := exec.ExecContext(ctx, query, time.Now().UTC(), id, date, maxApproved)
 	if err != nil {
 		return false, err
 	}
@@ -1372,7 +1530,7 @@ func (s *Service) approveSettlementVerdict(ctx context.Context, id, date string,
 // denySettlementVerdict writes the denial if the row is still pending.
 // A row that was decided elsewhere keeps the verdict it has: the
 // denial must not overwrite an approval another process wrote.
-func (s *Service) denySettlementVerdict(ctx context.Context, id, reason string) (bool, error) {
+func (s *Service) denySettlementVerdict(ctx context.Context, exec sqlExecer, id, reason string) (bool, error) {
 	const query = `UPDATE wfh_requests
 		SET status = 'denied', settled_at = ?, denial_reason = ?
 		WHERE id = ? AND status = 'pending'`
@@ -1382,7 +1540,7 @@ func (s *Service) denySettlementVerdict(ctx context.Context, id, reason string) 
 		reasonValue = reason
 	}
 
-	result, err := s.db.ExecContext(ctx, query, time.Now().UTC(), reasonValue, id)
+	result, err := exec.ExecContext(ctx, query, time.Now().UTC(), reasonValue, id)
 	if err != nil {
 		return false, err
 	}
@@ -1502,17 +1660,17 @@ func (s *Service) EligibleSwapTargets(ctx context.Context, dateStr, requesterID 
 }
 
 // MinOnsiteCount computes the minimum on-site count from config.
-// It is the larger of MinOnsiteAbsolute and the percentage of
-// active members rounded up — the same formula settleDate uses to
-// decide available WFH slots. Exposed so the schedule matrix can
-// flag days that have hit the WFH floor.
-func (s *Service) MinOnsiteCount(totalActive int) int {
-	const pctDivisor = 100.0
-	pctMin := int(math.Ceil(float64(totalActive) * s.cfg.MinOnsitePercentage / pctDivisor))
-	if pctMin < s.cfg.MinOnsiteAbsolute {
-		return s.cfg.MinOnsiteAbsolute
-	}
-	return pctMin
+// It is the larger of MinOnsiteAbsolute and the percentage of the
+// on-site-eligible pool rounded up — the same formula settleDate
+// uses to decide available WFH slots. The pool is the number of
+// members who could be in the office (the active members minus the
+// ones who never come on site), so the floor is a floor on the
+// people who can actually be in the room.
+//
+// Exposed so the schedule matrix can flag days that have hit the WFH
+// floor.
+func (s *Service) MinOnsiteCount(pool int) int {
+	return s.cfg.minOnsiteCount(pool)
 }
 
 type pendingWithUsage struct {
@@ -1536,12 +1694,15 @@ func (s *Service) prioritisePending(ctx context.Context, date string, pending []
 	endStr := end.Format("2006-01-02")
 
 	items := make([]pendingWithUsage, 0, len(pending))
+	// One query for the whole team: the sort needs each member's
+	// used-day count, and asking per request was one query per
+	// pending request.
+	usedByMember, err := s.db.CountVoluntaryWFHDaysByMemberInPeriod(ctx, startStr, endStr)
+	if err != nil {
+		return nil, err
+	}
 	for i := range pending {
-		used, err := s.db.GetWFHRequestsVoluntaryInPeriod(ctx, pending[i].MemberID, startStr, endStr)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, pendingWithUsage{req: pending[i], usedDays: len(used)})
+		items = append(items, pendingWithUsage{req: pending[i], usedDays: usedByMember[pending[i].MemberID]})
 	}
 
 	sort.SliceStable(items, func(i, j int) bool {

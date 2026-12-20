@@ -14,11 +14,18 @@ import (
 // pickerTestConfig is the standard config used by picker tests.
 // SeatCap=2 forces the picker to engage for small team setups;
 // MaxDaysPerPeriod=2 keeps the voluntary quota math independent.
+//
+// The on-site floor is 0 here: these tests are about the picker's
+// selection (who is picked, and in which order), not about the floor
+// guard — the picker stops at the floor, and a floor of 3 (the
+// default 50% of a five-person team) would swallow the picks these
+// tests are about. The floor guard has its own test
+// (TestAssignWFHForDate_DoesNotGoBelowTheFloor).
 func pickerTestConfig() Config {
 	return Config{
 		Enabled:                 true,
-		MinOnsitePercentage:     50,
-		MinOnsiteAbsolute:       1,
+		MinOnsitePercentage:     0,
+		MinOnsiteAbsolute:       0,
 		MaxDaysPerPeriod:        2,
 		PeriodDays:              7,
 		PeriodAnchor:            "2026-01-05",
@@ -262,9 +269,12 @@ func TestAssignWFHForDate_PickerPeriodWFHCountExcludesAssigned(t *testing.T) {
 	// subtracted. But periodWFHCount uses GetWFHRequestsVoluntaryInPeriod
 	// which includes pending — so Dave's periodWFHCount=1 here.
 	// Actually let me make it cleaner: pre-approve Carol and Dave's
-	// requests so the math is straightforward.
+	// requests so the math is straightforward. The date column holds
+	// an RFC3339 timestamp, so the comparison goes through julianday
+	// like every other query in the codebase — a plain `date = ?`
+	// matches nothing and the row would stay pending.
 	_, err = db.ExecContext(ctx,
-		`UPDATE wfh_requests SET status = 'approved', settled_at = ? WHERE member_id = ? AND date = ?`,
+		`UPDATE wfh_requests SET status = 'approved', settled_at = ? WHERE member_id = ? AND julianday(date) = julianday(?)`,
 		time.Now().UTC(), carol, date)
 	require.NoError(t, err)
 
@@ -799,4 +809,89 @@ func TestWriteCoPresenceForPastDate_RespectsLeaveAndPermanentWFH(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 6, written,
 		"4 on-site members (Erin permanent-WFH excluded) → 6 pairs")
+}
+
+// TestAssignWFHForDate_MeetsCapWhenACandidateAlreadyHasARow pins
+// the seat-cap promise for a member whose row for the date is not an
+// approval. A withdrawn (or pending) row cannot be picked — the
+// insert would collide with the existing row — so the picker must
+// skip that candidate and take the next one. Before the fix the
+// colliding insert was swallowed as "benign" and the office stayed
+// over cap on every tick.
+func TestAssignWFHForDate_MeetsCapWhenACandidateAlreadyHasARow(t *testing.T) {
+	for _, status := range []string{database.WFHStatusWithdrawn, database.WFHStatusPending} {
+		t.Run(status, func(t *testing.T) {
+			ctx := context.Background()
+			db, cleanup := setupWFHTestDB(t)
+			defer cleanup()
+
+			svc := NewService(db, pickerTestConfig())
+			alice := seedPickerMember(t, ctx, db, "Alice", "alice@example.com")
+			seedPickerMember(t, ctx, db, "Bob", "bob@example.com")
+			seedPickerMember(t, ctx, db, "Carol", "carol@example.com")
+
+			date := pickerFutureDate(t, 1)
+			seedPickerWFH(t, ctx, db, alice, date, status)
+
+			require.NoError(t, svc.AssignWFHForDate(ctx, date))
+
+			rows, err := db.GetWFHRequestsByDate(ctx, date)
+			require.NoError(t, err)
+			assigned := 0
+			for _, r := range rows {
+				if r.Origin == "assigned" {
+					assigned++
+				}
+			}
+			assert.Equal(t, 1, assigned,
+				"3 members with cap=2 → exactly one member is assigned")
+
+			cohort, err := svc.NewCohort(ctx, date)
+			require.NoError(t, err)
+			assert.Len(t, cohort.OnSite(), 2,
+				"the office must be brought down to the seat cap")
+		})
+	}
+}
+
+// TestInsertPicks_SkipsTheCollisionAndTakesTheNext pins the insert
+// loop itself: the candidate whose row already exists is skipped and
+// the next candidate is taken, and the loop stops as soon as the
+// requested number of rows has landed — it never inserts more than
+// the caller asked for.
+func TestInsertPicks_SkipsTheCollisionAndTakesTheNext(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	svc := NewService(db, pickerTestConfig())
+	alice := seedPickerMember(t, ctx, db, "Alice", "alice@example.com")
+	bob := seedPickerMember(t, ctx, db, "Bob", "bob@example.com")
+	carol := seedPickerMember(t, ctx, db, "Carol", "carol@example.com")
+
+	date := pickerFutureDate(t, 1)
+	seedPickerWFH(t, ctx, db, alice, date, database.WFHStatusWithdrawn)
+
+	aliceRow, err := db.GetMemberByID(ctx, alice)
+	require.NoError(t, err)
+	bobRow, err := db.GetMemberByID(ctx, bob)
+	require.NoError(t, err)
+	carolRow, err := db.GetMemberByID(ctx, carol)
+	require.NoError(t, err)
+
+	require.NoError(t, svc.insertPicks(ctx, date,
+		[]database.TeamMember{*aliceRow, *bobRow, *carolRow}, 1))
+
+	rows, err := db.GetWFHRequestsByDate(ctx, date)
+	require.NoError(t, err)
+	require.Len(t, rows, 2, "Alice's withdrawn row plus exactly one assigned row")
+	var assigned *database.WFHRequest
+	for i := range rows {
+		if rows[i].Origin == "assigned" {
+			assigned = &rows[i]
+		}
+	}
+	require.NotNil(t, assigned, "the picker must land a row when the first candidate collides")
+	assert.Equal(t, bob, assigned.MemberID,
+		"the colliding candidate is skipped and the next one is taken")
 }

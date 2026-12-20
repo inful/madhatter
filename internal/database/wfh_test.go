@@ -69,13 +69,19 @@ func TestWithdrawOwnWFHRequest(t *testing.T) {
 	})
 
 	t.Run("owner can withdraw request for today", func(t *testing.T) {
-		req, err := db.CreateWFHRequest(ctx, aliceID, dateToday)
+		// The row is seeded through the queries layer: today may be a
+		// weekend, and a weekend request is refused at the data layer.
+		// The withdraw rule itself is about the date, not the weekday.
+		reqID := "today-row-id"
+		_, err := db.GetQueries().CreateWFHRequest(ctx, sqlc.CreateWFHRequestParams{
+			ID: reqID, MemberID: aliceID, Date: parseDate(t, dateToday),
+		})
 		require.NoError(t, err)
-		require.NoError(t, db.UpdateWFHRequestStatus(ctx, req.ID, WFHStatusApproved))
+		require.NoError(t, db.UpdateWFHRequestStatus(ctx, reqID, WFHStatusApproved))
 
-		err = db.WithdrawOwnWFHRequest(ctx, req.ID, aliceID)
+		err = db.WithdrawOwnWFHRequest(ctx, reqID, aliceID)
 		require.NoError(t, err)
-		got, err := db.GetWFHRequestByID(ctx, req.ID)
+		got, err := db.GetWFHRequestByID(ctx, reqID)
 		require.NoError(t, err)
 		assert.Equal(t, WFHStatusWithdrawn, got.Status)
 	})
@@ -534,4 +540,93 @@ func TestWFHFromSQLC_PointersIndependent(t *testing.T) {
 	assert.Equal(t, earlier, *second.SettledAt, "second SettledAt must not alias first")
 	assert.Equal(t, now, *second.WithdrawnAt, "second WithdrawnAt must not alias first")
 	assert.Equal(t, "admin", *second.WithdrawnBy, "second WithdrawnBy must not alias first")
+}
+
+// TestCreateWFHRequest_WeekendIsRefused pins the weekend rule at
+// the data layer: nobody is in the office on a Saturday or a Sunday,
+// so a WFH request for one is refused — the same way a holiday is.
+// Before the fix the request was accepted and then approved, which
+// ate one of the member's two quota days for a day nobody works.
+func TestCreateWFHRequest_WeekendIsRefused(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	// The next Saturday and the next Sunday.
+	now := time.Now().UTC()
+	saturday := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	for saturday.Weekday() != time.Saturday {
+		saturday = saturday.AddDate(0, 0, 1)
+	}
+	sunday := saturday.AddDate(0, 0, 1)
+
+	for _, date := range []time.Time{saturday, sunday} {
+		_, err := db.CreateWFHRequest(ctx, aliceID, date.Format("2006-01-02"))
+		require.ErrorIs(t, err, ErrWFHOnWeekend,
+			"a %s request must be refused", date.Weekday())
+
+		rows, err := db.GetWFHRequestsByMember(ctx, aliceID)
+		require.NoError(t, err)
+		assert.Empty(t, rows, "no row may be written for a weekend")
+	}
+}
+
+// TestCreateWFHRequest_ContractualDayIsRefused pins the
+// contractual-day guard: a member cannot submit an ad-hoc request
+// for a weekday their contract already covers. The ad-hoc row would
+// take the date away from the materializer — the contractual row
+// would never be created — and the day could then be denied, so the
+// member would lose an agreed WFH day.
+func TestCreateWFHRequest_ContractualDayIsRefused(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	require.NoError(t, db.SetTeamMemberRecurringWFHDays(ctx, aliceID, RecurringWFHDays{
+		Wednesday: true,
+	}))
+
+	// The next Wednesday.
+	now := time.Now().UTC()
+	wednesday := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	for wednesday.Weekday() != time.Wednesday {
+		wednesday = wednesday.AddDate(0, 0, 1)
+	}
+
+	_, err = db.CreateWFHRequest(ctx, aliceID, wednesday.Format("2006-01-02"))
+	require.ErrorIs(t, err, ErrWFHRecurringContractDay,
+		"a contractual recurring day must not be requested ad hoc")
+
+	rows, err := db.GetWFHRequestsByMember(ctx, aliceID)
+	require.NoError(t, err)
+	assert.Empty(t, rows, "no ad-hoc row may be written for a contractual day")
+}
+
+// TestCreateWFHRequest_NonContractualDayIsAccepted is the other
+// half of the contractual-day guard: a member whose contract covers
+// Wednesday may still request Thursday ad hoc.
+func TestCreateWFHRequest_NonContractualDayIsAccepted(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	require.NoError(t, db.SetTeamMemberRecurringWFHDays(ctx, aliceID, RecurringWFHDays{
+		Wednesday: true,
+	}))
+
+	now := time.Now().UTC()
+	thursday := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	for thursday.Weekday() != time.Thursday {
+		thursday = thursday.AddDate(0, 0, 1)
+	}
+
+	_, err = db.CreateWFHRequest(ctx, aliceID, thursday.Format("2006-01-02"))
+	require.NoError(t, err)
 }

@@ -110,6 +110,53 @@ func TestChannelNotifier_EnqueuesOneRowPerRecipientPerChannel(t *testing.T) {
 	assert.Contains(t, rows[0].Body, "Target")
 }
 
+// TestChannelNotifier_UnsubscribeURL_OnlyForTheEmailChannel pins
+// where the one-click unsubscribe URL is stored.
+//
+// The URL carries a live HMAC token. The email channel needs it (it
+// stamps the List-Unsubscribe header at send time), but no other
+// channel may carry it: an outbox row is a thing that gets logged,
+// exported and read by operators.
+func TestChannelNotifier_UnsubscribeURL_OnlyForTheEmailChannel(t *testing.T) {
+	db, cleanup := setupNotifyDB(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	resolver := stubResolver{byID: map[string]fakeRecipient{
+		"tgt": {email: "tgt@example.com", name: "Target"},
+	}}
+	r, err := NewRenderer("https://rota.example.com",
+		UnsubscribeURLFactory("https://rota.example.com", "test-secret"))
+	require.NoError(t, err)
+
+	ch := &recordingChannel{}
+	worker := NewWorker(db, NewStaticResolver(ch), OutboxConfig{
+		PollInterval: time.Hour, MaxAttempts: 5, BackoffBase: time.Second,
+	}, nil)
+	n := NewChannelNotifier(db, resolver, r, worker, []string{ChannelEmail, ChannelLog}, nil)
+
+	n.SwapRequested(ctx, SwapEvent{
+		TargetMemberID: "tgt",
+		TargetName:     "Target",
+		RequesterDate:  "2026-07-01",
+		TargetDate:     "2026-07-15",
+	})
+
+	rows, err := db.ClaimDueOutboxEntries(ctx, 10, 60)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	for _, row := range rows {
+		switch row.Channel {
+		case ChannelEmail:
+			assert.NotEmpty(t, row.UnsubscribeURL,
+				"the email channel needs the URL for the List-Unsubscribe header")
+		case ChannelLog:
+			assert.Empty(t, row.UnsubscribeURL,
+				"a non-email row must not carry the token")
+		}
+	}
+}
+
 func TestChannelNotifier_UnknownRecipient_Skipped(t *testing.T) {
 	db, cleanup := setupNotifyDB(t)
 	defer cleanup()
@@ -136,26 +183,6 @@ func TestChannelNotifier_UnknownRecipient_Skipped(t *testing.T) {
 	rows, err := db.ClaimDueOutboxEntries(ctx, 10, 60)
 	require.NoError(t, err)
 	assert.Empty(t, rows)
-}
-
-func TestChannelNotifier_StartStopIsIdempotent(t *testing.T) {
-	db, cleanup := setupNotifyDB(t)
-	defer cleanup()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	r, err := newRenderer("https://x", nil)
-	require.NoError(t, err)
-	ch := &recordingChannel{}
-	worker := NewWorker(db, NewStaticResolver(ch), OutboxConfig{
-		PollInterval: time.Hour, MaxAttempts: 5, BackoffBase: time.Second,
-	}, nil)
-	n := NewChannelNotifier(db, stubResolver{}, r, worker, []string{"test"}, nil)
-	n.Start(ctx)
-	n.Start(ctx) // no-op
-	cancel()
-	n.Stop()
-	n.Stop() // no-op
 }
 
 // TestChannelNotifier_DisabledRecipient_NotEnqueued verifies the

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/mail"
-	"sync"
 
 	"github.com/inful/madhatter/internal/database"
 )
@@ -25,11 +24,6 @@ type ChannelNotifier struct {
 	renderer *renderer
 	enabled  map[string]bool
 	logger   *slog.Logger
-	worker   *Worker
-	startOne sync.Once
-	stopOnce sync.Once
-	stopCh   chan struct{}
-	stopped  chan struct{}
 }
 
 // NewChannelNotifier returns a Notifier backed by the outbox table.
@@ -37,13 +31,14 @@ type ChannelNotifier struct {
 // the value of cfg.EnabledChannels). A nil logger falls back to
 // slog.Default().
 //
-// The returned notifier owns the worker; callers should call Start to
-// launch it and Stop to shut it down cleanly.
+// The worker is not owned by the notifier: the server starts it
+// (go worker.Run(ctx)) and cancels it with its own context, so the
+// parameter is only part of the wiring.
 func NewChannelNotifier(
 	db *database.DB,
 	resolver RecipientResolver,
 	r *renderer,
-	worker *Worker,
+	_ *Worker,
 	enabled []string,
 	logger *slog.Logger,
 ) *ChannelNotifier {
@@ -60,30 +55,7 @@ func NewChannelNotifier(
 		renderer: r,
 		enabled:  em,
 		logger:   logger,
-		worker:   worker,
-		stopCh:   make(chan struct{}),
-		stopped:  make(chan struct{}),
 	}
-}
-
-// Start launches the outbox worker in a goroutine. It is safe to call
-// once; subsequent calls are no-ops.
-func (n *ChannelNotifier) Start(ctx context.Context) {
-	n.startOne.Do(func() {
-		go func() {
-			defer close(n.stopped)
-			n.worker.Run(ctx)
-		}()
-	})
-}
-
-// Stop signals the worker to exit and waits for it. Safe to call
-// once; subsequent calls are no-ops.
-func (n *ChannelNotifier) Stop() {
-	n.stopOnce.Do(func() {
-		close(n.stopCh)
-		<-n.stopped
-	})
 }
 
 // SwapRequested implements Notifier.
@@ -175,19 +147,24 @@ func (n *ChannelNotifier) enqueue(ctx context.Context, eventKind string, event a
 			continue
 		}
 
-		// unsubscribeURL is filled in by the renderer; the email
-		// channel stamps it on the List-Unsubscribe header at
-		// send time. Default to "" so non-email channels are not
-		// confused.
+		// The unsubscribe URL is the email channel's business: it
+		// stamps it on the List-Unsubscribe header at send time.
+		// Every other channel gets an empty one — the URL carries a
+		// live HMAC token, and a row is a thing that gets logged,
+		// exported and read by operators.
 		unsubscribeURL := ""
 		if n.renderer.unsubscribeFn != nil {
 			unsubscribeURL = n.renderer.unsubscribeFn(r.id)
 		}
 
 		for channelName := range n.enabled {
+			url := ""
+			if channelName == ChannelEmail {
+				url = unsubscribeURL
+			}
 			if _, err := n.db.EnqueueOutboxEntry(
 				ctx,
-				eventKind, channelName, email, name, subject, body, unsubscribeURL,
+				eventKind, channelName, email, name, subject, body, url,
 			); err != nil {
 				n.logger.Warn("notify: enqueue outbox row failed",
 					slog.String("event_kind", eventKind),

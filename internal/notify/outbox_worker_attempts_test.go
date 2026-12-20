@@ -114,3 +114,17 @@ func TestOutboxLease_OutlastsTheWorstCaseDrain(t *testing.T) {
 		"the lease (%ds) must outlast the worst-case drain of a batch (%ds)",
 		outboxLeaseSeconds, worstCaseDrain)
 }
+
+// TestOutboxLease_DoesNotHoldRowsBack pins the other half: the lease
+// must not be longer than the drain it protects.
+//
+// The claim hides the whole batch, and a deploy that cancels the
+// drain mid-batch delays every unsent row by the length of the
+// lease. With the old 32-row batch the lease was 33 minutes, so
+// every deploy silently held the notifications back for half an
+// hour — for a team that gets a handful of notifications a day.
+func TestOutboxLease_DoesNotHoldRowsBack(t *testing.T) {
+	assert.LessOrEqual(t, outboxLeaseSeconds, 600,
+		"the lease (%ds) must not hold the notifications back for half an hour",
+		outboxLeaseSeconds)
+}

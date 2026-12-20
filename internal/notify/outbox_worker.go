@@ -15,11 +15,13 @@ import (
 // growth from BackoffBase stops here, regardless of attempts.
 const MaxBackoff = time.Hour
 
-// drainBatchSize is how many rows the worker claims per tick. Tuned
-// to be small enough that a single slow SMTP send doesn't starve
-// other channels, and large enough that a tick handles meaningful
-// traffic.
-const drainBatchSize = 32
+// drainBatchSize is how many rows the worker claims per tick. It is
+// deliberately small: the rows of a batch are claimed together, so
+// the lease has to cover the whole batch, and a deploy that cancels
+// the drain mid-batch delays every unsent row by the length of the
+// lease. A team gets a handful of notifications a day, so four rows
+// per tick is plenty.
+const drainBatchSize = 4
 
 // maxSendDuration bounds how long one send can take. It mirrors the
 // email channel's deadline (channels/email.sendTimeout, 30s), which
@@ -28,14 +30,14 @@ const drainBatchSize = 32
 const maxSendDuration = 60 * time.Second
 
 // outboxLeaseSeconds is how long a claimed row is hidden from the
-// next claim. It must be longer than the poll interval and longer
-// than the worst-case drain of one batch: the rows of a batch are
-// claimed together and the last one is only sent after the others
-// have waited for their timeout, so a shorter lease lets the worker
-// re-claim — and re-send — a row it is still sending.
+// next claim. It must be longer than the worst-case drain of one
+// batch: the rows of a batch are claimed together and the last one is
+// only sent after the others have waited for their timeout, so a
+// shorter lease lets the worker re-claim — and re-send — a row it is
+// still sending.
 //
 // The worst case is drainBatchSize sends of maxSendDuration each
-// (32 x 60s = 1920s), plus a minute of slack.
+// (4 x 60s = 240s), plus a minute of slack.
 const outboxLeaseSeconds = int(drainBatchSize*maxSendDuration/time.Second) + 60
 
 // channelResolver returns the Channel registered under the given name.

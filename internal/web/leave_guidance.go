@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/dates"
 )
 
 // The verdicts a day can carry. The guidance never blocks a decision —
@@ -118,7 +119,7 @@ func (h *Handler) minOnsiteCount(totalActive int) int {
 // isNonBusinessDay reports whether a date is a weekend or a public
 // holiday. Those days carry no on-site headcount.
 func (h *Handler) isNonBusinessDay(d time.Time) bool {
-	if d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
+	if dates.IsWeekend(d) {
 		return true
 	}
 	if h.holidayLookup == nil {

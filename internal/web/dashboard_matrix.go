@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/dates"
 )
 
 // buildScheduleMatrix assembles the matrix view-model from a slice
@@ -168,7 +169,7 @@ func (h *Handler) getUpcomingHolidays() []map[string]any {
 
 	for d := now; d.Before(endDate); d = d.AddDate(0, 0, 1) {
 		// Skip weekends - they are not holidays.
-		if d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
+		if dates.IsWeekend(d) {
 			continue
 		}
 
@@ -187,7 +188,7 @@ func (h *Handler) getUpcomingHolidays() []map[string]any {
 // holiday. Used by both the orchestrator (gating the WFH button)
 // and the matrix builder (skipping weekends).
 func (h *Handler) isBusinessDay(date time.Time) bool {
-	if date.Weekday() == time.Saturday || date.Weekday() == time.Sunday {
+	if dates.IsWeekend(date) {
 		return false
 	}
 

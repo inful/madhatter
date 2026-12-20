@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/dates"
 )
 
 const scheduleDaysAhead = 14
@@ -94,7 +95,7 @@ func (sm *ScheduleMaintenance) GetScheduleGap(ctx context.Context) (string, stri
 
 func (sm *ScheduleMaintenance) hasBusinessGap(ctx context.Context, startDate, endDate time.Time) (bool, error) {
 	for currentDate := startDate; !currentDate.After(endDate); currentDate = currentDate.AddDate(0, 0, 1) {
-		if currentDate.Weekday() == time.Saturday || currentDate.Weekday() == time.Sunday {
+		if dates.IsWeekend(currentDate) {
 			continue
 		}
 
@@ -210,7 +211,7 @@ func (sm *ScheduleMaintenance) shouldSkipDate(date time.Time, datesWithAssignmen
 	}
 
 	// Skip weekends.
-	if date.Weekday() == time.Saturday || date.Weekday() == time.Sunday {
+	if dates.IsWeekend(date) {
 		return true
 	}
 

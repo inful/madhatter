@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/dates"
 	"github.com/inful/madhatter/internal/envutil"
 	"github.com/inful/madhatter/internal/notify"
 )
@@ -547,7 +548,7 @@ func (s *Service) settleAssignmentPass(ctx context.Context, today, cutoff time.T
 		return
 	}
 	for d := today; !d.After(cutoff); d = d.AddDate(0, 0, 1) {
-		if d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
+		if dates.IsWeekend(d) {
 			continue
 		}
 		date := d.Format("2006-01-02")
@@ -699,7 +700,7 @@ func (s *Service) backfillCoPresenceWindow(ctx context.Context) {
 		if iter >= maxIter {
 			break
 		}
-		if d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
+		if dates.IsWeekend(d) {
 			continue
 		}
 		date := d.Format("2006-01-02")

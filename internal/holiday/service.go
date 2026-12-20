@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/dates"
 )
 
 // Service is the main holiday service that integrates holiday management with the rota system.
@@ -146,7 +147,7 @@ func (s *Service) UpdateURLs(urls []string) error {
 // This includes weekends and holidays.
 func (s *Service) ShouldSkipDate(date time.Time) bool {
 	// Check weekends
-	if date.Weekday() == time.Saturday || date.Weekday() == time.Sunday {
+	if dates.IsWeekend(date) {
 		return true
 	}
 
@@ -157,7 +158,7 @@ func (s *Service) ShouldSkipDate(date time.Time) bool {
 
 // GetSkipReason returns the reason why a date should be skipped.
 func (s *Service) GetSkipReason(date time.Time) string {
-	if date.Weekday() == time.Saturday || date.Weekday() == time.Sunday {
+	if dates.IsWeekend(date) {
 		return "Weekend"
 	}
 

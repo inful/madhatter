@@ -32,6 +32,8 @@ change.
   handful of dates a year.
 - Editing the list without an admin login.
 - An API or a CLI for significant dates. The web admin page is the whole surface.
+- **A "kind" column.** A deadline and a note behave identically, so a column that
+  nothing reads is a column nobody maintains. Dropped.
 
 ## Decisions
 
@@ -41,9 +43,15 @@ change.
 | Recurrence | `yearly` and one-shot | The operator's choice. A yearly item re-occurs on the same month-day without being edited again. |
 | Visibility | The date becomes visible `lead_days` before it falls due and disappears once it has passed | A deadline that appears on the day it is due is a deadline that is missed. |
 | The default lead | 7 days, from the environment variable `SIGNIFICANT_DATES_AHEAD_DAYS` | The operator's default; a per-item override covers a deadline that needs a longer run-up. |
+| Two ways to ask for dates | `Visible(now)` for the pages, `OccurrencesInRange(from, to)` for the feed | The pages show what is due soon; the calendar shows what is coming. A yearly item between its two anniversaries is in neither — correctly, there is nothing to act on. |
+| The comparison | On UTC dates, not instants | The app's day is the UTC day. A deadline is visible through the end of its due day, not until midnight on it. |
+| The yearly series | Anchored on the month-day; the stored year is the first occurrence | An item dated 15 December recurs on 15 December every year, and the admin page shows the date the admin typed. |
 | Surfaces | Dashboard, leave-proposal form, leave requests list, calendar feed | The operator named all four. One list, one rendering, four places. |
-| The calendar feed | Every occurrence inside the feed window, not only the "visible" ones | A calendar is a forward-looking surface: a deadline three weeks out belongs in it even when the banner has not appeared yet. |
+| The calendar feed | Every occurrence inside the feed's own window | A calendar is a forward-looking surface: a deadline three weeks out belongs in it even when the banner has not appeared yet. Both the web feed (90 days) and the API feed (30 days) carry them, each asking for its own window. |
 | Templates | One shared block, rendered on three pages | No new partials convention; the templates all share one namespace. |
+| Wiring | A `SignificantDatesService` field on `web.HandlerConfig`, nil-tolerant | The web handler is built in `internal/api/web_routes.go`, not in `cmd/root.go` — the CLI never builds it. A nil service means "no dates", the way a nil WFH service means "no WFH". |
+| The database | Wrapper methods on `*database.DB` over generated sqlc queries | The `internal/database` package is the database layer; the feature goes through it like the others. |
+| The admin link | An entry in the admin menu | Without one the page is reachable only by URL. |
 
 ## Design
 
@@ -57,11 +65,10 @@ CREATE TABLE IF NOT EXISTS significant_dates (
     id          TEXT PRIMARY KEY,
     title       TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
-    date        TEXT NOT NULL,
+    date        DATE NOT NULL,
     recurrence  TEXT NOT NULL DEFAULT 'none' CHECK (recurrence IN ('none', 'yearly')),
-    kind        TEXT NOT NULL DEFAULT 'deadline' CHECK (kind IN ('deadline', 'note')),
     lead_days   INTEGER,
-    created_by  TEXT REFERENCES users(id),
+    created_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
     created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -69,16 +76,15 @@ CREATE INDEX IF NOT EXISTS idx_significant_dates_date ON significant_dates(date)
 ```
 
 - `date` is the occurrence date for a one-shot item, and the first occurrence for a
-  yearly one. The format is the project's date format, `2006-01-02`.
+  yearly one. Date columns are `DATE` in this schema, not `TEXT`.
 - `recurrence` is `none` or `yearly`.
-- `kind` is `deadline` or `note`. It is a label, not a rule: nothing in the system
-  behaves differently because of it.
 - `lead_days` is `NULL` when the item uses the global default.
-- `created_by` references `users(id)`, like the other audit columns.
-
-The sqlc queries live in a new file `internal/database/sqlc/queries/significant_dates.sql`
-and are generated with `sqlc generate`. New queries go at the **end** of their file —
-inserting one earlier breaks sqlc's re-parse of the `sqlc.arg` queries below it.
+- `created_by` references `users(id)` with `ON DELETE SET NULL`, like the other audit
+  columns — a deleted user must not fail the delete.
+- The sqlc queries live in a new file `internal/database/sqlc/queries/significant_dates.sql`.
+  New queries go at the **end** of their file — inserting one earlier breaks sqlc's
+  re-parse of the `sqlc.arg` queries below it. Run `sqlc generate` and commit the
+  generated code with the schema change.
 
 ### The service
 
@@ -89,14 +95,13 @@ New package `internal/significantdates`:
 type SignificantDate struct {
     ID, Title, Description string
     Date                   string // "2006-01-02"
-    Recurrence, Kind       string
-    LeadDays               *int
+    Recurrence             string // "none" or "yearly"
+    LeadDays               *int   // nil: the service default applies
     CreatedBy              *string
     CreatedAt              time.Time
 }
 
-// Occurrence is a concrete date an item falls on. A yearly item has
-// one occurrence per year; the service works out which one is current.
+// Occurrence is a concrete date an item falls on.
 type Occurrence struct {
     SignificantDate
     Date string // the occurrence's own date
@@ -106,25 +111,27 @@ type Service struct { /* db, aheadDays */ }
 
 func LoadConfigFromEnv() int                                   // SIGNIFICANT_DATES_AHEAD_DAYS, default 7
 func NewService(db *database.DB, aheadDays int) *Service
-func (s *Service) List(ctx context.Context) ([]SignificantDate, error)      // every item: the admin page
-func (s *Service) Visible(ctx context.Context, now time.Time) ([]Occurrence, error) // what people see
-func (s *Service) Create(ctx context.Context, d SignificantDate, actorUserID string) (SignificantDate, error)
-func (s *Service) Update(ctx context.Context, d SignificantDate, actorUserID string) error
-func (s *Service) Delete(ctx context.Context, id string) error
+func (s *Service) List(ctx context.Context) ([]SignificantDate, error)         // every item: the admin page
+func (s *Service) Visible(ctx context.Context, now time.Time) ([]Occurrence, error) // due soon: the pages
+func (s *Service) OccurrencesInRange(ctx context.Context, from, to time.Time) ([]Occurrence, error) // the feed
+func (s *Service) Create/Update/Delete(ctx context.Context, ...) (...)
 ```
 
-**Occurrence and visibility.** For a one-shot item the occurrence is its own date. For
-a yearly item the occurrence is the same month-day in the year that makes it current:
-the item falls due on 15 December every year, so on 20 December 2026 the current
-occurrence is 15 December 2027 (the 2026 one has passed). A yearly item whose date is
-29 February has no occurrence in a year that is not a leap year; that year is skipped.
+**Occurrence.** A one-shot item occurs on its own date. A yearly item occurs on the
+same month-day every year: on 20 December 2026, an item dated 15 December has its
+current occurrence on 15 December **2027** (the 2026 one has passed). A yearly item
+dated 29 February has no occurrence in a year that is not a leap year; that year is
+skipped.
 
-An occurrence is **visible** when `now` is on or after `occurrence − lead_days` and on
-or before `occurrence`. `lead_days` is the item's own value when it has one, and the
-service's default otherwise.
+**Visibility.** An occurrence is visible when today is on or after `occurrence −
+lead_days` and on or before `occurrence`, compared as UTC dates. `lead_days` is the
+item's own value when it has one, and the service's default otherwise. `Visible`
+returns them soonest first — it is the single query the three pages share.
 
-`Visible` returns the visible occurrences, soonest first. It is the single query the
-three web surfaces share.
+**The feed.** `OccurrencesInRange` returns every occurrence between two dates, lead
+window or not. The web feed asks for its 90-day window; the API feed asks for its
+30-day one. Each handler asks for its own window, so the generator's window and the
+handler's never disagree.
 
 ### The surfaces
 
@@ -153,29 +160,29 @@ block that the three pages include:
 All the templates share one namespace (`template.New("base").Funcs(...).ParseFS(...)`
 in `internal/web/templates.go`), so one definition serves every page.
 
-**The dashboard.** `internal/web/dashboard_data.go` fills `data["SignificantDates"]`
-with `service.Visible(ctx, now)`; `dashboard.html` renders the block. The dashboard
-already asks the holiday service and the WFH service for their state, so one more
-lookup fits the pattern.
+**The pages.** One helper fills `data["SignificantDates"]` and every render path calls
+it:
 
-**The leave-proposal form.** `leave_report.html` renders the same block above the date
-fields, so a colleague about to propose leave sees the deadline for that period.
-
-**The leave requests list.** `leave_requests.html` renders the block above the table.
+- `internal/web/dashboard_data.go` — the dashboard;
+- `internal/web/leave_handlers.go` — the leave form (the GET);
+- `internal/web/leave_proposal_handlers.go` — the leave form again, on the
+  POST-error re-render (a path that is easy to miss, and the block would be silently
+  absent there);
+- `internal/web/leave_requests.go` — the requests list.
 
 **The calendar feed.** `internal/calendar/ical.go` gains:
 
-- `SupportCalendarOptions.SignificantDates []CalendarSignificantDate` — the occurrences
-  that fall inside the feed's window;
-- `ICalGenerator.AddSignificantDate(title, description string, date time.Time) error` —
-  an all-day VEVENT. The title and the description are operator-authored, so there is
-  **no** template override for this event type (unlike support, leave, holiday, WFH and
-  birthday events, whose text is generated by the app);
-- the handler that builds `SupportCalendarOptions` fills the slice, the same way it
-  fills `Birthdays`.
+- `SupportCalendarOptions.SignificantDates []CalendarSignificantDate` — the
+  occurrences that fall inside the feed's window;
+- `ICalGenerator.AddSignificantDate(title, description string, date time.Time) error`
+  — an all-day VEVENT. The title and the description are operator-authored, so there
+  is **no** template override for this event type (unlike support, leave, holiday,
+  WFH and birthday events, whose text the app generates);
+- the handlers that fill `SupportCalendarOptions` fill the slice, the same way they
+  fill `Birthdays`.
 
-A yearly item is expanded across the feed window, so a December deadline appears in
-every December's feed without anyone editing it.
+The operator's title and description go through `sanitizeICalText` like every other
+string that reaches the feed.
 
 **The admin page.** A new template `internal/web/templates/significant_dates.html`
 (the page part, alongside the shared block) at `GET /admin/dates`, with the create,
@@ -183,20 +190,39 @@ edit and delete forms. The routes join the existing admin group in
 `internal/web/routes.go`:
 
 ```
-GET  /admin/dates          the page
-POST /admin/dates          create
-POST /admin/dates/{id}     update
+GET  /admin/dates              the page
+POST /admin/dates              create
+POST /admin/dates/{id}         update
 POST /admin/dates/{id}/delete  delete
 ```
 
-The admin page lists **every** item, not only the visible ones — an item whose deadline
-has passed must still be findable and editable.
+The admin page lists **every** item, not only the visible ones — an item whose date
+has passed must still be findable and editable. The page template carries the
+`_title`, `_content`, `_styles` and `_scripts` blocks the base template renders, and
+`/admin/dates` gets an entry in the admin menu.
+
+**Validation.** The handlers validate their own input, and a bad value is a 400: an
+empty title, a malformed date, a negative `lead_days`, an unknown `recurrence`. The
+database's CHECK constraints are the last line, not the first — an unknown value must
+not reach them as a 500. `created_by` comes from the session's user id, never from the
+form.
+
+**Authorization.** The admin routes live in the existing `safeRequireAdmin` group and
+carry the same CSRF protection as the other admin POSTs. The handlers also check the
+context themselves, in the pattern of `internal/web/leave_handlers.go`: a missing
+session is a **401**, and an actor who is not an admin is a **403**. (`mustGetUser`
+panics on a missing session, so it cannot be used here; the security contract in
+AGENTS.md asks for a hard 401.) The safety-net tests call the handler directly —
+through the router a session-less POST is a 303 to `/login` and a router-level POST
+is refused by the CSRF middleware.
 
 ### Wiring
 
-`internal/web/handler.go` gains a `significantDates *significantdates.Service` field;
-the service is constructed in `cmd/root.go` and in `internal/api/server.go` beside the
-holiday and WFH services, with `aheadDays` from `LoadConfigFromEnv()`.
+`internal/web/handler.go` gains a `significantDates *significantdates.Service` field,
+fed by a new `HandlerConfig.SignificantDatesService`. The service is constructed in
+`internal/api/web_routes.go` — where the web handler is built — with `aheadDays` from
+`LoadConfigFromEnv()`. A nil service means "no dates", the way a nil WFH service means
+"no WFH": the pages render without the block and the feed without the events.
 
 ## Configuration
 
@@ -215,32 +241,37 @@ Service (`internal/significantdates/service_test.go`):
 - an item with its own `lead_days` uses it instead of the default;
 - a yearly item on 29 February skips a non-leap year;
 - the visibility boundary is exact: an item is visible on the day `occurrence − lead`
-  and hidden the day before.
+  and hidden the day before, and it stays visible through the end of its due day;
+- `OccurrencesInRange` returns the occurrences in the range, lead window or not.
 
 Web (`internal/web/significant_dates_test.go`):
 
 - the admin page lists every item, including one whose date has passed;
 - creating, editing and deleting an item through the forms;
-- the raw-HTTP safety net (the pattern in `internal/web/leave_handlers_test.go`): a
-  request without a session is refused with 401 and no row is written; a non-admin's
-  request is refused and no row is written; a crafted body cannot write an item that
-  the admin page would not have written;
-- the dashboard, the leave-proposal form and the leave requests list all render the
-  visible items, and none of them renders an item that is not visible.
+- a bad value is a 400, and `created_by` comes from the session;
+- the **raw-HTTP safety net**, calling the handler directly: no session → **401** and
+  no row written, a signed-in non-admin → **403** and no row written, a crafted body
+  cannot write an item the admin page would not have written;
+- the dashboard, the leave-proposal form (both render paths) and the leave requests
+  list all render the visible items, and none of them renders an item that is not
+  visible.
 
 Calendar (`internal/calendar/ical_test.go`):
 
 - the feed carries an all-day VEVENT for an occurrence inside the window;
 - a yearly item appears in next year's feed without being edited;
-- an item outside the window does not appear.
+- an item outside the window does not appear;
+- an operator-authored title is sanitised like every other string in the feed.
 
 ## Documentation
 
-- `README.md` — the features list gains the significant dates; the configuration table
-  gains `SIGNIFICANT_DATES_AHEAD_DAYS`.
-- `internal/web/templates/help.html` — a paragraph for colleagues ("dates that matter
-  are shown on your dashboard, on the leave form and in your calendar") and a row in
-  the admin section for the config table.
+- `README.md` — the features list gains the significant dates, and a new
+  `#### Significant Dates` section carries the configuration table with
+  `SIGNIFICANT_DATES_AHEAD_DAYS`.
+- The in-app help page gains nothing: it is for end users, it has no configuration
+  table, and its handler states the policy — "no env-var tables, no configuration, no
+  operational detail". (The AGENTS.md trigger says to extend the help page's config
+  table "if the var surfaces in /help" — it does not.)
 
 ## Risks
 

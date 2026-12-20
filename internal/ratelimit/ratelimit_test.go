@@ -253,6 +253,75 @@ func TestLimiter_NeverEvictsWhenThereIsNoRefill(t *testing.T) {
 	})
 }
 
+// TestLimiter_RequestHoldsTheRegistryLockWhileItConsumes pins the
+// lock discipline that closes the race between the sweep and the
+// token consumption.
+//
+// Allow looked the bucket up, released the registry lock and only
+// then consumed the token. The sweep reads a bucket's idle clock
+// under the bucket's own mutex, so it drops a bucket that no request
+// is inside — but a request between the lookup and the consumption
+// is inside neither: it holds no lock at all. A sweep that takes
+// the bucket's mutex in that window drops the bucket, the request
+// consumes its token from an orphaned bucket, and the next request
+// for that key starts from a fresh, full one: the caller gets a
+// second full allowance. On the public calendar feed routes that is
+// 30 extra unauthenticated renders per token per idle window.
+//
+// The token is consumed while the registry lock is held now, so no
+// sweep can run between the lookup and the consumption.
+//
+// The window itself is a few instructions wide, so the test pins the
+// property that closes it: the request holds the registry lock while
+// it waits for the bucket's mutex.
+func TestLimiter_RequestHoldsTheRegistryLockWhileItConsumes(t *testing.T) {
+	limiter := New(1, 10)
+
+	ok, _ := limiter.Allow("k")
+	require.True(t, ok)
+
+	// The bucket's own mutex holds the request right before it
+	// consumes its token.
+	b := limiter.buckets["k"]
+	b.mu.Lock()
+
+	requested := make(chan struct{})
+	go func() {
+		defer close(requested)
+		limiter.Allow("k")
+	}()
+	defer func() {
+		b.mu.Unlock()
+		<-requested
+	}()
+
+	// The request takes the registry lock at the start of its Allow
+	// and gives it back only when it has consumed its token. Wait
+	// for it to hold the lock.
+	deadline := time.Now().Add(200 * time.Millisecond)
+	held := false
+	for time.Now().Before(deadline) {
+		if limiter.mu.TryLock() {
+			limiter.mu.Unlock()
+			time.Sleep(time.Millisecond)
+			continue
+		}
+		held = true
+		break
+	}
+	require.True(t, held,
+		"the request must hold the registry lock while it consumes its token")
+
+	// And it must keep holding it: a request that gives the lock
+	// back before it consumes its token lets a sweep drop the
+	// bucket it is about to consume from.
+	time.Sleep(20 * time.Millisecond)
+	if limiter.mu.TryLock() {
+		limiter.mu.Unlock()
+		t.Fatal("the request released the registry lock before it consumed its token")
+	}
+}
+
 // bucketCount returns how many buckets the registry holds.
 func (l *Limiter) bucketCount() int {
 	l.mu.Lock()

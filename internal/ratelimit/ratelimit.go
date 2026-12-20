@@ -95,6 +95,7 @@ func New(capacity int, refillRate float64) *Limiter {
 // (false, retryAfter) if the bucket is empty.
 func (r *Limiter) Allow(key string) (bool, time.Duration) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	// The sweep runs before the lookup: a bucket it drops was idle
 	// for a whole window, so it was full again anyway — the request
 	// below gets the same allowance either way.
@@ -104,7 +105,17 @@ func (r *Limiter) Allow(key string) (bool, time.Duration) {
 		b = NewTokenBucket(r.Capacity, r.RefillRate)
 		r.buckets[key] = b
 	}
-	r.mu.Unlock()
+	// The token is consumed while the registry lock is still held.
+	// The sweep drops the buckets it finds idle, so a request that
+	// gave the lock back before it consumed its token could have
+	// its bucket dropped in between: the token would be spent on an
+	// orphaned bucket and the next request for that key would start
+	// from a fresh, full one — a second full allowance.
+	//
+	// The bucket has its own mutex, so holding the registry lock
+	// across the consumption costs nothing but the few nanoseconds
+	// the bucket's own lock takes. The lock order stays the same as
+	// the sweep's: registry lock, then bucket lock.
 	return b.Allow()
 }
 

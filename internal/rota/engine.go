@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	sqlite3 "github.com/ncruces/go-sqlite3"
 )
 
 // HolidayChecker is a function that checks if a date should be skipped due to holidays.
@@ -26,6 +28,14 @@ type Engine struct {
 	holidayChecker HolidayChecker
 	notifier       CoverNotifier
 
+	// walkMu serializes the passes that keep an in-memory rotation
+	// cursor (the batch pass and the reassign pass). Both cursors
+	// live on the Engine, and the Engine is shared by every request,
+	// so two passes running at once would interleave their cursor:
+	// the cover split would then depend on which request won the
+	// race rather than on the leave set.
+	walkMu sync.Mutex
+
 	// reassignWalk and batchWalk hold the in-memory rotation state of
 	// the two passes that walk a set of leaves in a defined order.
 	// Each pass owns its own cursor, so a deploy-time reassign and a
@@ -41,6 +51,17 @@ type Engine struct {
 	// it reads and writes the persisted state row.
 	reassignWalk coverWalk
 	batchWalk    coverWalk
+}
+
+// isUniqueViolation reports whether the error is SQLite refusing a
+// duplicate row. The rota holds one original and one cover per day, so
+// two schedulers writing the same day collide — and the day is
+// already assigned, which is the outcome we want.
+func isUniqueViolation(err error) bool {
+	if sqliteErr, ok := errors.AsType[*sqlite3.Error](err); ok {
+		return sqliteErr.ExtendedCode() == sqlite3.CONSTRAINT_UNIQUE
+	}
+	return false
 }
 
 // coverWalk is the in-memory cursor of a rotation pass: the slot of
@@ -275,35 +296,59 @@ func (e *Engine) createAssignment(
 	r1Index int,
 	originalMember, coveringMember database.TeamMember,
 ) error {
-	isCover := coveringMember.ID != originalMember.ID
-
-	if isCover {
-		// For cover assignments, we need to:
-		// 1. Create the original assignment for the person on leave
-		// 2. Create the cover assignment that references the original
-		originalAssignmentID, err := e.db.CreateRotaAssignment(ctx, dateStr, originalMember.ID, false, nil)
-		if err != nil {
-			return err
-		}
-		// The original is on disk; advance R1 before the cover
-		// write. If the cover write fails the next HandleLeaveChange
-		// pass will re-create it, and the R1 state is already
-		// correct (the original was written, so advancing was
-		// correct).
-		if advanceErr := e.advanceR1RotationState(ctx, currentDate, r1Index, originalMember.ID); advanceErr != nil {
-			return advanceErr
-		}
-
-		// Create the cover assignment
-		_, err = e.db.CreateRotaAssignment(ctx, dateStr, coveringMember.ID, true, &originalAssignmentID)
-		return err
+	if coveringMember.ID != originalMember.ID {
+		return e.createCoveredDay(ctx, currentDate, dateStr, r1Index, originalMember, coveringMember)
 	}
 
 	// For non-cover assignments, just create the original.
 	if _, err := e.db.CreateRotaAssignment(ctx, dateStr, coveringMember.ID, false, nil); err != nil {
+		if isUniqueViolation(err) {
+			// Another scheduler filled this day first; its row stands.
+			return nil
+		}
 		return err
 	}
 	return e.advanceR1RotationState(ctx, currentDate, r1Index, originalMember.ID)
+}
+
+// createCoveredDay writes the day a member on leave is covered:
+// the original assignment for the person away, and the cover row that
+// points at it.
+func (e *Engine) createCoveredDay(
+	ctx context.Context,
+	currentDate time.Time,
+	dateStr string,
+	r1Index int,
+	originalMember, coveringMember database.TeamMember,
+) error {
+	originalAssignmentID, err := e.db.CreateRotaAssignment(ctx, dateStr, originalMember.ID, false, nil)
+	if err != nil {
+		if isUniqueViolation(err) {
+			// Another scheduler filled this day first. Its row
+			// stands — the day is on the rota, which is the
+			// outcome we want — and this scheduler leaves it
+			// alone rather than failing the request.
+			return nil
+		}
+		return err
+	}
+	// The original is on disk; advance R1 before the cover
+	// write. If the cover write fails the next HandleLeaveChange
+	// pass will re-create it, and the R1 state is already
+	// correct (the original was written, so advancing was
+	// correct).
+	if advanceErr := e.advanceR1RotationState(ctx, currentDate, r1Index, originalMember.ID); advanceErr != nil {
+		return advanceErr
+	}
+
+	// Create the cover assignment
+	_, err = e.db.CreateRotaAssignment(ctx, dateStr, coveringMember.ID, true, &originalAssignmentID)
+	if err != nil && isUniqueViolation(err) {
+		// Another writer put a cover on this day first. Theirs
+		// stands; the cover pass will reconcile it.
+		return nil
+	}
+	return err
 }
 
 // advanceR1RotationState persists the R1 (last_date, last_index)
@@ -534,6 +579,13 @@ func (e *Engine) AssignCoversForLeaveWithReassignAnchor(ctx context.Context, lea
 //
 // The pass is idempotent: running it twice leaves the same covers.
 func (e *Engine) AssignCoversForActiveLeaves(ctx context.Context) error {
+	// The pass keeps its rotation cursor on the Engine, and the
+	// Engine is shared by every request: two passes at once would
+	// interleave one cursor and the cover split would depend on
+	// which request won the race.
+	e.walkMu.Lock()
+	defer e.walkMu.Unlock()
+
 	leaves, err := e.db.GetLeaveRecords(ctx)
 	if err != nil {
 		return fmt.Errorf("list leaves: %w", err)
@@ -1258,10 +1310,33 @@ func (e *Engine) createCoverAssignment(
 	}
 
 	// No existing cover, create a new one.
-	if _, err := e.db.CreateRotaAssignment(ctx, dateStr, coverMemberID, true, &originalAssignmentID); err != nil {
-		return "", err
+	_, err = e.db.CreateRotaAssignment(ctx, dateStr, coverMemberID, true, &originalAssignmentID)
+	if err != nil {
+		if !isUniqueViolation(err) {
+			return "", err
+		}
+		// Another writer put a cover on this day first. Theirs
+		// stands, and the caller must record who is actually
+		// covering — so read the day back.
+		return e.coverMemberForDate(ctx, dateStr, coverMemberID)
 	}
 	return coverMemberID, nil
+}
+
+// coverMemberForDate returns the member holding the cover on the given
+// date. It is the answer when another writer won the race to put the
+// cover there: the caller records that member as the actual cover.
+func (e *Engine) coverMemberForDate(ctx context.Context, dateStr, fallback string) (string, error) {
+	assignments, err := e.db.GetAssignmentsByDate(ctx, dateStr)
+	if err != nil {
+		return fallback, err
+	}
+	for _, a := range assignments {
+		if a.IsCover {
+			return a.MemberID, nil
+		}
+	}
+	return fallback, nil
 }
 
 // repointCover moves the cover on the given date to a different

@@ -237,13 +237,18 @@ func (s *Server) handleUpdateLeave(ctx context.Context, input *UpdateLeaveInput)
 		return nil, huma.Error500InternalServerError("Failed to fetch leave record", err)
 	}
 
+	// The dates the leave has now, before the edit moves it: the
+	// covers on those days go stale and must be reconciled.
+	oldStartDate := existing.StartDate.Format("2006-01-02")
+	oldEndDate := existing.EndDate.Format("2006-01-02")
+
 	if err := s.db.UpdateLeaveRecord(ctx, input.ID, input.Body.MemberID, input.Body.StartDate, input.Body.EndDate, existing.Status, normalizeLeaveType(input.Body.LeaveType)); err != nil {
 		return nil, huma.Error500InternalServerError("Failed to update leave record", err)
 	}
 
 	// Update schedule after modification
 	maintenance := s.newScheduleMaintenance()
-	if err := maintenance.HandleLeaveChange(ctx, input.ID); err != nil {
+	if err := maintenance.HandleLeaveEdit(ctx, input.ID, oldStartDate, oldEndDate); err != nil {
 		return nil, huma.Error500InternalServerError("Failed to update schedule", err)
 	}
 

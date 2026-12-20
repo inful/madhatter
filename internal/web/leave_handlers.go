@@ -255,7 +255,15 @@ func (h *Handler) handleLeaveEdit(w http.ResponseWriter, r *http.Request) {
 	// Loading the existing row here means the ownership check
 	// happens before any form parsing or DB write, so a non-admin
 	// poking at the URL never touches a row they don't own.
-	user, _ := auth.GetUserFromContext(ctx)
+	//
+	// A missing session is a hard 401: the safeRequireAuth
+	// middleware guarantees a user in production; this is defense in
+	// depth against middleware bypass or future refactors.
+	user, ok := auth.GetUserFromContext(ctx)
+	if !ok || user == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	isAdmin := auth.IsAdminSession(user)
 	selfMemberID := h.resolveMemberID(ctx, user.Email)
 	existing, err := h.db.GetLeaveByID(ctx, leaveID)
@@ -274,6 +282,11 @@ func (h *Handler) handleLeaveEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The dates the leave has now, before the edit moves it: the
+	// covers on those days go stale and must be reconciled.
+	oldStartDate := existing.StartDate.Format("2006-01-02")
+	oldEndDate := existing.EndDate.Format("2006-01-02")
+
 	// existing (loaded during the auth check above) carries the row's
 	// status, which is managed by the scheduling engine and must be
 	// preserved across an edit.
@@ -283,7 +296,7 @@ func (h *Handler) handleLeaveEdit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Handle leave change using maintenance service.
-	if err := h.maintenance.HandleLeaveChange(ctx, leaveID); err != nil {
+	if err := h.maintenance.HandleLeaveEdit(ctx, leaveID, oldStartDate, oldEndDate); err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}
@@ -352,7 +365,14 @@ func (h *Handler) handleLeaveDelete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Authorize FIRST: only the leave's owner or an admin may delete.
-	user, _ := auth.GetUserFromContext(ctx)
+	// A missing session is a hard 401: the safeRequireAuth
+	// middleware guarantees a user in production; this is defense in
+	// depth against middleware bypass or future refactors.
+	user, ok := auth.GetUserFromContext(ctx)
+	if !ok || user == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	isAdmin := auth.IsAdminSession(user)
 	selfMemberID := h.resolveMemberID(ctx, user.Email)
 	existing, err := h.db.GetLeaveByID(ctx, leaveID)
@@ -410,7 +430,10 @@ func (h *Handler) handleLeaveReportSick(w http.ResponseWriter, r *http.Request) 
 		data["IsAdmin"] = auth.IsAdminSession(user)
 	}
 
-	today := time.Now().Format("2006-01-02")
+	// UTC: the sick-leave form's day must be the day the rest of the
+	// app means by today (the rota, the calendar feeds, the leave
+	// request path), or the two paths disagree for an hour a day.
+	today := time.Now().UTC().Format("2006-01-02")
 
 	if r.Method == http.MethodPost {
 		h.handleLeaveReportSickPost(w, r, data, today)

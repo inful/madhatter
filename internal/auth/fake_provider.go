@@ -20,10 +20,6 @@ const (
 	FakeProviderName = "fake"
 	// SessionExpiryDuration is the duration for which sessions remain valid.
 	SessionExpiryDuration = 24 * time.Hour
-	// SchemeHTTPS is the HTTPS URL scheme.
-	SchemeHTTPS = "https"
-	// StateCookieExpiry is the duration for which the OAuth state cookie remains valid.
-	StateCookieExpiry = 300 // 5 minutes
 )
 
 // FakeProvider implements OAuth2 provider for development mode.
@@ -177,7 +173,7 @@ func (h *FakeCallbackHandler) HandleLogin(w http.ResponseWriter, r *http.Request
 		Name:     "oauth_state",
 		Value:    randomState,
 		Path:     "/auth/callback",
-		MaxAge:   StateCookieExpiry,
+		MaxAge:   oAuthStateCookieMaxAge,
 		HttpOnly: true,
 		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,

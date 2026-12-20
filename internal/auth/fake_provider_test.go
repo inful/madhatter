@@ -150,7 +150,7 @@ func TestFakeCallbackHandler_HandleLogin(t *testing.T) {
 	}
 	require.NotNil(t, stateCookie, "oauth_state cookie should be set")
 	assert.Equal(t, "/auth/callback", stateCookie.Path)
-	assert.Equal(t, StateCookieExpiry, stateCookie.MaxAge)
+	assert.Equal(t, oAuthStateCookieMaxAge, stateCookie.MaxAge)
 
 	// Should redirect to callback URL with fake code and state
 	location := w.Header().Get("Location")

@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -96,7 +97,8 @@ func TestAddAssignmentWithSnapshot_StripsControlCharsFromName(t *testing.T) {
 // reaching event.Summary.
 func TestAddLeaveEventWithSnapshot_StripsControlCharsFromLeaveType(t *testing.T) {
 	g := NewICalGenerator()
-	err := g.AddLeaveEventWithSnapshot("Alice", "sick\r\nSUMMARY:forged",
+	err := g.AddLeaveEventWithSnapshot(
+		"leave-1", "Alice", "sick\r\nSUMMARY:forged",
 		time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC),
 		time.Date(2026, 1, 16, 0, 0, 0, 0, time.UTC),
 		&presenceSnapshot{Date: "2026-01-15"},
@@ -160,4 +162,38 @@ func TestAddHolidayWithSnapshot_StripsControlCharsFromName(t *testing.T) {
 	}
 	assert.NotContains(t, serialized, "Xmas\r",
 		"no CR may survive into the serialized ICS")
+}
+
+// TestAddLeaveEventWithSnapshot_SanitizesMemberName pins the member
+// name that reaches the leave template's {{.MemberName}} field. The
+// summary and the base text were sanitized, but the template payload
+// carried the raw name: a CR in it started a new ICS content line, so
+// the rest of the name became a forged property. The web form rejects
+// control characters in a name; the API does not, so the generator is
+// the last line of defense.
+func TestAddLeaveEventWithSnapshot_SanitizesMemberName(t *testing.T) {
+	tmp := t.TempDir()
+	textPath := filepath.Join(tmp, "leave.txt.tmpl")
+	require.NoError(t, writeFile(textPath, "LEAVE FOR {{.MemberName}} ON {{.Date}}"))
+
+	g, err := newSupportGenerator(SupportCalendarOptions{LeaveTemplateTextPath: textPath})
+	require.NoError(t, err)
+
+	const malicious = "Alice\rX-EVIL: injected"
+	err = g.AddLeaveEventWithSnapshot("leave-1", malicious, "leave",
+		time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, 1, 16, 0, 0, 0, 0, time.UTC),
+		&presenceSnapshot{Date: "2026-01-15"})
+	require.NoError(t, err)
+
+	serialized, err := g.Serialize()
+	require.NoError(t, err)
+
+	assert.NotContains(t, serialized, "Alice\r",
+		"no CR may survive into the serialized ICS")
+	for line := range strings.SplitSeq(serialized, "\n") {
+		trimmed := strings.TrimRight(line, "\r")
+		assert.False(t, strings.HasPrefix(trimmed, "X-EVIL"),
+			"a bare CR must not start a new ICS property line, got: %s", trimmed)
+	}
 }

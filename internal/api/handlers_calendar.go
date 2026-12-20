@@ -2,13 +2,18 @@ package api
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"log/slog"
 	"net/http"
-	"strings"
-	"time"
+	"os"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 	"github.com/inful/madhatter/internal/auth"
+	"github.com/inful/madhatter/internal/calendar"
+	"github.com/inful/madhatter/internal/envutil"
+	"github.com/inful/madhatter/internal/web"
 )
 
 type SubscribeCalendarInput struct {
@@ -70,53 +75,37 @@ func (s *Server) handleSubscribeCalendar(ctx context.Context, input *SubscribeCa
 	return resp, nil
 }
 
+// handleCalendarICS serves the rota feed for a subscription token.
+//
+// The body comes from the shared generator
+// (calendar.GenerateICalForTokenWithOptions), the same one the web
+// feed uses. The API used to hand-roll its own ICS body, and two
+// things went wrong with it: it never suppressed the covered
+// originals, so a member's feed announced "HAT day (Alice)" on a day
+// Bob covered for her, and it concatenated the member's name into the
+// SUMMARY line without sanitizing it.
 func (s *Server) handleCalendarICS(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "token")
-
-	member, err := s.db.GetMemberByToken(r.Context(), token)
-	if err != nil {
-		http.Error(w, "Invalid token", http.StatusNotFound)
+	if token == "" {
+		http.Error(w, "Token required", http.StatusBadRequest)
 		return
 	}
 
-	// Get upcoming assignments
-	assignments, err := s.db.GetUpcomingAssignments(r.Context(), member.ID, calendarDaysLookahead)
+	icsContent, err := calendar.GenerateICalForTokenWithOptions(
+		r.Context(),
+		s.db,
+		token,
+		calendarDaysLookahead,
+		s.buildSupportCalendarOptions(r.Context()),
+	)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "Invalid token", http.StatusNotFound)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-
-	// Generate ICS content
-	ics := "BEGIN:VCALENDAR\r\n"
-	ics += "VERSION:2.0\r\n"
-	ics += "PRODID:-//Support Rota//EN\r\n"
-	ics += "CALSCALE:GREGORIAN\r\n"
-
-	var icsSb strings.Builder
-	for _, a := range assignments {
-		eventDate, _ := time.Parse("2006-01-02", a.Date)
-		endDate := eventDate.AddDate(0, 0, 1)
-		icsSb.WriteString("BEGIN:VEVENT\r\n")
-		icsSb.WriteString("UID:" + a.ID + "@supportrota\r\n")
-		icsSb.WriteString("DTSTAMP:" + time.Now().Format("20060102T150405Z") + "\r\n")
-		icsSb.WriteString("DTSTART;VALUE=DATE:" + eventDate.Format("20060102") + "\r\n")
-		icsSb.WriteString("DTEND;VALUE=DATE:" + endDate.Format("20060102") + "\r\n")
-		summary := "HAT day (" + member.Name + ")"
-		if a.IsCover {
-			summary += " (COVER)"
-		}
-		icsSb.WriteString("SUMMARY:" + summary + "\r\n")
-		icsSb.WriteString("TRANSP:TRANSPARENT\r\n")
-		if a.IsCover {
-			icsSb.WriteString("DESCRIPTION:Support duty (cover)\r\n")
-		} else {
-			icsSb.WriteString("DESCRIPTION:Support duty\r\n")
-		}
-		icsSb.WriteString("END:VEVENT\r\n")
-	}
-	ics += icsSb.String()
-
-	ics += "END:VCALENDAR\r\n"
 
 	// Record the use. Without it a subscription that is only ever
 	// read through the API looks unused and is collected by the
@@ -124,9 +113,53 @@ func (s *Server) handleCalendarICS(w http.ResponseWriter, r *http.Request) {
 	_ = s.db.TouchRotaSubscription(r.Context(), token)
 
 	w.Header().Set("Content-Type", "text/calendar")
-	w.Header().Set("Content-Disposition", "attachment; filename=\"support-rota-"+member.Name+".ics\"")
-	if _, err := w.Write([]byte(ics)); err != nil {
+	w.Header().Set("Content-Disposition", "attachment; filename=\"support-rota.ics\"")
+	w.Header().Set("Cache-Control", "no-cache")
+	if _, err := w.Write([]byte(icsContent)); err != nil { // #nosec G705 -- ICS content is generated server-side and served as text/calendar.
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+}
+
+// buildSupportCalendarOptions assembles the SupportCalendarOptions for
+// the API's feed from the operator's environment variables and the
+// wired-in materialiser and holiday lookup.
+//
+// The web handler assembles the same options (internal/web's
+// buildSupportCalendarOptions), so the API's feed and the web's feed
+// for the same token are the same calendar: the same templates, the
+// same alarms, the same holidays and the same per-day presence
+// snapshot.
+func (s *Server) buildSupportCalendarOptions(ctx context.Context) calendar.SupportCalendarOptions {
+	opts := calendar.SupportCalendarOptions{
+		SupportDayLinks:                   calendar.ParseMeetingLinks(os.Getenv("SUPPORT_DAY_LINKS")),
+		WithAlarm:                         true,
+		ShuffleSeed:                       os.Getenv("SUPPORT_DAY_SHUFFLE_SEED"),
+		SupportAssignmentTemplateTextPath: os.Getenv("SUPPORT_ASSIGNMENT_TEMPLATE_TEXT_PATH"),
+		SupportAssignmentTemplateHTMLPath: os.Getenv("SUPPORT_ASSIGNMENT_TEMPLATE_HTML_PATH"),
+		LeaveTemplateTextPath:             os.Getenv("LEAVE_TEMPLATE_TEXT_PATH"),
+		LeaveTemplateHTMLPath:             os.Getenv("LEAVE_TEMPLATE_HTML_PATH"),
+		HolidayTemplateTextPath:           os.Getenv("HOLIDAY_TEMPLATE_TEXT_PATH"),
+		HolidayTemplateHTMLPath:           os.Getenv("HOLIDAY_TEMPLATE_HTML_PATH"),
+		BirthdayTemplateTextPath:          os.Getenv("BIRTHDAY_TEMPLATE_TEXT_PATH"),
+		BirthdayTemplateHTMLPath:          os.Getenv("BIRTHDAY_TEMPLATE_HTML_PATH"),
+	}
+	if s.holidayService != nil {
+		opts.HolidayLookup = web.NewHolidayLookup(s.holidayService)
+	}
+	if s.wfhService != nil {
+		opts.WFHMaterialiser = s.wfhService
+		opts.WFHAssigner = s.wfhService
+		opts.WFHCopresenceWriter = s.wfhService
+	}
+	if envutil.Bool("CALENDAR_BIRTHDAYS_ENABLED", true) {
+		// The birthday probe is best-effort: a failure drops the
+		// birthday VEVENTs and nothing else.
+		if bdays, bErr := s.db.GetActiveMembersWithBirthdates(ctx); bErr != nil {
+			slog.WarnContext(ctx, "birthday probe failed; calendar feed will omit birthday events", "error", bErr)
+		} else {
+			opts.Birthdays = bdays
+		}
+	}
+	return opts
 }

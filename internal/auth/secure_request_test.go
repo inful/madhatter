@@ -23,11 +23,12 @@ import (
 // same reason.
 func TestIsSecureRequest_TLSIsTheFactTheHeaderIsTheClaim(t *testing.T) {
 	cases := []struct {
-		name    string
-		tls     bool
-		proto   string
-		forward string
-		want    bool
+		name      string
+		tls       bool
+		proto     string
+		forward   string
+		forwarded string
+		want      bool
 	}{
 		{name: "plain http", want: false},
 		{name: "tls without headers", tls: true, want: true},
@@ -61,10 +62,45 @@ func TestIsSecureRequest_TLSIsTheFactTheHeaderIsTheClaim(t *testing.T) {
 			want:    false,
 		},
 		{
+			// A proxy that appends to the header sends a list. The
+			// first element is the scheme the client used, so the
+			// flag is no longer lost.
 			name:    "proxied https with an appended header",
 			proto:   "https, http",
 			forward: "203.0.113.7",
+			want:    true,
+		},
+		{
+			// The other way round: the client spoke plain HTTP to
+			// the first hop, so the request is not a secure one.
+			name:    "proxied http with an appended header",
+			proto:   "http, https",
+			forward: "203.0.113.7",
 			want:    false,
+		},
+		{
+			// The RFC 7239 header is a proxy marker and a scheme
+			// claim of its own.
+			name:      "proxied https with the rfc 7239 header",
+			forwarded: "for=203.0.113.7;proto=https",
+			want:      true,
+		},
+		{
+			name:      "proxied http with the rfc 7239 header",
+			forwarded: "for=203.0.113.7;proto=http",
+			want:      false,
+		},
+		{
+			name:      "the rfc 7239 header without a proto parameter",
+			forwarded: "for=203.0.113.7",
+			want:      false,
+		},
+		{
+			// The scheme claim alone is a spoof attempt: a direct
+			// client can send it, a proxy sends a marker with it.
+			name:  "the scheme claim alone is a spoof attempt",
+			proto: "https",
+			want:  false,
 		},
 	}
 	for _, tc := range cases {
@@ -78,6 +114,9 @@ func TestIsSecureRequest_TLSIsTheFactTheHeaderIsTheClaim(t *testing.T) {
 			}
 			if tc.forward != "" {
 				req.Header.Set("X-Forwarded-For", tc.forward)
+			}
+			if tc.forwarded != "" {
+				req.Header.Set("Forwarded", tc.forwarded)
 			}
 			assert.Equal(t, tc.want, IsSecureRequest(req))
 		})

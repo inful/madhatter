@@ -104,6 +104,7 @@ func TestAllFormTemplatesHaveCSRFToken(t *testing.T) {
 	// here. Each entry is a template file with a <form
 	// method="POST"> that needs the csrf_token field.
 	required := []string{
+		"base.html",
 		"team.html",
 		"calendar.html",
 		"database_restore.html",

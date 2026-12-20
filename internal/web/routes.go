@@ -36,7 +36,11 @@ func (h *Handler) registerRoutes() {
 			h.router.HandleFunc("/auth/login/{provider}", h.authManager.HandleLogin)
 		}
 		h.router.HandleFunc("/auth/callback", h.authManager.HandleCallback)
-		h.router.HandleFunc("/auth/logout", h.authManager.HandleLogout)
+		// Logout is a POST: the session cookie is SameSite=Lax, so a
+		// cross-site top-level GET carries it, and a GET logout would
+		// let an attacker's page destroy the victim's session with a
+		// single link. The POST is covered by the CSRF middleware.
+		h.router.Post("/auth/logout", h.authManager.HandleLogout)
 	} else {
 		// Provide a helpful page instead of a 404 when auth is disabled.
 		h.router.HandleFunc("/login", h.handleLoginUnavailable)

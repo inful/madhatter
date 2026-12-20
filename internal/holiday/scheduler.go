@@ -25,6 +25,15 @@ const (
 	// manualFetchTimeout bounds a fetch that an operator asked for.
 	// It matches the iCal client's own timeout.
 	manualFetchTimeout = 30 * time.Second
+
+	// failedFetchRetryDelay is how long the periodic fetcher waits
+	// before it tries again after a fetch failed. The first fetch
+	// runs during Start; when it fails the store stays empty, and
+	// everything that counts working days right after startup (the
+	// cover reassignment hook, the first schedule fill) counts them
+	// without the holidays. Waiting a full interval would leave the
+	// process running with no holidays for a day.
+	failedFetchRetryDelay = time.Minute
 )
 
 // Scheduler manages the background job for fetching holidays from iCal URLs.
@@ -44,7 +53,9 @@ type Scheduler struct {
 // holidayFetcher is the subset of ICalFetcher the scheduler needs. Defined as an interface
 // so tests can substitute a stub that avoids HTTP I/O.
 type holidayFetcher interface {
-	FetchMultiple(ctx context.Context, urls []string) ([]Holiday, error)
+	// FetchFeeds reports the outcome per feed URL. A feed that
+	// failed keeps the holidays it delivered last time.
+	FetchFeeds(ctx context.Context, urls []string) []FeedResult
 }
 
 // NewScheduler creates a new holiday scheduler.
@@ -109,20 +120,39 @@ func (s *Scheduler) Stop() error {
 }
 
 // periodicFetch runs the fetch operation at regular intervals.
+//
+// The wait between two fetches is the regular interval after a
+// successful fetch and a short retry after a failed one: a first
+// fetch that failed leaves the store empty, and the working-day
+// counts that drive the rota need the holidays.
 func (s *Scheduler) periodicFetch() {
-	ticker := time.NewTicker(s.interval)
-	defer ticker.Stop()
+	timer := time.NewTimer(s.nextFetchDelay())
+	defer timer.Stop()
 
 	for {
 		select {
 		case <-s.stopChan:
 			return
-		case <-ticker.C:
-			s.wg.Go(func() {
-				s.runFetch(context.Background())
-			})
+		case <-timer.C:
+			s.runFetch(context.Background())
+			timer.Reset(s.nextFetchDelay())
 		}
 	}
+}
+
+// nextFetchDelay returns how long to wait before the next fetch: the
+// regular interval after a successful fetch, a short retry after a
+// failed one.
+func (s *Scheduler) nextFetchDelay() time.Duration {
+	s.mu.RLock()
+	failed := s.lastError != nil
+	interval := s.interval
+	s.mu.RUnlock()
+
+	if failed {
+		return failedFetchRetryDelay
+	}
+	return interval
 }
 
 // runFetch performs a single fetch operation.
@@ -132,11 +162,27 @@ func (s *Scheduler) runFetch(ctx context.Context) {
 		s.mu.Unlock()
 		return
 	}
+	urls := s.urls
 	s.mu.Unlock()
 
 	slog.Info("running holiday fetch")
 
-	holidays, err := s.fetcher.FetchMultiple(ctx, s.urls)
+	results := s.fetcher.FetchFeeds(ctx, urls)
+
+	// The store is updated feed by feed: a feed that failed keeps
+	// the holidays it delivered last time, so a transient error
+	// cannot take the national feed's holidays out of the rota.
+	var errs []error
+	for _, r := range results {
+		if r.Err != nil {
+			errs = append(errs, fmt.Errorf("failed to fetch %s: %w", r.URL, r.Err))
+			continue
+		}
+		s.store.UpdateFeed(r.URL, r.Holidays)
+	}
+	s.store.RetainFeeds(urls)
+
+	err := errors.Join(errs...)
 
 	s.mu.Lock()
 	s.lastFetch = time.Now()
@@ -144,20 +190,11 @@ func (s *Scheduler) runFetch(ctx context.Context) {
 	s.mu.Unlock()
 
 	if err != nil {
-		// Check if it's a partial success
-		if len(holidays) > 0 {
-			slog.Warn("partial success fetching holidays", "error", err)
-			s.store.UpdateHolidays(holidays)
-			slog.Info("updated holidays", "events", len(holidays))
-		} else {
-			slog.Error("error fetching holidays", "error", err)
-			// Don't clear existing holidays on error
-		}
+		slog.Error("error fetching holidays", "error", err)
 		return
 	}
 
-	s.store.UpdateHolidays(holidays)
-	slog.Info("successfully updated holidays", "events", len(holidays))
+	slog.Info("successfully updated holidays", "events", s.store.GetCount())
 }
 
 // ForceFetch manually triggers a fetch operation.
@@ -259,14 +296,30 @@ func ValidateHolidayURL(url string) error {
 // FetchAndStoreImmediate fetches holidays immediately and stores them.
 // This is useful for initial setup or manual refresh.
 func (s *Scheduler) FetchAndStoreImmediate() ([]Holiday, error) {
-	ctx := context.Background()
-	holidays, err := s.fetcher.FetchMultiple(ctx, s.urls)
-	if err != nil {
+	s.mu.RLock()
+	urls := s.urls
+	s.mu.RUnlock()
+
+	results := s.fetcher.FetchFeeds(context.Background(), urls)
+
+	var (
+		all  []Holiday
+		errs []error
+	)
+	for _, r := range results {
+		if r.Err != nil {
+			errs = append(errs, fmt.Errorf("failed to fetch %s: %w", r.URL, r.Err))
+			continue
+		}
+		s.store.UpdateFeed(r.URL, r.Holidays)
+		all = append(all, r.Holidays...)
+	}
+
+	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 
-	s.store.UpdateHolidays(holidays)
-	return holidays, nil
+	return all, nil
 }
 
 // GetFetchLog returns a summary of recent fetch activity.

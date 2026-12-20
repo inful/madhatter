@@ -2,6 +2,7 @@ package holiday
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -123,7 +124,7 @@ func TestScheduler_StartPopulatesStoreSynchronously(t *testing.T) {
 func TestScheduler_FetchErrorPreservesExistingHolidays(t *testing.T) {
 	server := errorServer(t, http.StatusNotFound)
 	store := NewStore()
-	store.UpdateHolidays([]Holiday{{Date: "2026-01-01", Name: "Existing"}})
+	store.UpdateFeed(server.URL, []Holiday{{Date: "2026-01-01", Name: "Existing"}})
 
 	sched := NewScheduler(store, []string{server.URL})
 	t.Cleanup(func() { _ = sched.Stop() })
@@ -244,22 +245,43 @@ func TestScheduler_GetFetchLog_AfterError(t *testing.T) {
 	assert.Contains(t, log, "Error:")
 }
 
-// stubFetcher counts calls without performing real I/O. Used inside a synctest bubble where
-// HTTP I/O would not be durably blocking.
+// stubFetcher reports a fixed outcome per feed URL. Used inside a
+// synctest bubble where HTTP I/O would not be durably blocking.
 type stubFetcher struct {
-	holidays []Holiday
-	err      error
-	calls    atomic.Int32
+	feeds map[string]FeedResult
+	err   error
+	calls atomic.Int32
 }
 
-func (f *stubFetcher) FetchMultiple(_ context.Context, _ []string) ([]Holiday, error) {
+func (f *stubFetcher) FetchFeeds(_ context.Context, urls []string) []FeedResult {
 	f.calls.Add(1)
-	return f.holidays, f.err
+
+	results := make([]FeedResult, 0, len(urls))
+	for _, url := range urls {
+		if f.err != nil {
+			results = append(results, FeedResult{URL: url, Err: f.err})
+			continue
+		}
+		res, ok := f.feeds[url]
+		if !ok {
+			res = FeedResult{Err: errors.New("no such feed: " + url)}
+		}
+		res.URL = url
+		results = append(results, res)
+	}
+	return results
+}
+
+// setFeed changes the outcome of one feed.
+func (f *stubFetcher) setFeed(url string, res FeedResult) {
+	f.feeds[url] = res
 }
 
 func TestScheduler_PeriodicFetchFires(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		fetcher := &stubFetcher{holidays: []Holiday{{Date: "2026-06-15", Name: "Test"}}}
+		fetcher := &stubFetcher{feeds: map[string]FeedResult{
+			"http://unused": {Holidays: []Holiday{{Date: "2026-06-15", Name: "Test"}}},
+		}}
 		sched := &Scheduler{
 			store:    NewStore(),
 			fetcher:  fetcher,

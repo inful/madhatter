@@ -16,7 +16,7 @@ to `internal/notify/channels/`.
 | HAT swap rejected | swap handler | requester | After a swap is rejected |
 | HAT swap cancelled | swap handler | target | After a swap is cancelled by the requester |
 | WFH swap requested | wfh swap handler | target member | After a WFH-swap is created (assigned / swap-origin rows only) |
-| WFH swap accepted | wfh swap handler | requester | After the target accepts a WFH-swap |
+| WFH swap accepted | wfh swap handler | requester + target | After the target accepts a WFH-swap. Both sides also get a WFH state-change email, so an accepted swap sends four emails, not one. |
 | WFH swap rejected | wfh swap handler | requester | After the target rejects a WFH-swap |
 | WFH swap cancelled | wfh swap handler | target | After the requester cancels a pending WFH-swap |
 | WFH request approved | WFH service | requester | After settlement approves the request |
@@ -25,7 +25,7 @@ to `internal/notify/channels/`.
 | Cover assigned | rota engine | cover member | After a leave is processed and covers are assigned |
 | Leave request approved | leave proposal handler | proposer | After an admin approves a leave request |
 | Leave request denied | leave proposal handler | proposer | After an admin denies a leave request (the reason is included) |
-| New user pending approval | auth handler | every active admin | After a new user signs in and waits for approval |
+| New user pending approval | auth handler | every active admin who is a team member | After a new user signs in and waits for approval. The recipient is resolved through `team_members`, so an admin account with no team_members row is never told. |
 
 WFH self-cancel and self-withdraw are **not** notified — the user took
 the action themselves.
@@ -158,7 +158,7 @@ the member to use the resume link from the same email.
 | `NOTIFY_SMTP_USER` | _(empty)_ | SMTP authentication username. Empty = anonymous relay. |
 | `NOTIFY_SMTP_PASSWORD` | _(empty)_ | SMTP authentication password. |
 | `NOTIFY_SMTP_FROM` | `MadHatter Rota <noreply@example.com>` | The From: address (display name + email). |
-| `NOTIFY_SMTP_IDENTITY` | _(empty)_ | `smtp.PlainAuth` identity. Empty defaults to the username. |
+| `NOTIFY_SMTP_IDENTITY` | _(empty)_ | `smtp.PlainAuth` identity, passed **verbatim**. There is no fallback to `NOTIFY_SMTP_USER`: the fallback broke Brevo (every send failed with `535 5.7.8`), so an empty identity is sent as an empty identity. Set it only if your provider asks for one. |
 
 ### Outbox worker
 

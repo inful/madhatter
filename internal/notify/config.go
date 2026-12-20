@@ -46,7 +46,10 @@ type EmailConfig struct {
 	User     string // empty for anonymous relay
 	Password string
 	From     string // "MadHatter Rota <noreply@example.com>"
-	Identity string // smtp.PlainAuth identity; empty defaults to User
+	// Identity is the smtp.PlainAuth identity, passed verbatim: there
+	// is no fallback to User. Falling back to User is what broke Brevo
+	// (every send failed with 535 5.7.8).
+	Identity string
 }
 
 // OutboxConfig controls the outbox worker.

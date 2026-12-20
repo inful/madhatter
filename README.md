@@ -282,6 +282,9 @@ for the full reference (what fires when, the unsubscribe flow, the
 | `NOTIFY_CHANNELS` | `email` when email is enabled, otherwise `log` | Comma-separated list of channels that receive notifications: `email` and `log`. The default is never empty — with no channel enabled, every notification is silently dropped. |
 | `NOTIFY_EMAIL_ENABLED` | `false` | When `true`, the email channel is registered. Required for any email delivery. |
 | `NOTIFY_SMTP_HOST` | _none_ | `host:port` of the SMTP server. Required when email is enabled. |
+| `NOTIFY_SMTP_USER` | _(empty)_ | SMTP authentication username. Empty = anonymous relay. |
+| `NOTIFY_SMTP_PASSWORD` | _(empty)_ | SMTP authentication password. |
+| `NOTIFY_SMTP_IDENTITY` | _(empty)_ | `smtp.PlainAuth` identity, passed **verbatim** — there is no fallback to `NOTIFY_SMTP_USER` (the fallback broke Brevo with `535 5.7.8`). Set it only if your provider asks for one. |
 | `NOTIFY_SMTP_FROM` | `MadHatter Rota <noreply@example.com>` | The `From:` address (display name + email). |
 | `NOTIFY_BASE_URL` | `http://localhost:8080` | Used in templates for "view in dashboard" links. |
 | `NOTIFY_PUBLIC_BASE_URL` | _falls back to `NOTIFY_BASE_URL`_ | Externally-visible origin for absolute URLs in emails (one-click unsubscribe links). Should be the public HTTPS host users actually visit. |

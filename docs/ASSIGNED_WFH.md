@@ -45,7 +45,10 @@ is in [`plans/assigned-wfh-plan.md`](../plans/assigned-wfh-plan.md).
 - **You can swap** an Assigned WFH with someone who's on-site that day.
   Pick the teammate from the dropdown; they get a notification and can
   accept or reject. Once accepted, the day is yours on-site and theirs
-  on WFH. The quota is preserved either way.
+  on WFH. Your row is withdrawn, so **your** quota is freed — but the
+  day now counts against **their** voluntary quota: a swap-origin row
+  is a voluntary WFH day for the person who ends up with it. Only
+  system-assigned days (`origin=assigned`) are free of quota.
 - **Your quota does not count Assigned WFHs.** A 2-days-per-period
   voluntary quota stays 2 days. An Assigned WFH shows up in your list
   but doesn't burn your quota.
@@ -79,7 +82,10 @@ When the on-site headcount would exceed the cap, the picker picks the
 2. **Co-presence tiebreaker.** Among members with the same period
    count, the member who has been on-site with the would-be on-site
    cohort most recently goes first. Members who haven't been on-site
-   with the cohort in a while are kept on-site.
+   with the cohort in a while are kept on-site. The cohort is at most
+   **three** people — the first three active members who are neither
+   on leave nor permanently remote. A bigger team is not scored
+   against "no score": the comparison set is those three.
 3. **Alphabetical.** The deterministic tiebreaker.
 
 ## What changes for the rota

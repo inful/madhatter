@@ -57,8 +57,9 @@ func TestReconcileCovers_LeavesTheSwappedCoversAlone(t *testing.T) {
 	require.False(t, cover.IsSwapped)
 
 	// The cover takes part in an accepted swap: the two rows trade
-	// their members and are marked is_swapped=1.
-	target := otherRowOn(t, rows, cover.ID)
+	// their members and are marked is_swapped=1. The other row is on
+	// another day — a swap trades one day for another.
+	target := otherRowOn(t, rows, cover)
 	require.NotNil(t, target, "the swap needs a second row")
 	swapID, err := db.CreateHatSwap(ctx, cover.ID, target.ID, cover.MemberID, target.MemberID)
 	require.NoError(t, err)
@@ -87,12 +88,13 @@ func coverRowOn(t *testing.T, db *database.DB, date string) *database.RotaAssign
 	return nil
 }
 
-// otherRowOn returns the first row in the list that is not the given
-// one, or nil.
-func otherRowOn(t *testing.T, rows []database.RotaAssignment, id string) *database.RotaAssignment {
+// otherRowOn returns the first row in the list that is neither the
+// given row nor a row on the same day, or nil. A swap trades one day
+// for another, so the two sides must be on different days.
+func otherRowOn(t *testing.T, rows []database.RotaAssignment, cover *database.RotaAssignment) *database.RotaAssignment {
 	t.Helper()
 	for i := range rows {
-		if rows[i].ID != id && !rows[i].IsCover {
+		if rows[i].ID != cover.ID && !rows[i].IsCover && rows[i].Date != cover.Date {
 			return &rows[i]
 		}
 	}

@@ -174,6 +174,7 @@ func swapValidationErrorMessage(err error) string {
 		{database.ErrSwapTargetDatePassed, "The target HAT day has already passed and cannot be swapped."},
 		{database.ErrSwapRequesterDateInvalid, "Your assignment date is invalid."},
 		{database.ErrSwapTargetDateInvalid, "The target assignment date is invalid."},
+		{database.ErrSwapSameDate, "A swap trades one HAT day for another: pick a target on a different day."},
 	}
 
 	for _, em := range errorMessages {

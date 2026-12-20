@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,10 +35,12 @@ var (
 	ErrSwapTargetDatePassed        = errors.New("the target HAT day has already passed and cannot be swapped")
 	ErrSwapRequesterDateInvalid    = errors.New("requester assignment date is invalid")
 	ErrSwapTargetDateInvalid       = errors.New("target assignment date is invalid")
+	ErrSwapSameDate                = errors.New("both HAT days are on the same date")
 )
 
 // ValidateSwapAssignments checks that both assignments exist, the requester owns their
-// assignment, the target belongs to a different member, and both dates are in the future.
+// assignment, the target belongs to a different member, both dates are in the future,
+// and the two days are not the same day.
 // It returns the two resolved assignments when all checks pass.
 func (db *DB) ValidateSwapAssignments(ctx context.Context, requesterAssignmentID, targetAssignmentID, requesterMemberID string) (*RotaAssignment, *RotaAssignment, error) {
 	if requesterAssignmentID == targetAssignmentID {
@@ -68,6 +71,14 @@ func (db *DB) ValidateSwapAssignments(ctx context.Context, requesterAssignmentID
 
 	if tgtAssignment.MemberID == reqAssignment.MemberID {
 		return nil, nil, ErrSwapTargetSelf
+	}
+
+	// A swap trades one day for another. Two rows on the same day
+	// would leave the day with two members and no clear duty: the
+	// dashboard's HAT cell shows the cover row and never checks
+	// leave on that branch, so it named somebody who was away.
+	if reqAssignment.Date == tgtAssignment.Date {
+		return nil, nil, ErrSwapSameDate
 	}
 
 	if err = validateSwapAssignmentDates(reqAssignment.Date, tgtAssignment.Date); err != nil {
@@ -148,7 +159,7 @@ func (db *DB) CheckNoOpenSwaps(ctx context.Context, assignmentIDs ...string) err
 // ValidateSwapAssignments; this is the defense in depth at the
 // database boundary. See CreateHatSwap for the rationale.
 func (db *DB) validateCreateHatSwap(ctx context.Context, requesterAssignmentID, targetAssignmentID, requesterMemberID, targetMemberID string) error {
-	if requesterAssignmentID == "" || targetAssignmentID == "" || requesterMemberID == "" || targetMemberID == "" {
+	if !swapFieldsPresent(requesterAssignmentID, targetAssignmentID, requesterMemberID, targetMemberID) {
 		return errors.New("all swap fields are required")
 	}
 	if requesterMemberID == targetMemberID {
@@ -169,7 +180,19 @@ func (db *DB) validateCreateHatSwap(ctx context.Context, requesterAssignmentID, 
 	if tgtAssignment.MemberID != targetMemberID {
 		return errors.New("recorded target member does not own the target assignment")
 	}
+	// A swap trades one day for another: two rows on the same date
+	// would leave the day with two members and no clear duty.
+	if reqAssignment.Date.Format("2006-01-02") == tgtAssignment.Date.Format("2006-01-02") {
+		return ErrSwapSameDate
+	}
 	return nil
+}
+
+// swapFieldsPresent reports whether every field of a new swap row is
+// set. Extracted so validateCreateHatSwap stays under the
+// cyclomatic-complexity cap.
+func swapFieldsPresent(fields ...string) bool {
+	return !slices.Contains(fields, "")
 }
 
 // CreateHatSwap creates a new pending HAT day swap request.

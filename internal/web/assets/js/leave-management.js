@@ -14,6 +14,11 @@
 //   - One Esc listener is attached at module-load time and guarded by
 //     a window-scoped flag so re-renders (e.g. via HTMX) don't stack
 //     duplicate handlers.
+//
+// The functions stay private to this file: the page's buttons carry
+// the data-edit-leave attribute and the delegated listener below
+// calls them. Nothing outside this file calls them, so they are not
+// published on window.
 (function () {
     function showEditModal(id, memberID, startDate, endDate, leaveType) {
         var modal = document.getElementById('editModal');
@@ -41,9 +46,6 @@
             modal.classList.remove('is-active');
         }
     }
-
-    window.showEditModal = showEditModal;
-    window.closeEditModal = closeEditModal;
 
     // Delegated handler for the data-edit-leave action — the per-row
     // Edit button carries the row's id/member/start/end/type as

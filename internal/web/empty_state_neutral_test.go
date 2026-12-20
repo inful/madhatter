@@ -37,12 +37,16 @@ func TestEmptyStates_StayNeutral(t *testing.T) {
 		"the page must show its empty state")
 	assert.Contains(t, body, `class="notification is-info is-light empty-notice"`,
 		"the empty-state notice must carry the marker class")
-	assert.Contains(t, body, ".notification.is-info.is-light.empty-notice",
+
+	// The rules live in the base stylesheet (they used to be inline
+	// in the page).
+	css := readBaseCSS(t)
+	assert.Contains(t, css, ".notification.is-info.is-light.empty-notice",
 		"the stylesheet must keep the empty-state notice neutral")
 	// The festive rule repaints every informational notice green in
 	// December. It has to except the empty ones, or the neutral rule
 	// loses: the festive selector carries four classes and an
 	// element, which outranks the neutral rule's four classes.
-	assert.Contains(t, body, ".notification.is-info.is-light:not(.empty-notice)",
+	assert.Contains(t, css, ".notification.is-info.is-light:not(.empty-notice)",
 		"the festive rule must leave the empty-state notices alone")
 }

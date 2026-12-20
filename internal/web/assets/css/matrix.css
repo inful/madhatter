@@ -43,10 +43,6 @@
     border-bottom-right-radius: 10px;
 }
 
-.mobile-schedule-cards {
-    display: none;
-}
-
 .schedule-matrix-table {
     min-width: 860px;
     margin-bottom: 0;
@@ -90,11 +86,6 @@ a.day-head-link:focus {
     text-decoration: underline;
 }
 
-.day-sub {
-    font-size: 0.76rem;
-    color: #718096;
-}
-
 .day-totals {
     margin-top: 0.25rem;
     display: flex;
@@ -119,12 +110,8 @@ a.day-head-link:focus {
 /* Slightly orange tone for the WFH icon when the column
    has hit the WFH min-onsite floor. The at-work count is
    at (or below) the configured floor, so no more WFH can
-   be approved without breaching the policy. The rule lives
-   outside the mobile media query so the desktop chip turns
-   orange too; the mobile half still wins on the mobile
-   chip via .total-wfh.at-wfh-floor. */
-.wfh-totals.at-wfh-floor,
-.total-wfh.at-wfh-floor {
+   be approved without breaching the policy. */
+.wfh-totals.at-wfh-floor {
     color: #b45309;
     background: #fff4e0;
     border-color: #fcd9a5;
@@ -221,8 +208,7 @@ a.day-head-link:focus {
    colours the chip background so the difference holds when scanning a
    dense matrix. */
 .status-away.conference-leave .status-chip,
-td.status-cell[data-leave-type="conference"] .status-chip,
-.mobile-member-row.status-away[data-leave-type="conference"] .status-chip {
+td.status-cell[data-leave-type="conference"] .status-chip {
     background: #eef4ff;
     border-color: #c7d8ff;
     color: #1d4ed8;
@@ -232,21 +218,6 @@ td.status-cell[data-leave-type="conference"] .status-chip,
     background: #f8fafc;
     border-color: #e2e8f0;
     color: #64748b;
-}
-
-/* Pending proposal: the leave has been asked for but nobody has
-   decided yet. A dashed amber border says "not real yet" without
-   needing a label on every cell. */
-.status-proposed .status-chip {
-    background: #fffbeb;
-    border: 1px dashed #fcd34d;
-    color: #92400e;
-}
-
-/* The on-site count of a day that the pending proposals would take
-   under the floor. */
-.day-totals .at-floor {
-    color: #b91c1c;
 }
 
 .assignment-chip {

@@ -93,6 +93,30 @@ func TestDayRolloverJS_HasReloadHook(t *testing.T) {
 		"day-rollover.js must guard the reload behind a day-mismatch check (otherwise every visibility event reloads the page)")
 }
 
+// TestDayRolloverJS_DoesNotReloadOverUserInput pins that the
+// day-rollover reload does not throw away what the user typed.
+//
+// The reload is a blunt instrument: it re-runs the page
+// server-side, which is exactly what a stale tab needs, but it also
+// discards a half-filled form. A member filling in the leave form at
+// 23:50 and unlocking the laptop at 00:05 lost the whole form.
+//
+// The guard compares each field's current value with the value it
+// was rendered with: a field the user has not touched compares
+// equal, a field the user has typed into does not.
+func TestDayRolloverJS_DoesNotReloadOverUserInput(t *testing.T) {
+	body := readAppJS(t, &dayRolloverJS, "assets/js/day-rollover.js")
+
+	assert.Contains(t, body, "defaultValue",
+		"day-rollover.js must compare a field's current value with the value it was rendered with")
+	assert.Contains(t, body, "defaultChecked",
+		"day-rollover.js must compare a checkbox's current state with the state it was rendered with")
+	assert.Contains(t, body, "defaultSelected",
+		"day-rollover.js must read a select's rendered value from its selected option")
+	assert.Contains(t, body, "location.reload",
+		"day-rollover.js must still reload when the day changed and nothing was typed")
+}
+
 // readAppJS loads a vendored JS source from a go:embed FS so
 // the regex checks above can scan it directly. The other
 // fun-effects_birthday_test.go file inlines its own embed +

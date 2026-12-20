@@ -1370,14 +1370,6 @@ func TestDashboard_FullTeamOnSite_BannerAndMatrixBadge(t *testing.T) {
 	assert.Contains(t, body, `class="full-team-badge"`,
 		"the today column header must render the .full-team-badge chip")
 
-	// Mobile variant: the day card carries the chip in the
-	// topline; pin both class names so a future refactor that
-	// drops one would fail.
-	assert.Contains(t, body, "mobile-day-card-full-team",
-		"the mobile day card must carry the .mobile-day-card-full-team border class")
-	assert.Contains(t, body, "mobile-full-team-badge",
-		"the mobile day card must carry the .mobile-full-team-badge chip")
-
 	// And the non-full-team column must NOT carry the badge
 	// (today is full team, tomorrow is not — only today's
 	// column should have the chip, exactly once).

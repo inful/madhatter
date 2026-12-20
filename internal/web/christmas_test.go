@@ -2,6 +2,8 @@ package web
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -150,14 +152,24 @@ func TestChristmasTheme_UnparseableDateFallsBackToServerClock(t *testing.T) {
 // TestChristmasTheme_SantaHatRulePresent pins the festive hat.
 // FontAwesome Free ships no Santa-hat glyph, so the fa-hat-wizard
 // ::before pseudo-element is replaced by an inline SVG of one. The
-// rule lives in the base template's festive CSS block, so it is
-// present on every page — but only applies while the body carries
-// the .is-christmas class.
+// rule lives in the base stylesheet's festive block, so it reaches
+// every page — but only applies while the body carries the
+// .is-christmas class.
+//
+// The rule moved out of the base template's inline <style> block
+// into /static/css/base.css, so the test reads the stylesheet
+// instead of the rendered page.
 func TestChristmasTheme_SantaHatRulePresent(t *testing.T) {
 	body := renderBaseForChristmas(t, "2026-12-01")
 
-	assert.Contains(t, body, "body.is-christmas .fa-hat-wizard::before",
+	assert.Contains(t, body, "/static/css/base.css",
+		"the base template must link the stylesheet that carries the festive rules")
+
+	css, err := os.ReadFile(filepath.Join("assets", "css", "base.css"))
+	require.NoError(t, err)
+
+	assert.Contains(t, string(css), "body.is-christmas .fa-hat-wizard::before",
 		"the festive CSS must swap the top hat for a Santa hat")
-	assert.Contains(t, body, "data:image/svg+xml",
+	assert.Contains(t, string(css), "data:image/svg+xml",
 		"the Santa hat must be an inline SVG — FontAwesome has no Santa-hat glyph")
 }

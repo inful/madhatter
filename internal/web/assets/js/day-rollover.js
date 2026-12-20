@@ -35,6 +35,16 @@
 //     tab on a new day, show the new day. Reload is the
 //     simplest reliable way to honor that.
 //
+// When the reload is skipped:
+//   - A reload throws away whatever the user has typed. A member
+//     filling in the leave form at 23:50 and unlocking the laptop
+//     at 00:05 would lose the whole form. So when the page holds
+//     input the user entered, the reload is skipped: a stale
+//     banner is a smaller problem than a lost form, and the user
+//     can refresh when they are ready. A field the user has not
+//     touched still compares equal to the value it was rendered
+//     with, so the check is cheap and silent.
+//
 // Why not a `setInterval` polling the server: visibilitychange
 // fires when the tab becomes visible (browser tab switch,
 // laptop lid open, sleep wake), which is exactly the user's
@@ -84,6 +94,41 @@
         return new Date().toISOString().slice(0, 10);
     }
 
+    // hasUserInput reports whether the user has entered something
+    // into a form field. A field compares equal to the value it
+    // was rendered with until it is touched, so this stays silent
+    // on a page the user has only read.
+    function hasUserInput() {
+        var fields = document.querySelectorAll('input, textarea, select');
+        for (var i = 0; i < fields.length; i++) {
+            var field = fields[i];
+            if (field.value !== renderedValue(field) ||
+                field.checked !== field.defaultChecked) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // renderedValue returns the value a field was rendered with. For
+    // an input or a textarea that is the defaultValue; for a select
+    // it is the value of the option carrying the selected attribute
+    // (or the first option, when none does) — a select's own
+    // defaultValue is undefined in Chrome when no option is marked
+    // as selected, which would make every select look edited.
+    function renderedValue(field) {
+        if (field.tagName !== 'SELECT') {
+            return field.defaultValue;
+        }
+        var options = field.options;
+        for (var i = 0; i < options.length; i++) {
+            if (options[i].defaultSelected) {
+                return options[i].value;
+            }
+        }
+        return options.length ? options[0].value : '';
+    }
+
     function onVisibilityChange() {
         if (document.visibilityState !== 'visible') {
             return;
@@ -92,7 +137,12 @@
             // The captured day is in the past (the user kept
             // the tab open across midnight, or laptop woke from
             // sleep on a new day, or the system clock jumped).
-            // Reload so the dashboard reflects the new day.
+            // Reload so the dashboard reflects the new day — unless
+            // the user has something typed in, which the reload
+            // would throw away.
+            if (hasUserInput()) {
+                return;
+            }
             window.location.reload();
         }
     }

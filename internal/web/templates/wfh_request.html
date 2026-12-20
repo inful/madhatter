@@ -4,7 +4,7 @@
 
 {{define "wfh_request_styles"}}
 <style>
-/* Hide the inactive period banner. The inline script toggles this
+/* Hide the inactive period banner. The page's script toggles this
    class on the current-period banner based on the selected date's
    period bounds. */
 .wfh-period-banner { display: none; }
@@ -13,72 +13,15 @@
 {{end}}
 
 {{define "wfh_request_scripts"}}
-<script>
-// wfhRequestForm wires up the date input so the quota banner always
-// reflects the period the user is requesting for, not always the
-// current period. Pre-renders both period banners server-side and
-// swaps visibility client-side. Disables the submit button when the
-// selected period is exhausted or the date is a holiday.
-(function() {
-    const dateInput = document.getElementById('date');
-    const submit = document.getElementById('wfh-submit');
-    const help = document.getElementById('wfh-disabled-help');
-    if (!dateInput || !submit || !help) { return; }
-
-    const banners = Array.from(document.querySelectorAll('.wfh-period-banner'));
-    const todayPeriod = document.getElementById('wfh-period-today');
-    const nextPeriod = document.getElementById('wfh-period-next');
-
-    function bannerFor(date) {
-        if (!date) { return null; }
-        if (todayPeriod && todayPeriod.dataset.periodEnd >= date &&
-            todayPeriod.dataset.periodStart <= date) {
-            return todayPeriod;
-        }
-        if (nextPeriod && nextPeriod.dataset.periodStart <= date &&
-            nextPeriod.dataset.periodEnd > date) {
-            return nextPeriod;
-        }
-        return null;
-    }
-
-    function apply(date) {
-        banners.forEach(b => b.classList.remove('is-active'));
-        const banner = bannerFor(date);
-        if (banner) {
-            banner.classList.add('is-active');
-            const remaining = parseInt(banner.dataset.remaining, 10);
-            submit.disabled = remaining <= 0;
-            if (remaining <= 0) {
-                help.textContent = 'You have used your full quota for this period (' +
-                    banner.dataset.periodStart + ' – ' + banner.dataset.periodEnd +
-                    '). Pick a date in a later period or ask an admin to override.';
-            } else {
-                help.textContent = '';
-            }
-        } else {
-            // Date is outside both the current and next period
-            // (e.g. 2+ periods out, or before today). bannerFor
-            // returns null, so without this default branch the
-            // submit button would stay stuck in its server-rendered
-            // state. The server-side CheckQuota is the
-            // authoritative guard for actual quota exhaustion;
-            // default to enabled here so the form is usable for
-            // dates beyond the next period.
-            submit.disabled = false;
-            help.textContent = '';
-        }
-    }
-
-    dateInput.addEventListener('change', function() {
-        apply(this.value);
-    });
-    // Also pre-apply on initial load so a deep-link ?date=… picks
-    // the right banner; renderWFHRequestFormAt sets .SelectedDate
-    // into the input value before this script runs.
-    apply(dateInput.value);
-})();
-</script>
+{{/*
+    The quota banner and the Submit button are driven by a script.
+    It used to be an inline <script> block here, which the page's
+    strict CSP (script-src 'self') refused to run: the Submit button
+    stayed grey for ever and the next-period banner never appeared.
+    The script now lives in internal/web/assets/js/wfh-request.js
+    and is loaded like every other page script.
+*/}}
+<script src="/static/js/wfh-request.js"></script>
 {{end}}
 
 {{define "wfh_request_title"}}Request Work From Home{{end}}

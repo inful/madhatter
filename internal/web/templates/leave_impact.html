@@ -2,7 +2,14 @@
 {{/* The impact strip: one row per business day of the proposed
      range, showing the on-site headcount, what the request would do
      to it, the floor the team keeps, and the verdict. Advisory only —
-     it never blocks anything. */}}
+     it never blocks anything.
+
+     One copy, two callers: the leave form's HTMX preview and the
+     admin's approval queue. The queue renders this fragment with
+     its own row's days, so the two can never drift apart. The
+     EmptyMessage key carries the caller's wording for the
+     no-business-days case; without it the fragment's own hint is
+     used. */}}
 {{if .Days}}
 <table class="table is-narrow is-size-7 leave-impact-table">
     <caption class="is-sr-only">On-site headcount for the proposed leave dates</caption>
@@ -36,6 +43,6 @@
     </tbody>
 </table>
 {{else}}
-<p class="has-text-grey">Pick a start and end date to see the on-site impact.</p>
+<p class="has-text-grey">{{if .EmptyMessage}}{{.EmptyMessage}}{{else}}Pick a start and end date to see the on-site impact.{{end}}</p>
 {{end}}
 {{end}}

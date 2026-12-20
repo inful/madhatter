@@ -361,10 +361,12 @@ func TestPageHeader_HeadingIsReasonablySized(t *testing.T) {
 	// The CSS must target the new selector. Without this, a CSS
 	// regression (e.g. someone renames the class but forgets to
 	// update the style block) would re-introduce the oversized
-	// heading silently.
-	assert.Contains(t, body, ".page-header .title.is-3",
+	// heading silently. The rules live in the base stylesheet
+	// (they used to be inline in the page).
+	css := readBaseCSS(t)
+	assert.Contains(t, css, ".page-header .title.is-3",
 		"page-header CSS must scope the size override to .title.is-3")
-	assert.NotContains(t, body, ".page-header .title.is-2",
+	assert.NotContains(t, css, ".page-header .title.is-2",
 		"page-header CSS must not still scope the old .title.is-2 selector — the size override is gone")
 }
 
@@ -754,6 +756,16 @@ func readSharedMatrixCSS(t *testing.T) string {
 	t.Helper()
 
 	css, err := os.ReadFile(filepath.Join("assets", "css", "matrix.css"))
+	require.NoError(t, err)
+	return string(css)
+}
+
+// readBaseCSS reads the base stylesheet — the app's chrome and the
+// festive theme, loaded by every page.
+func readBaseCSS(t *testing.T) string {
+	t.Helper()
+
+	css, err := os.ReadFile(filepath.Join("assets", "css", "base.css"))
 	require.NoError(t, err)
 	return string(css)
 }
@@ -1282,6 +1294,13 @@ func TestTemplatesHaveAccessibleTables(t *testing.T) {
 // internal/web/templates/ and fails on any inline handler attribute
 // so the regression is caught at `go test` time, not in production.
 //
+// It also fails on a <script> element with no src: an inline script
+// block is CSP-blocked exactly like an inline handler, and the
+// browser only says so in the console — the feature it drove simply
+// stops working. The WFH request form shipped one (the quota-banner
+// script that re-enables the Submit button), and the page looked
+// fine: the button stayed grey and nobody could submit.
+//
 // The check is at the source level rather than the rendered-output
 // level because Go templates don't add inline handler attributes
 // during rendering — if it's not in the source, it won't be in the
@@ -1319,6 +1338,10 @@ func TestTemplatesHaveNoInlineEventHandlers(t *testing.T) {
 	entries, err := os.ReadDir(root)
 	require.NoError(t, err, "reading templates directory")
 
+	// A <script> element. The tag's attributes are checked for a
+	// src: a tag without one is an inline script block.
+	scriptTag := regexp.MustCompile(`(?i)<script\b[^>]*>`)
+
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".html") {
 			continue
@@ -1329,9 +1352,14 @@ func TestTemplatesHaveNoInlineEventHandlers(t *testing.T) {
 		require.NoError(t, err, "reading %s", path)
 
 		body := string(contents)
+		// Comments are masked out before the scan: a comment that
+		// mentions a tag or an attribute ("move this to an inline
+		// <script> block") is prose, not markup, and must not
+		// trip the scanner.
+		scanned := maskCommentBodies(body)
 		// Lowercase the file before scanning so we catch onclick=,
 		// ONCLICK=, and OnClick= uniformly.
-		lower := strings.ToLower(body)
+		lower := strings.ToLower(scanned)
 		for _, attr := range forbidden {
 			if !strings.Contains(lower, attr) {
 				continue
@@ -1345,7 +1373,341 @@ func TestTemplatesHaveNoInlineEventHandlers(t *testing.T) {
 				path, line, attr,
 			)
 		}
+
+		// A <script> element with no src is an inline script block,
+		// which the same CSP blocks. The external-file pattern is
+		// the one the other eight JS files already use: the script
+		// lives under internal/web/assets/js/ and the template
+		// loads it with <script src="/static/js/....js">.
+		for _, loc := range scriptTag.FindAllStringIndex(scanned, -1) {
+			tag := scanned[loc[0]:loc[1]]
+			if strings.Contains(strings.ToLower(tag), "src=") {
+				continue
+			}
+			line := 1 + strings.Count(body[:loc[0]], "\n")
+			t.Errorf(
+				"%s line %d: inline <script> block is CSP-blocked (script-src 'self'). Move the code to internal/web/assets/js/ and load it with <script src=\"/static/js/<file>.js\">. See internal/web/assets/js/common.js for the pattern.",
+				path, line,
+			)
+		}
 	}
+}
+
+// maskCommentBodies replaces the text inside the templates' two
+// comment forms ({{/* ... */}} and <!-- ... -->) with spaces. The
+// length and the newlines are preserved, so the offsets (and the
+// line numbers the failures report) still point at the right line.
+//
+// A comment is prose: it can name a tag or an attribute without
+// shipping one, and the scanners above must not read it as markup.
+func maskCommentBodies(s string) string {
+	for _, re := range []*regexp.Regexp{
+		regexp.MustCompile(`(?s)<!--(.*?)-->`),
+		regexp.MustCompile(`(?s)\{\{/\*(.*?)\*/\}\}`),
+	} {
+		matches := re.FindAllStringSubmatchIndex(s, -1)
+		if len(matches) == 0 {
+			continue
+		}
+		var b strings.Builder
+		prev := 0
+		for _, m := range matches {
+			b.WriteString(s[prev:m[2]])
+			b.WriteString(maskRunes(s[m[2]:m[3]]))
+			prev = m[3]
+		}
+		b.WriteString(s[prev:])
+		s = b.String()
+	}
+	return s
+}
+
+// maskRunes blanks every character except the newlines.
+func maskRunes(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' {
+			return '\n'
+		}
+		return ' '
+	}, s)
+}
+
+// TestDashboard_RendersTheScheduleMatrixOnce pins that the
+// dashboard renders the schedule matrix ONCE.
+//
+// The page used to emit the same 10-day × N-member matrix twice: once
+// as a set of per-day cards (hidden on desktop, shown on a phone)
+// and once as the table. The copy the browser threw away was still
+// in the HTML: 31 KB of markup for a two-member team, and the matrix
+// grows with the team — about a megabyte of HTML for thirty people.
+//
+// The table is the survivor: it already lives in a horizontally
+// scrollable wrapper with a fade affordance (matrix.css), so the
+// phone scrolls it like every other table on the page.
+//
+// The assertion counts the status chip each cell renders: one per
+// cell, so a duplicated copy shows up as twice the count.
+func TestDashboard_RendersTheScheduleMatrixOnce(t *testing.T) {
+	mockDB := &database.DB{}
+	handler, err := NewHandler(mockDB, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
+	require.NoError(t, err)
+
+	matrix := scheduleMatrix{
+		Days: []scheduleMatrixDay{
+			{DateISO: "2026-09-07", DateDisplay: "Mon 7 Sep", IsToday: true, AtWorkCount: 1},
+			{DateISO: "2026-09-08", DateDisplay: "Tue 8 Sep", AtWorkCount: 1},
+		},
+		Rows: []scheduleMatrixRow{
+			{Member: database.TeamMember{Name: "Alice"}, Cells: []scheduleMatrixCell{
+				{Status: "onsite", Label: "On-site"},
+				{Status: "onsite", Label: "On-site"},
+			}},
+		},
+	}
+
+	data := map[string]any{
+		"User":               map[string]any{"Email": "alice@example.com", "Name": "Alice"},
+		"IsAdmin":            false,
+		"Template":           "dashboard",
+		"ScheduleMatrix":     matrix,
+		"TodayIsBusinessDay": true,
+	}
+
+	w := httptest.NewRecorder()
+	require.NoError(t, handler.tmpl.ExecuteTemplate(w, "dashboard.html", data))
+	body := w.Body.String()
+
+	// Two days, one member: two cells, two chips.
+	assert.Equal(t, 2, strings.Count(body, `<span class="status-chip">`),
+		"the schedule matrix must be rendered once — a second copy doubles every cell")
+	assert.NotContains(t, body, "mobile-schedule-cards",
+		"the per-day card copy of the matrix must be gone")
+}
+
+// TestPagesShipNoInlineCSS pins the stylesheet split: the app's CSS
+// lives in files under /static/css/ so the browser can cache it, and
+// the pages ship none of it inline.
+//
+// The base template used to inline ~16 KB of CSS on every page (of
+// which ~6 KB was the December-only theme, dead for 335 days a
+// year) and the dashboard inlined its own block on top. The HTML
+// responses carry no Cache-Control, so that CSS was re-downloaded on
+// every navigation.
+//
+// The festive theme moved into base.css with the rest: it is still
+// gated by the .is-christmas class the base template adds while the
+// festive window is open, so it only paints in December.
+func TestPagesShipNoInlineCSS(t *testing.T) {
+	mockDB := &database.DB{}
+	handler, err := NewHandler(mockDB, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
+	require.NoError(t, err)
+
+	data := map[string]any{
+		"User":     map[string]any{"Email": "alice@example.com", "Name": "Alice"},
+		"IsAdmin":  false,
+		"Template": "dashboard",
+		"Today":    "2026-07-01",
+	}
+
+	w := httptest.NewRecorder()
+	require.NoError(t, handler.tmpl.ExecuteTemplate(w, "dashboard.html", data))
+	body := w.Body.String()
+
+	assert.NotContains(t, body, "<style",
+		"the dashboard must not ship inline CSS — it belongs in a cacheable file")
+	assert.Contains(t, body, `<link rel="stylesheet" href="/static/css/base.css">`,
+		"the base template's CSS must be a linked stylesheet")
+	assert.Contains(t, body, `<link rel="stylesheet" href="/static/css/dashboard.css">`,
+		"the dashboard's CSS must be a linked stylesheet")
+
+	// The festive theme moved into base.css with the rest of the
+	// app's CSS. It is still scoped to the .is-christmas class, so
+	// it only paints while the festive window is open.
+	css := readBaseCSS(t)
+	assert.Contains(t, css, "body.is-christmas .fa-hat-wizard::before",
+		"the festive theme must still be in the stylesheet")
+	assert.Contains(t, css, "body.is-christmas",
+		"the festive theme must stay scoped to the .is-christmas body class")
+}
+
+// TestModalScriptsDoNotExportDeadGlobals pins that the two modal
+// scripts do not publish their functions on window.
+//
+// team.js and leave-management.js each assigned window.showEditModal
+// and window.closeEditModal. Nothing in the repository calls them:
+// the templates use the delegated data-edit-team / data-edit-leave
+// attributes, and the pages' own buttons (the Cancel button, the
+// X) use data-close-modal, which common.js handles. The globals
+// were the pre-CSP pattern, left over.
+func TestModalScriptsDoNotExportDeadGlobals(t *testing.T) {
+	for _, name := range []string{"team.js", "leave-management.js"} {
+		t.Run(name, func(t *testing.T) {
+			//nolint:gosec // G304: the file name comes from the fixed list above, not from user input.
+			body, err := os.ReadFile(filepath.Join("assets", "js", name))
+			require.NoError(t, err)
+
+			assert.NotContains(t, string(body), "window.showEditModal",
+				"%s must not publish window.showEditModal — nothing calls it", name)
+			assert.NotContains(t, string(body), "window.closeEditModal",
+				"%s must not publish window.closeEditModal — nothing calls it", name)
+		})
+	}
+}
+
+// TestLeaveQueueRendersTheSharedImpactFragment pins that the
+// approval queue and the leave form share ONE copy of the impact
+// strip.
+//
+// The advisory impact table (the on-site headcount for each day of
+// the range, the floor, and the verdict) exists in two hand-kept
+// copies — leave_impact.html and leave_queue.html — and they had
+// already drifted: the caption said "proposed leave dates" in one
+// and "requested dates" in the other, and the empty state said two
+// different things. The queue now renders the shared fragment.
+func TestLeaveQueueRendersTheSharedImpactFragment(t *testing.T) {
+	body, err := os.ReadFile(filepath.Join("templates", "leave_queue.html"))
+	require.NoError(t, err)
+
+	assert.Contains(t, string(body), `{{template "leave_impact.html"`,
+		"the queue must render the shared impact fragment")
+	assert.NotContains(t, string(body), "<table",
+		"the queue must not restate the impact table — one copy lives in leave_impact.html")
+}
+
+// TestMatrixCSSHasNoDeadRules pins that the shared stylesheet
+// carries no rule nothing emits.
+//
+// The rules the mobile card copy of the schedule matrix needed died
+// with the copy itself: the per-day cards are gone, so nothing emits
+// .mobile-schedule-cards, .mobile-member-row or .total-wfh.
+//
+// Three more were left over from earlier revisions: .day-sub (the
+// day header has no sub-line), .status-proposed .status-chip (the
+// matrix emits status-onsite / -wfh / -wfh-admin / -away / -none)
+// and .day-totals .at-floor (the template emits at-wfh-floor).
+func TestMatrixCSSHasNoDeadRules(t *testing.T) {
+	css := readSharedMatrixCSS(t)
+
+	dead := []string{
+		".mobile-schedule-cards",
+		".mobile-member-row",
+		".total-wfh",
+		".day-sub",
+		".status-proposed",
+		".at-floor",
+	}
+	var found []string
+	for _, rule := range dead {
+		if strings.Contains(css, rule) {
+			found = append(found, rule)
+		}
+	}
+	assert.Empty(t, found,
+		"the shared stylesheet must not carry dead rules — nothing emits them: %v", found)
+}
+
+// TestDestructiveAdminActionsAreConfirmed pins the confirmation
+// gate on the admin actions that destroy data.
+//
+// The app's only confirmation mechanism is the data-confirm
+// attribute on a <form>: common.js listens for the submit and asks
+// window.confirm() before letting the form through. Six actions use
+// it (delete a member, delete leave, withdraw WFH, unmark WFH, purge
+// the past periods, delete a swap). Three that are just as
+// irreversible did not:
+//
+//   - "Regenerate from scratch" on /schedule/generate deletes every
+//     assignment in the range and rebuilds it: every HAT day changes
+//     hands and the covers made for approved leave are gone.
+//   - "Deny" on a pending user deletes the user row outright (the
+//     neighboring "Deactivate" is reversible, so Deny is the
+//     sharper edge).
+//   - "Delete stale subscriptions" bulk-deletes other members'
+//     feed rows.
+//
+// Source-level scan: the attribute lives in the form tag, and the
+// templates don't add attributes during rendering.
+func TestDestructiveAdminActionsAreConfirmed(t *testing.T) {
+	cases := []struct {
+		file   string
+		action string
+		why    string
+	}{
+		{
+			file:   "schedule_generate.html",
+			action: "/schedule/generate",
+			why:    "regenerating the schedule deletes every assignment in the range",
+		},
+		{
+			file:   "team.html",
+			action: "/team/users/{{.ID}}/deny",
+			why:    "denying a pending user deletes the user row",
+		},
+		{
+			file:   "calendar_subscriptions.html",
+			action: "/calendar/subscriptions/cleanup",
+			why:    "the cleanup deletes other members' subscription rows",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.file, func(t *testing.T) {
+			body, err := os.ReadFile(filepath.Join("templates", tc.file))
+			require.NoError(t, err)
+
+			formTag := regexp.MustCompile(`(?s)<form[^>]*action="` + regexp.QuoteMeta(tc.action) + `"[^>]*>`)
+			tag := formTag.FindString(string(body))
+			require.NotEmpty(t, tag,
+				"%s must have a form posting to %s", tc.file, tc.action)
+
+			assert.Contains(t, tag, "data-confirm=",
+				"%s: the form posting to %s must ask for confirmation — %s",
+				tc.file, tc.action, tc.why)
+		})
+	}
+}
+
+// TestWFHRequestPage_LoadsTheQuotaBannerScript pins the WFH
+// request page's client-side behavior to an external script.
+//
+// The page's quota banner and Submit button are driven by a small
+// script: it swaps the "this period" / "next period" banner when the
+// date picker changes and re-enables the Submit button when the
+// selected date is not a holiday. The button renders disabled for a
+// weekend or a public holiday (the server knows the date is a
+// holiday), so the script is the only thing that can enable it again
+// — with the script blocked by the CSP, a member who picked a
+// working day could never submit.
+//
+// The script must therefore live in internal/web/assets/js/ and be
+// loaded with a src — the pattern every other page script uses.
+func TestWFHRequestPage_LoadsTheQuotaBannerScript(t *testing.T) {
+	mockDB := &database.DB{}
+	handler, err := NewHandler(mockDB, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
+	require.NoError(t, err)
+
+	data := map[string]any{
+		"User":     map[string]any{"Email": "alice@example.com", "Name": "Alice"},
+		"IsAdmin":  false,
+		"Template": "wfh_request",
+		"Today":    "2026-08-10",
+	}
+
+	w := httptest.NewRecorder()
+	require.NoError(t, handler.tmpl.ExecuteTemplate(w, "wfh_request.html", data))
+	body := w.Body.String()
+
+	assert.Contains(t, body, `<script src="/static/js/wfh-request.js">`,
+		"the WFH request page must load its quota-banner script from /static/js")
+
+	// The script itself must carry the banner logic — a stub file
+	// would load cleanly and do nothing.
+	script, err := os.ReadFile(filepath.Join("assets", "js", "wfh-request.js"))
+	require.NoError(t, err, "the WFH request script must live in internal/web/assets/js/")
+	assert.Contains(t, string(script), "wfh-period-next",
+		"the WFH request script must swap the next-period banner")
+	assert.Contains(t, string(script), "wfh-submit",
+		"the WFH request script must re-enable the submit button")
 }
 
 // TestDashboard_AdminMarkedWFHChip_RendersIsLinkClass pins the
@@ -1773,38 +2135,15 @@ func TestDashboard_ChairsRow_RespectsPresenceSnapshotAtRender(t *testing.T) {
 // The fix defaults to enabled in that branch because the
 // server-side CheckQuota is the authoritative guard.
 //
-// The test exercises the JS branch via the actual template
-// execution: render wfh_request.html with banners present and a
-// date input value outside both periods, then assert the inline
-// script is wired to enable the button in the default branch.
-// (Full JS execution via a real DOM is out of scope; the
-// assertion pins the script source so a future drift that drops
-// the default branch fails loudly here.)
+// The test pins the script source: it used to live inline in
+// wfh_request.html, where the CSP blocked it, and now lives in
+// internal/web/assets/js/wfh-request.js. (Full JS execution via a
+// real DOM is out of scope; the assertion pins the script source so
+// a future drift that drops the default branch fails loudly here.)
 func TestWFHRequestForm_JSApplyDefaultsToEnabledWhenNoBanner(t *testing.T) {
-	mockDB := &database.DB{}
-	handler, err := NewHandler(mockDB, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
-	require.NoError(t, err)
-
-	data := map[string]any{
-		"User":           map[string]any{"Email": "alice@example.com", "Name": "Alice"},
-		"IsAdmin":        false,
-		"Template":       "wfh_request",
-		"Today":          "2026-09-04",
-		"SelectedDate":   "2026-09-04",
-		"MaxRequestDate": "2026-11-30",
-		"Quota": map[string]any{
-			"PeriodStart": "2026-08-31",
-			"PeriodEnd":   "2026-09-06",
-			"Used":        2,
-			"Remaining":   0,
-		},
-		"QuotaExhausted":        true,
-		"SelectedDateIsHoliday": false,
-	}
-
-	w := httptest.NewRecorder()
-	require.NoError(t, handler.tmpl.ExecuteTemplate(w, "wfh_request.html", data))
-	body := w.Body.String()
+	script, err := os.ReadFile(filepath.Join("assets", "js", "wfh-request.js"))
+	require.NoError(t, err, "the WFH request script must live in internal/web/assets/js/")
+	body := string(script)
 
 	// The default branch must reset submit.disabled to false
 	// and clear the help text when bannerFor returns null. Pin

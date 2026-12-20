@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -194,15 +195,10 @@ func MiddlewareWithKey(limiter *Limiter, keyFunc func(*http.Request) string, nex
 	})
 }
 
-// MiddlewareFactory is the chi-compatible middleware form: it takes
-// the limiter at construction time and returns the
-// (http.Handler) -> http.Handler shape chi.Use / chi.With expects.
-func MiddlewareFactory(limiter *Limiter) func(http.Handler) http.Handler {
-	return MiddlewareFactoryWithKey(limiter, ClientKey)
-}
-
-// MiddlewareFactoryWithKey is MiddlewareFactory with a caller-supplied
-// key function (see MiddlewareWithKey).
+// MiddlewareFactoryWithKey is the chi-compatible middleware form: it
+// takes the limiter and the key function at construction time and
+// returns the (http.Handler) -> http.Handler shape chi.Use / chi.With
+// expects.
 func MiddlewareFactoryWithKey(limiter *Limiter, keyFunc func(*http.Request) string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return MiddlewareWithKey(limiter, keyFunc, next)
@@ -224,9 +220,52 @@ func ClientKeyFromAddr(remoteAddr string) string {
 	return host
 }
 
-// ClientKey derives the bucket key for a request. Wraps
-// ClientKeyFromAddr. The existing tests assert this helper, so the
-// indirection is here rather than replacing the call sites.
-func ClientKey(r *http.Request) string {
+// ClientKeyFromRequest derives the bucket key for a request, keyed on
+// the client rather than on the socket peer.
+//
+// The app runs behind a TLS-terminating proxy (AUTH_SETUP.md), so
+// every request arrives from the proxy's address: a per-peer limit is
+// then one shared bucket that any single client can drain for
+// everybody. When the proxy reports the client IP, that is the key;
+// the peer address is the fallback for a direct connection.
+//
+// The forwarded headers are trusted the way the rest of the app trusts
+// them (see auth.IsSecureRequest): a header only the proxy in front
+// of the server sets.
+func ClientKeyFromRequest(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if ip := forwardedClientIP(r); ip != "" {
+		return ip
+	}
 	return ClientKeyFromAddr(r.RemoteAddr)
+}
+
+// forwardedClientIP returns the client address the proxy reports: the
+// first hop of X-Forwarded-For, or the `for=` parameter of the
+// RFC 7239 Forwarded header.
+func forwardedClientIP(r *http.Request) string {
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		first, _, _ := strings.Cut(xff, ",")
+		if ip := strings.TrimSpace(first); ip != "" {
+			return ip
+		}
+	}
+	return forwardedFor(r.Header.Get("Forwarded"))
+}
+
+// forwardedFor returns the `for=` parameter of the first Forwarded
+// header element ("for=192.0.2.43;proto=https"). It returns "" when
+// the element carries none.
+func forwardedFor(value string) string {
+	first, _, _ := strings.Cut(value, ",")
+	for part := range strings.SplitSeq(first, ";") {
+		key, val, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if !ok || !strings.EqualFold(strings.TrimSpace(key), "for") {
+			continue
+		}
+		return strings.Trim(strings.TrimSpace(val), `"`)
+	}
+	return ""
 }

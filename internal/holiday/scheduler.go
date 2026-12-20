@@ -21,6 +21,10 @@ const (
 	// process hostage: on timeout the fetch is abandoned, the store
 	// stays empty and the periodic fetcher takes over.
 	initialFetchTimeout = 10 * time.Second
+
+	// manualFetchTimeout bounds a fetch that an operator asked for.
+	// It matches the iCal client's own timeout.
+	manualFetchTimeout = 30 * time.Second
 )
 
 // Scheduler manages the background job for fetching holidays from iCal URLs.
@@ -166,7 +170,14 @@ func (s *Scheduler) ForceFetch(ctx context.Context) error {
 	s.mu.RUnlock()
 
 	s.wg.Go(func() {
-		s.runFetch(ctx)
+		// The fetch runs after the request that asked for it has
+		// returned, so it must not carry that request's context:
+		// net/http cancels it the moment the handler is done, and the
+		// fetch would die with it — the admin would be told the
+		// refresh was under way while nothing was refreshed.
+		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), manualFetchTimeout)
+		defer cancel()
+		s.runFetch(fetchCtx)
 	})
 
 	return nil

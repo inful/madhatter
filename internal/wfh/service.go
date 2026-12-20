@@ -1694,12 +1694,15 @@ func (s *Service) prioritisePending(ctx context.Context, date string, pending []
 	endStr := end.Format("2006-01-02")
 
 	items := make([]pendingWithUsage, 0, len(pending))
+	// One query for the whole team: the sort needs each member's
+	// used-day count, and asking per request was one query per
+	// pending request.
+	usedByMember, err := s.db.CountVoluntaryWFHDaysByMemberInPeriod(ctx, startStr, endStr)
+	if err != nil {
+		return nil, err
+	}
 	for i := range pending {
-		used, err := s.db.GetWFHRequestsVoluntaryInPeriod(ctx, pending[i].MemberID, startStr, endStr)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, pendingWithUsage{req: pending[i], usedDays: len(used)})
+		items = append(items, pendingWithUsage{req: pending[i], usedDays: usedByMember[pending[i].MemberID]})
 	}
 
 	sort.SliceStable(items, func(i, j int) bool {

@@ -62,6 +62,11 @@ type Querier interface {
 	CountLeaveProposalsByStatus(ctx context.Context, status string) (int64, error)
 	CountPendingSwapsForMember(ctx context.Context, targetMemberID string) (int64, error)
 	CountPendingUsers(ctx context.Context) (int64, error)
+	// How many voluntary days each member has used in the period, in one
+	// query. The settlement's priority sort needs this count for every
+	// pending request; asking per member was one query per request.
+	//
+	CountVoluntaryWFHDaysByMemberInPeriod(ctx context.Context, arg CountVoluntaryWFHDaysByMemberInPeriodParams) ([]CountVoluntaryWFHDaysByMemberInPeriodRow, error)
 	CountWFHRequestsBefore(ctx context.Context, julianday interface{}) (int64, error)
 	CreateAPIToken(ctx context.Context, arg CreateAPITokenParams) (sql.Result, error)
 	// Inserts an already-active user. Used by test fixtures and the

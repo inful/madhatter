@@ -445,6 +445,35 @@ func (db *DB) GetWFHRequestsVoluntaryInPeriod(ctx context.Context, memberID, per
 	return result, nil
 }
 
+// CountVoluntaryWFHDaysByMemberInPeriod returns how many voluntary WFH
+// days each member has used in the period, keyed by member id.
+//
+// One query for the whole team: the settlement's priority sort needs
+// this count for every pending request, and asking per member was one
+// query per request.
+func (db *DB) CountVoluntaryWFHDaysByMemberInPeriod(ctx context.Context, periodStart, periodEnd string) (map[string]int, error) {
+	start, err := time.Parse("2006-01-02", periodStart)
+	if err != nil {
+		return nil, ErrWFHInvalidDate
+	}
+	end, err := time.Parse("2006-01-02", periodEnd)
+	if err != nil {
+		return nil, ErrWFHInvalidDate
+	}
+	rows, err := db.queries.CountVoluntaryWFHDaysByMemberInPeriod(ctx, sqlc.CountVoluntaryWFHDaysByMemberInPeriodParams{
+		Julianday:   start,
+		Julianday_2: end,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]int, len(rows))
+	for _, row := range rows {
+		out[row.MemberID] = int(row.UsedDays)
+	}
+	return out, nil
+}
+
 // HasWFHRequestOnDate reports whether any wfh_requests row exists for the
 // (memberID, date) pair in any status. Used by the recurring materializer
 // to preserve explicit user state (withdrawn, cancelled, etc.) when filling

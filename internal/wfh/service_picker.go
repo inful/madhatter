@@ -230,16 +230,19 @@ func (s *Service) scoreCandidates(ctx context.Context, candidates []database.Tea
 	horizonStart := nowUTC.AddDate(0, 0, -s.cfg.CoPresenceHorizonDays)
 
 	scored := make([]pickerScored, len(candidates))
+	// One query for the whole team: the score needs each candidate's
+	// used-day count, and asking per candidate was one query per
+	// candidate, per date.
+	usedByMember, err := s.db.CountVoluntaryWFHDaysByMemberInPeriod(ctx, startStr, endStr)
+	if err != nil {
+		return nil, err
+	}
 	for i := range candidates {
-		used, err := s.db.GetWFHRequestsVoluntaryInPeriod(ctx, candidates[i].ID, startStr, endStr)
-		if err != nil {
-			return nil, err
-		}
 		score, err := s.coPresenceScore(ctx, candidates[i].ID, cohortIDs, horizonStart, nowUTC)
 		if err != nil {
 			return nil, err
 		}
-		scored[i] = pickerScored{m: candidates[i], periodWFHCount: len(used), score: score}
+		scored[i] = pickerScored{m: candidates[i], periodWFHCount: usedByMember[candidates[i].ID], score: score}
 	}
 	return scored, nil
 }

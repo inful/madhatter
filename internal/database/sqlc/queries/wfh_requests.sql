@@ -109,6 +109,19 @@ WHERE member_id = ?
   AND origin != 'assigned'
 ORDER BY date ASC;
 
+-- How many voluntary days each member has used in the period, in one
+-- query. The settlement's priority sort needs this count for every
+-- pending request; asking per member was one query per request.
+--
+-- name: CountVoluntaryWFHDaysByMemberInPeriod :many
+SELECT member_id, COUNT(*) AS used_days
+FROM wfh_requests
+WHERE julianday(date) >= julianday(?)
+  AND julianday(date) <= julianday(?)
+  AND status IN ('pending', 'approved')
+  AND origin != 'assigned'
+GROUP BY member_id;
+
 -- name: GetWFHRequestsByMemberAndPeriod :many
 -- The column order matches the table, so sqlc returns the shared
 -- WfhRequest model instead of a row type per query.

@@ -24,6 +24,52 @@ func (q *Queries) CountApprovedWFHByDate(ctx context.Context, julianday interfac
 	return count, err
 }
 
+const countVoluntaryWFHDaysByMemberInPeriod = `-- name: CountVoluntaryWFHDaysByMemberInPeriod :many
+SELECT member_id, COUNT(*) AS used_days
+FROM wfh_requests
+WHERE julianday(date) >= julianday(?)
+  AND julianday(date) <= julianday(?)
+  AND status IN ('pending', 'approved')
+  AND origin != 'assigned'
+GROUP BY member_id
+`
+
+type CountVoluntaryWFHDaysByMemberInPeriodParams struct {
+	Julianday   interface{} `json:"julianday"`
+	Julianday_2 interface{} `json:"julianday_2"`
+}
+
+type CountVoluntaryWFHDaysByMemberInPeriodRow struct {
+	MemberID string `json:"member_id"`
+	UsedDays int64  `json:"used_days"`
+}
+
+// How many voluntary days each member has used in the period, in one
+// query. The settlement's priority sort needs this count for every
+// pending request; asking per member was one query per request.
+func (q *Queries) CountVoluntaryWFHDaysByMemberInPeriod(ctx context.Context, arg CountVoluntaryWFHDaysByMemberInPeriodParams) ([]CountVoluntaryWFHDaysByMemberInPeriodRow, error) {
+	rows, err := q.db.QueryContext(ctx, countVoluntaryWFHDaysByMemberInPeriod, arg.Julianday, arg.Julianday_2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountVoluntaryWFHDaysByMemberInPeriodRow{}
+	for rows.Next() {
+		var i CountVoluntaryWFHDaysByMemberInPeriodRow
+		if err := rows.Scan(&i.MemberID, &i.UsedDays); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countWFHRequestsBefore = `-- name: CountWFHRequestsBefore :one
 SELECT COUNT(*) AS count
 FROM wfh_requests

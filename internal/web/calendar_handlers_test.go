@@ -14,6 +14,7 @@ import (
 
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/wfh"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -197,4 +198,66 @@ func TestHandleCalendarICS_LeaveTemplateOverrideApplies(t *testing.T) {
 	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
 	assert.Contains(t, rr.Body.String(), "CUSTOM LEAVE Alice is away",
 		"the operator's leave template must reach the rendered feed")
+}
+
+// TestHandleCalendarICS_DoesNotMaterialiseWFH pins that a feed
+// download changes nothing.
+//
+// The handler wired the WFH service into the calendar as the
+// materialiser, the picker and the co-presence writer, and the feed
+// called them for every date in its window: a GET created recurring
+// WFH rows and ran the seat-cap picker 64 times over. The WFH
+// scheduler owns both; the feed reads what is there.
+func TestHandleCalendarICS_DoesNotMaterialiseWFH(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupSwapTestDB(t)
+	defer cleanup()
+
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	// A contractual Wednesday, and Alice is on duty that day: the
+	// materialiser would insert a recurring row for it.
+	require.NoError(t, db.SetTeamMemberRecurringWFHDays(ctx, memberID, database.RecurringWFHDays{
+		Wednesday: true,
+	}))
+	wednesday := nextWeekday(time.Now().UTC())
+	_, err = db.CreateRotaAssignment(ctx, wednesday.Format("2006-01-02"), memberID, false, nil)
+	require.NoError(t, err)
+
+	svc := wfh.NewService(db, wfh.Config{
+		Enabled:             true,
+		MinOnsitePercentage: 50,
+		MinOnsiteAbsolute:   1,
+		MaxDaysPerPeriod:    2,
+		PeriodDays:          7,
+		PeriodAnchor:        "2026-01-05",
+		SettlementDays:      2,
+		RequestHorizonDays:  90,
+	})
+	h, err := NewHandler(db, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
+	require.NoError(t, err)
+	h.wfhService = svc
+
+	token, err := db.CreateCalendarSubscription(ctx, memberID)
+	require.NoError(t, err)
+
+	before, err := db.GetAllWFHRequests(ctx)
+	require.NoError(t, err)
+
+	rr := doCalendar(t, h, "/calendar/"+token+"/ics")
+	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+
+	after, err := db.GetAllWFHRequests(ctx)
+	require.NoError(t, err)
+	assert.Len(t, after, len(before),
+		"a feed download must not create WFH rows")
+}
+
+// nextWeekday returns the next Wednesday on or after the given day.
+func nextWeekday(from time.Time) time.Time {
+	day := from
+	for day.Weekday() != time.Wednesday {
+		day = day.AddDate(0, 0, 1)
+	}
+	return day
 }

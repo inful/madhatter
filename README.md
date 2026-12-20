@@ -396,7 +396,7 @@ Support, leave, and holiday templates all share one piece of data: the per-day *
 
 The same fields are available on every event kind because the data structs embed the snapshot. A holiday template that prints "Office closed — 5 people on-site, 2 on leave, 1 WFH" can do so with one template, and the same template can be reused for the support day to show the day's on-site count.
 
-The WFH count includes materialised recurring-WFH rows. The materialiser runs once per day per request, so a calendar request that hits a date the WFH feature hasn't materialised yet will see a smaller WFH count; the next calendar request (after a WFH list page load) is correct.
+The WFH count includes the recurring-WFH rows the WFH service has materialised. A calendar feed is read-only: it never materialises recurring rows and never runs the seat-cap picker — the WFH scheduler owns both (it settles every 15 minutes), so a feed shows the state as of the last settlement.
 
 #### Per-event data fields
 

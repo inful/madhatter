@@ -119,27 +119,6 @@ type SupportCalendarOptions struct {
 	// snapshot. Empty = built-in default.
 	ShuffleSeed string
 
-	// WFHMaterialiser, when non-nil, is invoked once per day before
-	// the snapshot is built. Used to make sure recurring-WFH rows are
-	// present in the WFH query.
-	WFHMaterialiser WFHMaterialiser
-
-	// WFHAssigner, when non-nil, is invoked once per day before
-	// the snapshot is built. Used to run the seat-cap picker
-	// (Phase 2 of plans/assigned-wfh-plan.md) so the calendar
-	// shows freshly-assigned rows. nil is safe — RefreshFor
-	// skips the assignment hook entirely, matching the
-	// pre-Phase-2 behavior where the picker didn't exist.
-	WFHAssigner AssignWFHAssigner
-
-	// WFHCopresenceWriter, when non-nil, is invoked for past
-	// dates so the calendar's opportunistic co-presence
-	// record keeps the cohort fresh between scheduler
-	// backfill ticks. Step 11 of
-	// plans/assigned-wfh-plan.md. nil is safe — RefreshFor
-	// skips the write, matching the pre-Phase-2 behavior.
-	WFHCopresenceWriter CoPresenceWriter
-
 	// HolidayLookup, when non-nil, supplies the holiday name for a
 	// given date in the snapshot. nil is allowed (every date is
 	// non-holiday).
@@ -226,7 +205,7 @@ func (g *ICalGenerator) WithAlarm() *ICalGenerator {
 // functions.
 func (g *ICalGenerator) WithShuffleSeed(string) *ICalGenerator { return g }
 
-// WithWFHMaterialiser is a no-op kept for API stability. The materialiser
+// WithWFHMaterialiser is a no-op kept for API stability. The materializer
 // is read from SupportCalendarOptions by the public generator
 // functions.
 func (g *ICalGenerator) WithWFHMaterialiser(WFHMaterialiser) *ICalGenerator { return g }
@@ -977,14 +956,22 @@ func GenerateICalForTokenWithOptions(ctx context.Context, db *database.DB, token
 // generator's duration window. Extracted so the per-member
 // orchestrator stays under the cyclop cap. Always succeeds —
 // failures surface lazily on the first snapshot lookup.
+//
+// The snapshot is the READ-ONLY one. A feed download is a GET, and it
+// used to materialize the recurring WFH rows and run the seat-cap
+// picker for every date in the window before rendering it — twice the
+// queries per date, 64 picker runs per request with the default
+// 90-day window, and work that grew with the subscriber count for
+// ever. The WFH scheduler owns materialization and assignment; the
+// feed reads what is there.
 func buildSnapshotFor(ctx context.Context, db *database.DB, opts SupportCalendarOptions, lookaheadDays int) func(string) (*presenceSnapshot, error) {
-	builder := newPresenceBuilder(db, opts.WFHMaterialiser, opts.WFHAssigner, opts.WFHCopresenceWriter, opts.HolidayLookup, opts.ShuffleSeed)
+	builder := newPresenceBuilder(db, opts.HolidayLookup, opts.ShuffleSeed)
 	snapshotByDate := make(map[string]*presenceSnapshot, lookaheadDays)
 	return func(dateStr string) (*presenceSnapshot, error) {
 		if s, ok := snapshotByDate[dateStr]; ok {
 			return s, nil
 		}
-		s, sErr := builder.RefreshFor(ctx, dateStr)
+		s, sErr := builder.SnapshotFor(ctx, dateStr)
 		if sErr != nil {
 			return nil, sErr
 		}
@@ -1480,10 +1467,13 @@ func GenerateTeamCalendarWithOptions(ctx context.Context, db *database.DB, assig
 // teamSnapshotFor returns the per-day snapshot lookup for the team
 // feed. The feed renders every day even when the snapshot cannot be
 // built, so a failed snapshot yields an empty one.
+//
+// Like the member feed, the team feed takes the read-only snapshot: a
+// feed download must not materialize WFH rows or run the picker.
 func teamSnapshotFor(ctx context.Context, db *database.DB, opts SupportCalendarOptions) func(string) (*presenceSnapshot, error) {
 	var builder *presenceBuilder
 	if db != nil {
-		builder = newPresenceBuilder(db, opts.WFHMaterialiser, opts.WFHAssigner, opts.WFHCopresenceWriter, opts.HolidayLookup, opts.ShuffleSeed)
+		builder = newPresenceBuilder(db, opts.HolidayLookup, opts.ShuffleSeed)
 	}
 	snapshotByDate := make(map[string]*presenceSnapshot)
 	return func(dateStr string) (*presenceSnapshot, error) {
@@ -1493,7 +1483,7 @@ func teamSnapshotFor(ctx context.Context, db *database.DB, opts SupportCalendarO
 		if s, ok := snapshotByDate[dateStr]; ok {
 			return s, nil
 		}
-		s, err := builder.RefreshFor(ctx, dateStr)
+		s, err := builder.SnapshotFor(ctx, dateStr)
 		if err != nil {
 			// The team feed keeps going without presence data
 			// rather than failing the whole download.

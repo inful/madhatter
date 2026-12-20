@@ -238,9 +238,14 @@ func (h *Handler) handleCalendarICS(w http.ResponseWriter, r *http.Request) {
 }
 
 // buildSupportCalendarOptions assembles the SupportCalendarOptions from
-// the operator's environment variables and the wired-in materialiser
-// and holiday lookup. The same options are reused by the team-calendar
+// the operator's environment variables and the wired-in holiday
+// lookup. The same options are reused by the team-calendar
 // handler so behavior is consistent.
+//
+// The WFH service is deliberately NOT wired in as the calendar's
+// materializer, picker or co-presence writer: a feed download is a
+// GET, and the calendar takes the read-only presence snapshot. The WFH
+// scheduler owns materialization and assignment.
 //
 // The Birthday probe (db.GetActiveMembersWithBirthdates) is fetched
 // once per request unless CALENDAR_BIRTHDAYS_ENABLED is set to
@@ -262,15 +267,6 @@ func (h *Handler) buildSupportCalendarOptions(ctx context.Context) calendar.Supp
 		HolidayTemplateHTMLPath:           os.Getenv("HOLIDAY_TEMPLATE_HTML_PATH"),
 		BirthdayTemplateTextPath:          os.Getenv("BIRTHDAY_TEMPLATE_TEXT_PATH"),
 		BirthdayTemplateHTMLPath:          os.Getenv("BIRTHDAY_TEMPLATE_HTML_PATH"),
-	}
-	if h.wfhService != nil {
-		// The wfh service satisfies the calendar's three narrow
-		// interfaces as it stands, so it is passed straight in. A nil
-		// service leaves the interfaces nil — the calendar then skips
-		// the hooks, as it did before.
-		opts.WFHMaterialiser = h.wfhService
-		opts.WFHAssigner = h.wfhService
-		opts.WFHCopresenceWriter = h.wfhService
 	}
 	if envutil.Bool("CALENDAR_BIRTHDAYS_ENABLED", true) {
 		if bdays, bErr := h.db.GetActiveMembersWithBirthdates(ctx); bErr != nil {

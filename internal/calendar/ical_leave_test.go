@@ -12,17 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// recordingCoPresenceWriter records the dates the calendar asks it to
-// write co-presence history for.
-type recordingCoPresenceWriter struct {
-	dates []string
-}
-
-func (w *recordingCoPresenceWriter) WriteCoPresenceForPastDate(_ context.Context, date string) (int, error) {
-	w.dates = append(w.dates, date)
-	return 1, nil
-}
-
 // icsUIDs returns the UID property values of a serialized ICS.
 func icsUIDs(ics string) []string {
 	var uids []string
@@ -277,14 +266,25 @@ func TestGenerateICalForTokenWithOptions_NoCoPresenceWriteForPastLeave(t *testin
 	token, err := db.CreateCalendarSubscription(ctx, aliceID)
 	require.NoError(t, err)
 
-	writer := &recordingCoPresenceWriter{}
-	_, err = GenerateICalForTokenWithOptions(ctx, db, token, 14, SupportCalendarOptions{
-		WFHCopresenceWriter: writer,
-	})
+	_, err = GenerateICalForTokenWithOptions(ctx, db, token, 14, SupportCalendarOptions{})
 	require.NoError(t, err)
 
-	assert.Empty(t, writer.dates,
+	assert.Equal(t, 0, countCoPresenceRows(t, db),
 		"a feed download must not write co-presence history for a past day")
+}
+
+// countCoPresenceRows counts the rows in the co-presence history
+// table. The calendar package has no method for it (it never writes
+// the table), so the test reads it directly.
+func countCoPresenceRows(t *testing.T, db *database.DB) int {
+	t.Helper()
+	rows, err := db.QueryContext(context.Background(), "SELECT COUNT(*) FROM wfh_co_presence")
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+	require.True(t, rows.Next())
+	var count int
+	require.NoError(t, rows.Scan(&count))
+	return count
 }
 
 // TestGenerateICalForTokenWithOptions_ExcludesLeaveStatusTheEngineNeverWrites

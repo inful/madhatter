@@ -328,6 +328,12 @@ func NewHandler(db *database.DB, authManager *auth.AuthManager, authMiddleware *
 		birthdayConfettiEnabled: envutil.Bool("BIRTHDAY_CONFETTI_ENABLED", true),
 	}
 
+	// The rota engine's cover event goes to the handler's notifier.
+	// The handler resolves its notifier when the event fires, so a
+	// notifier installed after this point (the config constructor
+	// does that) is the one that receives it.
+	h.maintenance.SetNotifier(rota.NewCoverNotifier(h))
+
 	h.registerRoutes()
 
 	// Register development-specific routes if in development mode.
@@ -346,6 +352,15 @@ func (h *Handler) notifierOrNil() notify.Notifier {
 		return notifyNoop{}
 	}
 	return h.notifier
+}
+
+// CoverAssigned emits the rota engine's cover event through the
+// handler's notifier. It is the sink the rota adapter forwards to:
+// the engine's notifier is wired when the handler is built, but the
+// handler's notifier is installed afterwards, so the event is
+// resolved when it fires rather than when it is wired.
+func (h *Handler) CoverAssigned(ctx context.Context, e notify.CoverEvent) {
+	h.notifierOrNil().CoverAssigned(ctx, e)
 }
 
 // notifyNoop is the no-op notifier used when a handler is constructed

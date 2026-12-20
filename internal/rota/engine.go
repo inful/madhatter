@@ -263,7 +263,7 @@ func (e *Engine) determineCoveringMember(ctx context.Context, originalMember dat
 		// behavior and is intentional, not an error.
 		return originalMember, nil //nolint:nilerr // no cover available falls through to the original member
 	}
-	e.recordActualCoverSlot(ctx, currentDate, members, cover.ID)
+	e.recordActualCoverSlotFor(ctx, currentDate, members, cover.ID, sourceAdHoc)
 	return cover, nil
 }
 
@@ -521,27 +521,6 @@ func (e *Engine) findMemberIndex(members []database.TeamMember, memberID string)
 		}
 	}
 	return -1
-}
-
-// recordActualCoverSlot commits the slot of the cover that was
-// actually assigned, not the slot the rotation algorithm started
-// looking at.
-//
-// The rotation advances one slot per cover (see
-// computeCoverRotationIndex), so the next candidate is the member
-// after the one who covered last: the covers of a long leave spread
-// across the team instead of landing on the same colleague.
-//
-// Errors are intentionally ignored here — they are rare (DB-level
-// failures on a single UPSERT) and the next call would re-derive a
-// sensible state anyway. The leave itself has already been created
-// and its status updated, so the user-facing flow is complete; a
-// missed rotation commit only affects the distribution of covers on
-// subsequent days, not the correctness of this one.
-func (e *Engine) recordActualCoverSlot(ctx context.Context, d time.Time, members []database.TeamMember, coverID string) {
-	if actualIndex := e.findMemberIndex(members, coverID); actualIndex >= 0 {
-		_ = e.commitCoverRotationState(ctx, d, actualIndex)
-	}
 }
 
 // AssignCoversForLeave creates cover assignments for a leave record.
@@ -1173,9 +1152,21 @@ func (e *Engine) computeRotationIndex(ctx context.Context, d time.Time, teamSize
 	}
 }
 
-// recordActualCoverSlotFor picks the right commit helper for the source.
-// Both paths write (date, actualCoverSlot) to their respective
-// rotation-state row; only the row differs.
+// recordActualCoverSlotFor commits the slot of the cover that was
+// actually assigned, not the slot the rotation algorithm started
+// looking at, to the rotation state row of the given source.
+//
+// The rotation advances one slot per cover (see
+// computeCoverRotationIndex), so the next candidate is the member
+// after the one who covered last: the covers of a long leave spread
+// across the team instead of landing on the same colleague.
+//
+// Errors are intentionally ignored here — they are rare (DB-level
+// failures on a single UPSERT) and the next call would re-derive a
+// sensible state anyway. The leave itself has already been created
+// and its status updated, so the user-facing flow is complete; a
+// missed rotation commit only affects the distribution of covers on
+// subsequent days, not the correctness of this one.
 func (e *Engine) recordActualCoverSlotFor(ctx context.Context, d time.Time, members []database.TeamMember, coverID string, src rotationSource) {
 	idx := e.findMemberIndex(members, coverID)
 	if idx < 0 {

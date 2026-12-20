@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/dates"
 )
 
 // Picker-internal type used by orderByPickerPriority. The picker
@@ -95,7 +96,7 @@ func (s *Service) isPickerActiveOnDate(date time.Time) bool {
 	if s.db.IsHoliday(date) {
 		return false
 	}
-	return date.Weekday() != time.Saturday && date.Weekday() != time.Sunday
+	return !dates.IsWeekend(date)
 }
 
 // logCapShortFall emits the structured slog.Warn for a picker

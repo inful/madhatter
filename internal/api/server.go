@@ -3,10 +3,8 @@ package api
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
-	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -590,8 +588,8 @@ func (s *Server) handleGenerateAPIToken(ctx context.Context, input *GenerateAPIT
 		return nil, huma.Error500InternalServerError("Failed to generate token", err)
 	}
 
-	// Hash token for storage (using hex encoding like session.go)
-	hashedToken := hashTokenHex(token)
+	// Hash token for storage (the auth package's one hashing rule).
+	hashedToken := auth.HashToken(token)
 
 	// Generate unique ID for the token
 	tokenID := uuid.New().String()
@@ -821,10 +819,4 @@ func generateSecureToken() (string, error) {
 	}
 	// Add prefix to identify as Support Rota token
 	return "srp_" + base64.URLEncoding.EncodeToString(bytes), nil
-}
-
-// hashTokenHex hashes a token using SHA-256 and returns hex encoding (same as session.go).
-func hashTokenHex(token string) string {
-	hash := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(hash[:])
 }

@@ -40,6 +40,12 @@ type Cohort struct {
 	// status=approved for this date. Pending / denied / withdrawn
 	// rows do not count — settlement hasn't approved them yet.
 	ApprovedWFH map[string]struct{}
+	// RequestedOn is the set of member IDs with ANY wfh_requests
+	// row for this date, whatever its status. A member with a row
+	// cannot be picked by the seat-cap picker: the insert would
+	// collide with the existing row, so the candidate is dropped
+	// and the office would stay over cap.
+	RequestedOn map[string]struct{}
 	// Exempt is the set of member IDs the admin has marked
 	// exempt from picker assignment. They stay in OnSite but
 	// are excluded from Candidates and EligibleSwapTargets.
@@ -52,9 +58,9 @@ type Cohort struct {
 }
 
 // NewCohort issues the three SQL lookups (GetActiveTeamMembers,
-// GetLeaveByDate, GetWFHRequestsByDateAndStatus) and pre-computes
-// the OnSite / OnSiteIDs projections. Every Cohort method is then
-// O(1) over the in-memory snapshot.
+// GetLeaveByDate, GetWFHRequestsByDate) and pre-computes the OnSite /
+// OnSiteIDs projections. Every Cohort method is then O(1) over the
+// in-memory snapshot.
 //
 // Use this once per (Service, date) and pass the Cohort to any
 // downstream function that needs a projection — picker candidate
@@ -75,13 +81,17 @@ func (s *Service) NewCohort(ctx context.Context, date string) (*Cohort, error) {
 		onLeave[leaveRecords[i].MemberID] = struct{}{}
 	}
 
-	approvedWFH, err := s.db.GetWFHRequestsByDateAndStatus(ctx, date, database.WFHStatusApproved)
+	approvedWFH, err := s.db.GetWFHRequestsByDate(ctx, date)
 	if err != nil {
 		return nil, err
 	}
 	approvedIDs := make(map[string]struct{}, len(approvedWFH))
+	requestedIDs := make(map[string]struct{}, len(approvedWFH))
 	for i := range approvedWFH {
-		approvedIDs[approvedWFH[i].MemberID] = struct{}{}
+		requestedIDs[approvedWFH[i].MemberID] = struct{}{}
+		if approvedWFH[i].Status == database.WFHStatusApproved {
+			approvedIDs[approvedWFH[i].MemberID] = struct{}{}
+		}
 	}
 
 	c := &Cohort{
@@ -89,6 +99,7 @@ func (s *Service) NewCohort(ctx context.Context, date string) (*Cohort, error) {
 		All:         members,
 		OnLeave:     onLeave,
 		ApprovedWFH: approvedIDs,
+		RequestedOn: requestedIDs,
 	}
 	c.precomputeOnSite()
 	return c, nil
@@ -201,7 +212,9 @@ func (c *Cohort) PickerCohortIDs(n int) []string {
 
 // Candidates returns the active members who could be assigned WFH:
 // NOT permanent WFH, NOT exempt from assignment, NOT on leave, and
-// NOT already approved WFH. This is the picker's candidate pool.
+// NOT already carrying a row for that date (whatever its status —
+// approved, pending, denied or withdrawn: a row exists, so the
+// picker cannot insert one). This is the picker's candidate pool.
 // Order matches the underlying GetActiveTeamMembers order.
 func (c *Cohort) Candidates() []database.TeamMember {
 	out := make([]database.TeamMember, 0, len(c.All))
@@ -216,7 +229,7 @@ func (c *Cohort) Candidates() []database.TeamMember {
 		if _, onLeave := c.OnLeave[m.ID]; onLeave {
 			continue
 		}
-		if _, wfh := c.ApprovedWFH[m.ID]; wfh {
+		if _, requested := c.RequestedOn[m.ID]; requested {
 			continue
 		}
 		out = append(out, *m)

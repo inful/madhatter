@@ -80,7 +80,7 @@ func (s *Service) runPicker(ctx context.Context, date string) error {
 	if err != nil {
 		return err
 	}
-	return s.insertPicks(ctx, date, ordered[:excess])
+	return s.insertPicks(ctx, date, ordered, excess)
 }
 
 // pickerDisabled returns true when the picker is feature-off,
@@ -119,18 +119,29 @@ func (s *Service) logCapShortFall(date string, excess, candidateCount int) {
 
 // insertPicks inserts the chosen picks as origin='assigned',
 // status='approved' wfh_requests rows and fires the WFHEvent for
-// each so the assigned member is notified. Idempotent on UNIQUE
-// collisions (concurrent picker races surface as
-// ErrWFHDuplicateRequest which the picker treats as benign).
-func (s *Service) insertPicks(ctx context.Context, date string, picks []database.TeamMember) error {
+// each so the assigned member is notified.
+//
+// The loop walks the ordered list until `want` rows have actually
+// landed: a candidate who already carries a row for the date cannot
+// be inserted (the UNIQUE constraint rejects it), so the candidate is
+// skipped — with a log line — and the next one is taken. Stopping at
+// the first collision would leave the office over cap for good.
+func (s *Service) insertPicks(ctx context.Context, date string, ordered []database.TeamMember, want int) error {
 	settledAt := time.Now().UTC()
-	for _, p := range picks {
+	landed := 0
+	for _, p := range ordered {
+		if landed >= want {
+			break
+		}
 		err := s.db.CreateApprovedAssignedWFHRequest(ctx, p.ID, date, settledAt)
 		if err != nil {
 			if errors.Is(err, database.ErrWFHDuplicateRequest) {
-				// Race: a concurrent picker (or a manual admin
-				// mark) already inserted this row. Benign — the
-				// cap math reflects the row either way.
+				// The candidate already has a row for this date, so
+				// they cannot be picked. Take the next candidate
+				// instead of leaving the office over cap.
+				slog.Info("WFH picker: candidate already has a row, skipping",
+					"member_id", p.ID,
+					"date", date)
 				continue
 			}
 			slog.Error("WFH picker: insert failed",
@@ -139,6 +150,7 @@ func (s *Service) insertPicks(ctx context.Context, date string, picks []database
 				"error", err)
 			continue
 		}
+		landed++
 		// Fire the notifier so the assigned member is told. Old
 		// status is empty (no row existed); new status is
 		// approved. Actor is "system" so the email can

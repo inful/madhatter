@@ -28,6 +28,23 @@ FROM hat_swaps
 WHERE requester_member_id = ? OR target_member_id = ?
 ORDER BY created_at DESC;
 
+-- The same list, from a given date on. The swaps page re-renders a
+-- member's whole swap history on every visit, including every
+-- rejected and cancelled row, and nothing ever removes those rows.
+-- The page shows the recent ones; the older ones are reachable with
+-- ?from=.
+--
+-- A swap waiting for the member to decide is always in the list,
+-- whatever its age: it still needs an answer.
+--
+-- name: GetSwapsForMemberSince :many
+SELECT id, requester_assignment_id, target_assignment_id,
+       requester_member_id, target_member_id, status, created_at, updated_at
+FROM hat_swaps
+WHERE (requester_member_id = ? OR target_member_id = ?)
+  AND (created_at >= ? OR (status = 'pending' AND target_member_id = ?))
+ORDER BY created_at DESC;
+
 -- name: GetOpenSwapForAssignment :one
 SELECT id, requester_assignment_id, target_assignment_id,
        requester_member_id, target_member_id, status, created_at, updated_at

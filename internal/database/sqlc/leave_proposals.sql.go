@@ -235,6 +235,52 @@ func (q *Queries) ListLeaveProposalsInRange(ctx context.Context, arg ListLeavePr
 	return items, nil
 }
 
+const listLeaveProposalsSince = `-- name: ListLeaveProposalsSince :many
+SELECT id, member_id, start_date, end_date, leave_type, status,
+       decided_by, decided_at, denial_reason, created_at
+FROM leave_proposals
+WHERE start_date >= ?1
+ORDER BY start_date DESC, created_at DESC
+`
+
+// The same list, from a given date on. The requests page grows with
+// the team: at twenty people filing two requests a year that is
+// forty rows a year, never removed. The page shows the recent ones
+// and the older ones are reachable with ?from=.
+func (q *Queries) ListLeaveProposalsSince(ctx context.Context, since time.Time) ([]LeaveProposal, error) {
+	rows, err := q.db.QueryContext(ctx, listLeaveProposalsSince, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LeaveProposal{}
+	for rows.Next() {
+		var i LeaveProposal
+		if err := rows.Scan(
+			&i.ID,
+			&i.MemberID,
+			&i.StartDate,
+			&i.EndDate,
+			&i.LeaveType,
+			&i.Status,
+			&i.DecidedBy,
+			&i.DecidedAt,
+			&i.DenialReason,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const transitionLeaveProposal = `-- name: TransitionLeaveProposal :execresult
 UPDATE leave_proposals
 SET status = ?, decided_by = ?, decided_at = ?, denial_reason = ?

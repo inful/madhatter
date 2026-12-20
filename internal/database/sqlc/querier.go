@@ -248,6 +248,16 @@ type Querier interface {
 	GetSubscriptionsByMemberID(ctx context.Context, memberID string) ([]CalendarSubscription, error)
 	GetSwapByID(ctx context.Context, id string) (WfhAssignmentSwap, error)
 	GetSwapsForMember(ctx context.Context, arg GetSwapsForMemberParams) ([]HatSwap, error)
+	// The same list, from a given date on. The swaps page re-renders a
+	// member's whole swap history on every visit, including every
+	// rejected and cancelled row, and nothing ever removes those rows.
+	// The page shows the recent ones; the older ones are reachable with
+	// ?from=.
+	//
+	// A swap waiting for the member to decide is always in the list,
+	// whatever its age: it still needs an answer.
+	//
+	GetSwapsForMemberSince(ctx context.Context, arg GetSwapsForMemberSinceParams) ([]HatSwap, error)
 	// The window bounds are compared with julianday(), not as strings: the
 	// driver encodes the DATE column as RFC3339 ("2027-01-19T00:00:00Z")
 	// while date('now', ...) yields "2027-01-19", so a plain string compare
@@ -321,6 +331,12 @@ type Querier interface {
 	// appear, which silently swaps "range start" and "range end".
 	//
 	ListLeaveProposalsInRange(ctx context.Context, arg ListLeaveProposalsInRangeParams) ([]LeaveProposal, error)
+	// The same list, from a given date on. The requests page grows with
+	// the team: at twenty people filing two requests a year that is
+	// forty rows a year, never removed. The page shows the recent ones
+	// and the older ones are reachable with ?from=.
+	//
+	ListLeaveProposalsSince(ctx context.Context, since time.Time) ([]LeaveProposal, error)
 	// Users awaiting admin approval. Excludes admin-deactivated
 	// users (those have deactivated_at set).
 	ListPendingUsers(ctx context.Context) ([]User, error)

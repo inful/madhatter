@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/inful/madhatter/internal/auth"
@@ -362,7 +364,10 @@ func (h *Handler) renderSwapsPage(w http.ResponseWriter, r *http.Request, data m
 		data["Error"] = errMsg
 	}
 
-	if err := h.loadSwapsData(ctx, data, memberID); err != nil {
+	from := swapsWindowStart(r)
+	data["From"] = from
+
+	if err := h.loadSwapsData(ctx, data, memberID, from); err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}
@@ -370,6 +375,29 @@ func (h *Handler) renderSwapsPage(w http.ResponseWriter, r *http.Request, data m
 	if err := h.tmpl.ExecuteTemplate(w, "swaps.html", data); err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 	}
+}
+
+// swapsWindowMonths is how far back the swaps page looks by default.
+//
+// The page re-rendered a member's whole swap history on every visit,
+// including every rejected and cancelled row, and nothing ever
+// removes those rows. A year of history is the useful part; the rest
+// is reachable with ?from=.
+const swapsWindowMonths = 12
+
+// swapsWindowStart returns the date the swaps list starts at: a year
+// back by default, or the ?from= parameter when it carries a date the
+// app can read.
+//
+// A bad ?from= is ignored rather than refused: the page still works,
+// it just shows the default window.
+func swapsWindowStart(r *http.Request) string {
+	if raw := strings.TrimSpace(r.URL.Query().Get("from")); raw != "" {
+		if _, err := time.Parse("2006-01-02", raw); err == nil {
+			return raw
+		}
+	}
+	return time.Now().UTC().AddDate(0, -swapsWindowMonths, 0).Format("2006-01-02")
 }
 
 func (h *Handler) renderSwapsErrorPage(w http.ResponseWriter, r *http.Request, user *sqlc.GetSessionByTokenRow, memberID, errMsg string) {
@@ -386,12 +414,12 @@ func (h *Handler) renderSwapsErrorPage(w http.ResponseWriter, r *http.Request, u
 // loadSwapsData populates data with swaps and assignment lists for a member.
 //
 //nolint:cyclop // Swaps page assembly merges several independent query results.
-func (h *Handler) loadSwapsData(ctx context.Context, data map[string]any, memberID string) error {
+func (h *Handler) loadSwapsData(ctx context.Context, data map[string]any, memberID, from string) error {
 	if _, err := h.db.CleanupExpiredPendingSwaps(ctx); err != nil {
 		return err
 	}
 
-	swaps, err := h.db.GetSwapsForMember(ctx, memberID)
+	swaps, err := h.db.GetSwapsForMemberSince(ctx, memberID, from)
 	if err != nil {
 		return err
 	}

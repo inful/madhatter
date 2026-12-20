@@ -56,3 +56,15 @@ SELECT id, member_id, start_date, end_date, leave_type, status,
        decided_by, decided_at, denial_reason, created_at
 FROM leave_proposals
 ORDER BY start_date DESC, created_at DESC;
+
+-- The same list, from a given date on. The requests page grows with
+-- the team: at twenty people filing two requests a year that is
+-- forty rows a year, never removed. The page shows the recent ones
+-- and the older ones are reachable with ?from=.
+--
+-- name: ListLeaveProposalsSince :many
+SELECT id, member_id, start_date, end_date, leave_type, status,
+       decided_by, decided_at, denial_reason, created_at
+FROM leave_proposals
+WHERE start_date >= @since
+ORDER BY start_date DESC, created_at DESC;

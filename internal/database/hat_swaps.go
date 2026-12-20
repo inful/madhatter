@@ -256,6 +256,32 @@ func (db *DB) GetSwapsForMember(ctx context.Context, memberID string) ([]HatSwap
 	return hatSwapsFromRows(rows), nil
 }
 
+// GetSwapsForMemberSince returns the swap requests (sent or received)
+// for the given member that were made on the given date or later.
+//
+// The swaps page re-renders a member's whole swap history on every
+// visit, including every rejected and cancelled row, and nothing ever
+// removes those rows. The page shows the recent ones; the older ones
+// are reachable with a different start date.
+func (db *DB) GetSwapsForMemberSince(ctx context.Context, memberID, since string) ([]HatSwap, error) {
+	sinceTime, err := time.Parse("2006-01-02", since)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := db.queries.GetSwapsForMemberSince(ctx, sqlc.GetSwapsForMemberSinceParams{
+		RequesterMemberID: memberID,
+		TargetMemberID:    memberID,
+		CreatedAt:         sql.NullTime{Time: sinceTime, Valid: true},
+		TargetMemberID_2:  memberID,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return hatSwapsFromRows(rows), nil
+}
+
 // GetOpenSwapForAssignment returns a pending swap involving the given assignment, if any.
 func (db *DB) GetOpenSwapForAssignment(ctx context.Context, assignmentID string) (*HatSwap, error) {
 	row, err := db.queries.GetOpenSwapForAssignment(ctx, sqlc.GetOpenSwapForAssignmentParams{

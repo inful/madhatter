@@ -178,7 +178,7 @@ The application is primarily configured through environment variables.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `SESSION_SECRET` | none | Required in production for session signing and validation. |
+| `SESSION_SECRET` | none | Required in production. It is the HMAC key for the one-click unsubscribe links — it does **not** sign or validate sessions (those use a random token stored hashed). Rotating it invalidates outstanding unsubscribe links, not logins. |
 | `TOKEN_ENCRYPTION_KEY` | random ephemeral key | Optional for local development, but required in production if you want stored OAuth tokens to survive restarts. Must be a base64-encoded 32-byte key. |
 
 #### OAuth provider configuration

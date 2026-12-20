@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -48,11 +49,26 @@ type requestWriter struct {
 	pendingLeaveCount int
 }
 
-// csrfTokenFor returns the CSRF cookie value carried by the request,
-// or the empty string when the request has no cookie.
+// csrfTokenKey is the context key under which the CSRF middleware
+// puts the token it minted for the request it is serving.
+type csrfTokenKey struct{}
+
+// csrfTokenFor returns the CSRF token the page being rendered must
+// carry.
+//
+// The middleware mints a token and writes it to the RESPONSE cookie.
+// The page has to carry the same value, so the middleware also puts it
+// in the request context: on the request that mints the cookie the
+// browser has not got it yet, and a page that read the cookie alone
+// rendered an empty token — so the first POST from the first page was
+// refused with 403. A request that already carries the cookie keeps
+// its own token.
 func csrfTokenFor(r *http.Request) string {
 	if r == nil {
 		return ""
+	}
+	if token, ok := r.Context().Value(csrfTokenKey{}).(string); ok && token != "" {
+		return token
 	}
 	c, err := r.Cookie(csrfCookieName)
 	if err != nil {
@@ -141,9 +157,8 @@ func csrfEnabled() bool {
 // so a handler cannot read a stale request after returning.
 func csrfMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w = &requestWriter{ResponseWriter: w, r: r}
-
 		if !csrfEnabled() {
+			w = &requestWriter{ResponseWriter: w, r: r}
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -155,19 +170,31 @@ func csrfMiddleware(next http.Handler) http.Handler {
 		// response — that would force legitimate POSTs
 		// to chase a moving target.
 		cookie, _ := r.Cookie(csrfCookieName)
+		token := ""
 		if cookie == nil {
-			token, err := newCSRFToken()
+			minted, err := newCSRFToken()
 			if err != nil {
 				httpError(w, r, http.StatusInternalServerError, "Failed to mint CSRF token.", err)
 				return
 			}
+			token = minted
 			setCSRFCookie(w, r, token)
 		} else {
+			token = cookie.Value
 			// Refresh the cookie's expiry so a long-lived
 			// session doesn't see the token expire out
 			// from under it. The value is preserved.
-			setCSRFCookie(w, r, cookie.Value)
+			setCSRFCookie(w, r, token)
 		}
+
+		// Put the token in the request context, so the page this
+		// response renders carries the same value the cookie will
+		// hold: on a request that mints the cookie the browser has
+		// not got it yet, and a page that read the cookie alone
+		// rendered an empty token — so the first POST from the
+		// first page was refused.
+		r = r.WithContext(context.WithValue(r.Context(), csrfTokenKey{}, token))
+		w = &requestWriter{ResponseWriter: w, r: r}
 
 		if !isMutatingMethod(r.Method) {
 			next.ServeHTTP(w, r)

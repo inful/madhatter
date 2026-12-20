@@ -31,6 +31,16 @@ func (sm *ScheduleMaintenance) SetHolidayChecker(checker HolidayChecker) {
 	sm.engine.SetHolidayChecker(checker)
 }
 
+// SetNotifier wires a notifier that the engine calls after assigning
+// covers. nil disables notifications; tests can omit the dependency.
+//
+// The engine that fires the cover event is the one inside this
+// service, so the notifier has to be wired here: wiring it on some
+// other engine leaves the notification silent.
+func (sm *ScheduleMaintenance) SetNotifier(n CoverNotifier) {
+	sm.engine.SetNotifier(n)
+}
+
 // EnsureSchedule guarantees that a schedule exists for the next 14 days from today.
 // It scans the entire 14-day window and fills any gaps, not just at the end.
 // This handles cases where assignments were deleted (e.g., team member removed).

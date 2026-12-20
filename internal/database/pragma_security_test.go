@@ -10,6 +10,41 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestNew_InMemoryDatabaseGetsTheProductionPragmas pins the pragma
+// profile of the in-memory database.
+//
+// The in-memory DSN was the plain ":memory:" — not a URI — so the
+// driver applied no pragma to it: the test databases ran with
+// secure_delete=OFF and temp_store=DEFAULT, while production ran
+// with secure_delete=ON and temp_store=MEMORY. The "deleted rows are
+// zeroed" guarantee was never exercised by the ~50 test databases
+// that use ":memory:".
+//
+// The in-memory database gets the same pragmas as the file-backed
+// one now.
+func TestNew_InMemoryDatabaseGetsTheProductionPragmas(t *testing.T) {
+	db, err := New(":memory:")
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	ctx := context.Background()
+	var secureDelete, tempStore, foreignKeys, synchronous, busyTimeout int
+	require.NoError(t, db.db.QueryRowContext(ctx, "PRAGMA secure_delete").Scan(&secureDelete))
+	require.NoError(t, db.db.QueryRowContext(ctx, "PRAGMA temp_store").Scan(&tempStore))
+	require.NoError(t, db.db.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&foreignKeys))
+	require.NoError(t, db.db.QueryRowContext(ctx, "PRAGMA synchronous").Scan(&synchronous))
+	require.NoError(t, db.db.QueryRowContext(ctx, "PRAGMA busy_timeout").Scan(&busyTimeout))
+
+	assert.Equal(t, 1, secureDelete,
+		"secure_delete must be ON so deleted rows are zeroed before page reuse")
+	assert.Equal(t, 2, tempStore,
+		"temp_store must be MEMORY — FILE spills intermediate results to /tmp")
+	assert.Equal(t, 1, foreignKeys, "foreign_keys must be ON")
+	assert.Equal(t, 1, synchronous, "synchronous must be NORMAL (1)")
+	assert.Equal(t, busyTimeoutMs, busyTimeout,
+		"the busy timeout must bound a colliding write")
+}
+
 // TestNew_EnablesWALJournalMode pins security review finding #4:
 // the database must open in WAL (write-ahead log) mode. Without
 // it, the read+maintenance workload causes SQLITE_BUSY on

@@ -54,6 +54,63 @@ func TestNew_DatabaseFilesArePrivate(t *testing.T) {
 	}
 }
 
+// TestOpen_WALSiblingsArePrivate pins the mode of the WAL siblings
+// on the CLI path.
+//
+// SQLite creates the -wal and -shm files itself, with the process
+// umask — they do not inherit the database file's mode — and it
+// deletes an empty WAL it finds, so they cannot be pre-created with
+// a mode. The umask is the only lever, and the server path tightened
+// the siblings after its migrations while the CLI path did not: the
+// siblings of a database written by a command were world-readable,
+// and they hold the whole database.
+//
+// The WAL appears with the first write, so the test writes.
+func TestOpen_WALSiblingsArePrivate(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "perm.db")
+
+	db, err := Open(path)
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	// The first write creates the WAL.
+	_, err = db.ExecContext(context.Background(), "CREATE TABLE probe (id INTEGER)")
+	require.NoError(t, err)
+
+	for _, p := range []string{path, path + "-wal", path + "-shm"} {
+		info, err := os.Stat(p)
+		require.NoError(t, err, "the file %s must exist", p)
+		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(),
+			"%s must be readable by its owner only", filepath.Base(p))
+	}
+}
+
+// TestOpen_SurvivesAPermissionFailure pins that the hardening is
+// not a reason to stop.
+//
+// A database file owned by another user — a root-owned file on a
+// shared volume, one unpacked from a root-owned tarball — cannot be
+// chmodded. The process may still read and write it, so the failure
+// is a warning: the command runs, instead of every command failing
+// with "tighten permissions on <path>: operation not permitted".
+func TestOpen_SurvivesAPermissionFailure(t *testing.T) {
+	original := chmodFile
+	t.Cleanup(func() { chmodFile = original })
+	chmodFile = func(string, os.FileMode) error {
+		return os.ErrPermission
+	}
+
+	path := filepath.Join(t.TempDir(), "perm.db")
+	db, err := New(path)
+	require.NoError(t, err, "a file the process may not chmod must not stop the command")
+	defer func() { _ = db.Close() }()
+
+	// The database still works.
+	_, err = db.AddTeamMember(context.Background(), "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+}
+
 // TestCreateBackupTo_SnapshotIsPrivate pins the permissions of a
 // snapshot. VACUUM INTO creates it with the process umask, so the web
 // backup used to sit in the temp directory world-readable for the
@@ -851,7 +908,7 @@ func TestValidateRestoreCandidate_OlderBackupVersion_IsAccepted(t *testing.T) {
 	backupBytes, err := db.CreateBackup(ctx)
 	require.NoError(t, err)
 
-	liveVersion, _, err := GetMigrationVersion(db.db)
+	liveVersion, _, err := GetMigrationVersion(context.Background(), db.db)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, liveVersion, uint(1))
 

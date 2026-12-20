@@ -179,7 +179,7 @@ func quoteIdentifier(input string) string {
 }
 
 func postRestoreIntegrityChecksTx(ctx context.Context, tx *sql.Tx) error {
-	if err := validateSQLiteIntegrityTx(ctx, tx); err != nil {
+	if err := checkSQLiteIntegrity(ctx, tx); err != nil {
 		return fmt.Errorf("post-restore integrity check failed: %w", err)
 	}
 
@@ -203,13 +203,4 @@ func postRestoreIntegrityChecksTx(ctx context.Context, tx *sql.Tx) error {
 	}
 
 	return rows.Err()
-}
-
-// validateSQLiteIntegrityTx runs the integrity check against an
-// open *sql.Tx. The shared body lives in restore_validation.go as
-// checkSQLiteIntegrity; this wrapper exists so the transactional
-// call site reads naturally and so the dedicated safety-net tests
-// can target the tx path explicitly.
-func validateSQLiteIntegrityTx(ctx context.Context, tx *sql.Tx) error {
-	return checkSQLiteIntegrity(ctx, tx)
 }

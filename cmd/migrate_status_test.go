@@ -123,6 +123,34 @@ func TestRunMigrateStatus_Dirty(t *testing.T) {
 		"operator-facing warning must include the recovery SQL")
 }
 
+// TestRunMigrateStatus_DoesNotWriteToTheDatabase pins the read-only
+// promise of the command the README calls read-only.
+//
+// Reading the migration version through golang-migrate created the
+// schema_migrations table on the database it inspected, so
+// "migrate status" wrote to the live database — and on a database
+// another writer had locked, it failed with "database is locked"
+// after having written anyway.
+func TestRunMigrateStatus_DoesNotWriteToTheDatabase(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "fresh.db")
+
+	report, err := runMigrateStatus(context.Background(), dbPath)
+	require.NoError(t, err)
+	assert.Contains(t, report, "Applied version: 0")
+
+	sqlDB, err := sql.Open("sqlite3", dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	var count int
+	require.NoError(t, sqlDB.QueryRowContext(
+		context.Background(),
+		"SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'",
+	).Scan(&count))
+	assert.Equal(t, 0, count,
+		"migrate status must not create the schema_migrations table")
+}
+
 // TestRunMigrateStatus_BadPath pins the error path when the user
 // points at a path that the driver refuses to open. A bare
 // "not exists" path is lazy-opened by sqlite3, so we deliberately

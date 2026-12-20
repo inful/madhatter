@@ -43,13 +43,19 @@ func TestNew_BusyTimeoutIsShorterThanTheHTTPWriteTimeout(t *testing.T) {
 }
 
 // TestNew_KeepsInMemoryDSN guards the test fixtures: ":memory:" must
-// not be turned into a URI, or the driver would parse the query string
-// as part of the filename. The file form must carry every
-// per-connection pragma in the DSN — see dsn() and
-// TestNew_PragmasHoldOnEveryPooledConnection.
+// not be turned into a file URI, or the driver would parse the query
+// string as part of the filename. The in-memory form is a URI of its
+// own, so it carries the same per-connection pragmas as the file
+// form — see dsn() and TestNew_PragmasHoldOnEveryPooledConnection.
 func TestNew_KeepsInMemoryDSN(t *testing.T) {
-	require.Equal(t, ":memory:", dsn(":memory:"))
 	require.Equal(t, "file:already-a-uri.db?_pragma=busy_timeout(1)", dsn("file:already-a-uri.db?_pragma=busy_timeout(1)"))
+
+	inMemory := dsn(":memory:")
+	require.Contains(t, inMemory, "mode=memory",
+		"the in-memory database must be a URI, so it carries the pragmas")
+	require.Contains(t, inMemory, "_pragma=secure_delete(1)")
+	require.NotEqual(t, inMemory, dsn(":memory:"),
+		"two in-memory databases must not share one database")
 
 	for _, want := range []string{
 		"file:support_rota.db?",

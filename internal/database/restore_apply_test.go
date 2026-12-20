@@ -13,7 +13,7 @@ import (
 
 // TestValidateSQLiteHeader covers the byte-level header check that
 // runs before the integrity check. We lock this in because the dedup
-// with validateSQLiteIntegrityTx depends on the same on-disk format.
+// with checkSQLiteIntegrity depends on the same on-disk format.
 func TestValidateSQLiteHeader(t *testing.T) {
 	t.Run("Empty", func(t *testing.T) {
 		err := validateSQLiteHeader(nil)
@@ -56,7 +56,7 @@ func TestValidateSQLiteIntegrity_Healthy(t *testing.T) {
 	_, err = candidate.ExecContext(ctx, "CREATE TABLE t (id INTEGER)")
 	require.NoError(t, err)
 
-	assert.NoError(t, validateSQLiteIntegrity(ctx, candidate))
+	assert.NoError(t, checkSQLiteIntegrity(ctx, candidate))
 }
 
 // TestValidateSQLiteIntegrity_Corrupted verifies the failure path:
@@ -90,7 +90,7 @@ func TestValidateSQLiteIntegrity_Corrupted(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = candidate.Close() })
 
-	err = validateSQLiteIntegrity(ctx, candidate)
+	err = checkSQLiteIntegrity(ctx, candidate)
 	require.Error(t, err, "a corrupted SQLite file must fail the integrity check")
 }
 
@@ -106,7 +106,7 @@ func TestValidateSQLiteIntegrity_ClosedConn(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, candidate.Close())
 
-	err = validateSQLiteIntegrity(ctx, candidate)
+	err = checkSQLiteIntegrity(ctx, candidate)
 	require.Error(t, err, "a closed connection must surface an error")
 }
 
@@ -126,7 +126,7 @@ func TestValidateSQLiteIntegrityTx_Healthy(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = tx.Rollback() })
 
-	assert.NoError(t, validateSQLiteIntegrityTx(ctx, tx))
+	assert.NoError(t, checkSQLiteIntegrity(ctx, tx))
 }
 
 // TestApplyRestoreCandidate_RestoresRows is the behavioral test the
@@ -213,6 +213,6 @@ func TestValidateSQLiteIntegrityTx_FailsOnCorruption(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = tx.Rollback() })
 
-	err = validateSQLiteIntegrityTx(ctx, tx)
+	err = checkSQLiteIntegrity(ctx, tx)
 	require.Error(t, err, "corruption must be detected in a tx too")
 }

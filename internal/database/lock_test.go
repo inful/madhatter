@@ -95,6 +95,44 @@ func TestCheckServerLock_IgnoresAStaleLock(t *testing.T) {
 		"a lock whose holder is gone must not block a restore")
 }
 
+// TestAcquireServerLock_IgnoresAReusedPID pins the crash case the
+// pid check could not see.
+//
+// The lock file survives a crash, and the OS has since handed its pid
+// to another process. The pid check said "the server is running", so
+// the server refused to start — for ever — and every restore was
+// refused with it. The operator was told to stop a process that has
+// nothing to do with the rota.
+//
+// The claim on the database is the lock on the file, not the pid in
+// it: the kernel releases the lock when the holder dies, so no pid
+// can fake a live holder.
+func TestAcquireServerLock_IgnoresAReusedPID(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "rota.db")
+
+	// The pid of a live process — this one — in a lock file that no
+	// live process holds: exactly what a crash plus a pid reuse
+	// leaves behind.
+	require.NoError(t, os.WriteFile(LockPath(dbPath), []byte(strconv.Itoa(os.Getpid())), 0o600))
+
+	lock, err := AcquireServerLock(dbPath)
+	require.NoError(t, err, "a lock file whose holder is gone must not block the server")
+	t.Cleanup(func() { _ = lock.Release() })
+
+	assert.Equal(t, os.Getpid(), lock.pid)
+}
+
+// TestCheckServerLock_IgnoresAReusedPID pins the same case on the
+// restore path: a lock file left behind by a crash must not refuse
+// the restore, whatever the pid in it says.
+func TestCheckServerLock_IgnoresAReusedPID(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "rota.db")
+	require.NoError(t, os.WriteFile(LockPath(dbPath), []byte(strconv.Itoa(os.Getpid())), 0o600))
+
+	require.NoError(t, CheckServerLock(dbPath),
+		"a lock file whose holder is gone must not block a restore")
+}
+
 // TestServerLock_ReleaseRemovesTheFile pins the release: the file
 // goes away, so the next server can take the lock.
 func TestServerLock_ReleaseRemovesTheFile(t *testing.T) {

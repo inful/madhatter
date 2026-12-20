@@ -21,8 +21,9 @@ import (
 )
 
 const (
-	// File permissions for exported ICS files.
-	filePermissionICS = 0o600
+	// File permissions for the files that carry private data: the
+	// exported calendar and the database snapshots.
+	filePermissionPrivate = 0o600
 
 	// supportRotaDBPath is the default on-disk database file the
 	// CLI opens. Production runs against this path. Tests inject
@@ -188,7 +189,7 @@ func Execute() {
 	// The schema can be behind: only the server applies the pending
 	// migrations. Say so, so the "no such table" that a write command
 	// hits afterwards is explainable.
-	if pending, pendingErr := db.PendingMigrationCount(); pendingErr == nil && pending > 0 {
+	if pending, pendingErr := db.PendingMigrationCount(ctxBg); pendingErr == nil && pending > 0 {
 		fmt.Fprintf(os.Stderr,
 			"Note: the database schema is %d migration(s) behind — the server applies them when it starts.\n", pending)
 	}
@@ -474,7 +475,7 @@ func calendarExportCommand(ctx context.Context, db *database.DB) {
 		filePath += ".ics"
 	}
 
-	err = os.WriteFile(filePath, []byte(icsContent), filePermissionICS)
+	err = os.WriteFile(filePath, []byte(icsContent), filePermissionPrivate)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error writing ICS file: %v\n", err)
 		os.Exit(1)

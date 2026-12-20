@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -129,17 +130,36 @@ func RunMigrations(db *sql.DB) error {
 }
 
 // GetMigrationVersion returns the current migration version of the database.
-func GetMigrationVersion(db *sql.DB) (uint, bool, error) {
-	m, err := newMigrator(db)
-	if err != nil {
-		return 0, false, err
+//
+// The version is read straight out of the schema_migrations table —
+// no golang-migrate driver. That driver's ensureVersionTable issues
+// a CREATE TABLE IF NOT EXISTS on the database it inspects, so
+// reading the version was a write: every CLI command wrote to the
+// live database, and a database another writer had locked made the
+// read-only commands fail with "database is locked" (after having
+// written anyway).
+//
+// A database without the table has no migrations applied: version 0,
+// not dirty.
+func GetMigrationVersion(ctx context.Context, db *sql.DB) (uint, bool, error) {
+	var tables int
+	if err := db.QueryRowContext(ctx,
+		"SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?",
+		"schema_migrations").Scan(&tables); err != nil {
+		return 0, false, fmt.Errorf("read the migration version: %w", err)
+	}
+	if tables == 0 {
+		return 0, false, nil
 	}
 
-	version, dirty, err := m.Version()
-	if err != nil && !errors.Is(err, migrate.ErrNilVersion) {
-		return 0, false, fmt.Errorf("failed to get migration version: %w", err)
+	var version uint
+	var dirty bool
+	if err := db.QueryRowContext(ctx, "SELECT version, dirty FROM schema_migrations").Scan(&version, &dirty); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, false, nil
+		}
+		return 0, false, fmt.Errorf("read the migration version: %w", err)
 	}
-
 	return version, dirty, nil
 }
 
@@ -147,27 +167,23 @@ func GetMigrationVersion(db *sql.DB) (uint, bool, error) {
 type MigrationStatus struct {
 	Version uint
 	Dirty   bool
+	// Applied reports whether the database carries a migration
+	// version at all — a database that was never migrated has no
+	// schema_migrations table.
 	Applied bool
 }
 
 // GetMigrationStatus returns detailed migration status information.
-func GetMigrationStatus(db *sql.DB) (*MigrationStatus, error) {
-	version, dirty, err := GetMigrationVersion(db)
+func GetMigrationStatus(ctx context.Context, db *sql.DB) (*MigrationStatus, error) {
+	version, dirty, err := GetMigrationVersion(ctx, db)
 	if err != nil {
-		if errors.Is(err, migrate.ErrNilVersion) {
-			return &MigrationStatus{
-				Version: 0,
-				Dirty:   false,
-				Applied: false,
-			}, nil
-		}
 		return nil, err
 	}
 
 	return &MigrationStatus{
 		Version: version,
 		Dirty:   dirty,
-		Applied: true,
+		Applied: version > 0 || dirty,
 	}, nil
 }
 
@@ -177,8 +193,10 @@ func GetMigrationStatus(db *sql.DB) (*MigrationStatus, error) {
 // Only the server applies them, so the CLI commands use this to tell
 // the operator that the schema is behind — the alternative is a bare
 // "no such table" from SQLite.
-func (db *DB) PendingMigrationCount() (int, error) {
-	status, err := GetMigrationStatus(db.db)
+//
+// The count is a read: it must not write to the database it counts.
+func (db *DB) PendingMigrationCount(ctx context.Context) (int, error) {
+	status, err := GetMigrationStatus(ctx, db.db)
 	if err != nil {
 		return 0, err
 	}

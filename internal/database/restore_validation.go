@@ -79,15 +79,11 @@ func runRestoreCandidateChecks(ctx context.Context, liveDB *sql.DB, candidateDB 
 		return err
 	}
 
-	if err := validateSQLiteIntegrity(ctx, candidateDB); err != nil {
+	if err := checkSQLiteIntegrity(ctx, candidateDB); err != nil {
 		return err
 	}
 
 	return validateMigrationCompatibility(ctx, liveDB, candidateDB)
-}
-
-func validateSQLiteIntegrity(ctx context.Context, candidateDB *sql.DB) error {
-	return checkSQLiteIntegrity(ctx, candidateDB)
 }
 
 // integrityQuerier is the subset of *sql.DB and *sql.Tx we need to
@@ -137,7 +133,7 @@ func checkSQLiteIntegrity(ctx context.Context, q integrityQuerier) error {
 }
 
 func validateMigrationCompatibility(ctx context.Context, liveDB *sql.DB, candidateDB *sql.DB) error {
-	liveVersion, liveDirty, err := GetMigrationVersion(liveDB)
+	liveVersion, liveDirty, err := GetMigrationVersion(ctx, liveDB)
 	if err != nil {
 		return fmt.Errorf("failed to read current migration version: %w", err)
 	}
@@ -146,7 +142,7 @@ func validateMigrationCompatibility(ctx context.Context, liveDB *sql.DB, candida
 		return errors.New("current database is in a dirty migration state")
 	}
 
-	candidateVersion, candidateDirty, err := GetMigrationVersion(candidateDB)
+	candidateVersion, candidateDirty, err := GetMigrationVersion(ctx, candidateDB)
 	if err != nil {
 		return fmt.Errorf("failed to read uploaded migration version: %w", err)
 	}

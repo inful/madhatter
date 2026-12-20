@@ -57,16 +57,9 @@ func runMigrateStatus(ctx context.Context, dbPath string) (string, error) {
 	}
 	defer func() { _ = sqlDB.Close() }()
 
-	// foreign_keys is the connection-local PRAGMA used to surface
-	// schema_migrations — it doesn't affect the status read but
-	// matches the production open-time setup so the report is
-	// consistent with whatever a subsequent RunMigrations call would
-	// see. WAL/journal are file-level and inherited automatically.
-	if _, err = sqlDB.ExecContext(ctx, "PRAGMA foreign_keys = ON"); err != nil {
-		return "", fmt.Errorf("enable foreign_keys: %w", err)
-	}
-
-	status, err := database.GetMigrationStatus(sqlDB)
+	// The status is read with a plain SELECT: the command inspects
+	// the schema as it is and never writes to it.
+	status, err := database.GetMigrationStatus(ctx, sqlDB)
 	if err != nil {
 		return "", fmt.Errorf("read migration status: %w", err)
 	}

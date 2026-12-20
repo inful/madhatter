@@ -56,6 +56,21 @@ type AddTeamOutput struct {
 	}
 }
 
+// validateTeamMemberInput refuses the member fields the API must not
+// store. The web form refuses the same values (internal/web's
+// validateTeamMemberInput) — the check itself lives in the database
+// package so the two surfaces cannot drift.
+//
+// A name or an email carrying a control character is a name or an
+// email that can forge a line in every calendar client's feed: the
+// ICS SUMMARY is a line, and a CRLF inside the name ends it.
+func validateTeamMemberInput(name, email string) error {
+	if err := database.RejectControlCharacters("name", name); err != nil {
+		return err
+	}
+	return database.RejectControlCharacters("email", email)
+}
+
 func (s *Server) handleAddTeam(ctx context.Context, input *AddTeamInput) (*AddTeamOutput, error) {
 	// Check authentication
 	if s.authMiddleware == nil {
@@ -71,6 +86,10 @@ func (s *Server) handleAddTeam(ctx context.Context, input *AddTeamInput) (*AddTe
 	// Check admin privileges
 	if !auth.IsAdminSession(userSession) {
 		return nil, huma.Error403Forbidden("Admin privileges required")
+	}
+
+	if err := validateTeamMemberInput(input.Body.Name, input.Body.Email); err != nil {
+		return nil, huma.Error400BadRequest("Invalid team member.", err)
 	}
 
 	bday, err := parseAPIBirthdate(input.Body.Birthdate)
@@ -149,6 +168,10 @@ func (s *Server) handleUpdateTeam(ctx context.Context, input *UpdateTeamInput) (
 	// Check admin privileges
 	if !auth.IsAdminSession(userSession) {
 		return nil, huma.Error403Forbidden("Admin privileges required")
+	}
+
+	if err := validateTeamMemberInput(input.Body.Name, input.Body.Email); err != nil {
+		return nil, huma.Error400BadRequest("Invalid team member.", err)
 	}
 
 	bday, err := parseAPIBirthdate(input.Body.Birthdate)

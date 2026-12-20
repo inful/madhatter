@@ -128,6 +128,17 @@ type Querier interface {
 	DeleteUser(ctx context.Context, id string) error
 	DeleteUserOAuthTokens(ctx context.Context, userID string) error
 	DeleteUserSessions(ctx context.Context, userID string) error
+	// Admin-initiated demotion that keeps the installation administrable.
+	// The guard ("would another admin be left?") and the write are the
+	// same statement, so SQLite's single writer serializes them: two
+	// admins who demote each other at the same time cannot both read
+	// "two admins left" and both write. The first statement commits and
+	// the second one sees that write, so it is refused.
+	//
+	// The guard only applies to admins: a regular user is always
+	// demotable, so the roster can be pruned even when the last admin
+	// is the only one left.
+	DemoteUserUnlessLastAdmin(ctx context.Context, id string) (User, error)
 	DenyWFHRequest(ctx context.Context, arg DenyWFHRequestParams) (sql.Result, error)
 	// INSERT-OR-IGNORE the single row of cover_rotation_state. Used by
 	// the reassign path so its subsequent UPDATE does not fail on a
@@ -198,6 +209,13 @@ type Querier interface {
 	// appear, which silently swaps "range start" and "range end".
 	//
 	GetLeaveRecordsInRange(ctx context.Context, arg GetLeaveRecordsInRangeParams) ([]LeaveRecord, error)
+	// The same range query as GetLeaveRecordsInRange, but without the
+	// status filter: a leave that has ended is still an absence, and the
+	// cover that served it is the history the rota keeps. The cover
+	// reconciler asks whether the original member was away on the day of
+	// a cover, and an index without the finished absences judged that
+	// cover stale and deleted it.
+	GetLeaveRecordsInRangeIncludingCompleted(ctx context.Context, arg GetLeaveRecordsInRangeIncludingCompletedParams) ([]LeaveRecord, error)
 	GetMemberByEmail(ctx context.Context, email string) (TeamMember, error)
 	GetMemberByID(ctx context.Context, id string) (TeamMember, error)
 	GetMemberByToken(ctx context.Context, token string) (TeamMember, error)

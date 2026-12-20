@@ -275,6 +275,45 @@ func (q *Queries) DeleteUser(ctx context.Context, id string) error {
 	return err
 }
 
+const demoteUserUnlessLastAdmin = `-- name: DemoteUserUnlessLastAdmin :one
+UPDATE users
+SET is_admin = 0, updated_at = CURRENT_TIMESTAMP
+WHERE users.id = ?
+  AND (
+      COALESCE(users.is_admin, 0) = 0
+      OR (SELECT COUNT(*) FROM users AS admins WHERE admins.is_admin = 1 AND admins.is_active = 1) > 1
+  )
+RETURNING id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, created_at, updated_at
+`
+
+// Admin-initiated demotion that keeps the installation administrable.
+// The guard ("would another admin be left?") and the write are the
+// same statement, so SQLite's single writer serializes them: two
+// admins who demote each other at the same time cannot both read
+// "two admins left" and both write. The first statement commits and
+// the second one sees that write, so it is refused.
+//
+// The guard only applies to admins: a regular user is always
+// demotable, so the roster can be pruned even when the last admin
+// is the only one left.
+func (q *Queries) DemoteUserUnlessLastAdmin(ctx context.Context, id string) (User, error) {
+	row := q.db.QueryRowContext(ctx, demoteUserUnlessLastAdmin, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.Provider,
+		&i.ProviderID,
+		&i.IsAdmin,
+		&i.IsActive,
+		&i.DeactivatedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getUserByEmail = `-- name: GetUserByEmail :one
 SELECT id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, created_at, updated_at FROM users 
 WHERE email = ? 

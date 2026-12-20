@@ -57,7 +57,8 @@ type ReassignResult struct {
 //
 // For active leaves (pending/assigned), the per-leave pipeline is
 // reconcile + assign-with-reassign-anchor; for completed/inactive
-// leaves it's a no-op (reconcile deletes the cover row if any, and
+// leaves the cover is left alone (the reconciler keeps it — it is the
+// history of who covered for whom — and
 // AssignCoversForLeaveWithReassignAnchor short-circuits on inactive
 // status).
 //

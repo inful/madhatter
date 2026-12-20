@@ -317,7 +317,7 @@ func TestEngine_AssignCoversForLeave_MultiDayLeave(t *testing.T) {
 	require.True(t, thuCoverFound, "Should have a cover assignment on the day the leave member was scheduled")
 }
 
-func TestEngine_AssignCoversForLeave_CompletedLeaveRemovesCover(t *testing.T) {
+func TestEngine_AssignCoversForLeave_CompletedLeaveKeepsCover(t *testing.T) {
 	db, cleanup := setupTestDB(t)
 	defer cleanup()
 
@@ -359,7 +359,7 @@ func TestEngine_AssignCoversForLeave_CompletedLeaveRemovesCover(t *testing.T) {
 	require.NotNil(t, coverAssignment)
 	assert.Equal(t, bobID, coverAssignment.MemberID)
 
-	// Cancel the leave
+	// The absence is over: the leave is marked completed.
 	require.NoError(t, db.UpdateLeaveStatus(ctx, leaveID, "completed"))
 
 	// Re-run leave handling via maintenance to trigger reconciliation
@@ -368,10 +368,19 @@ func TestEngine_AssignCoversForLeave_CompletedLeaveRemovesCover(t *testing.T) {
 
 	assignments, err = db.GetAssignmentsByDate(ctx, "2024-01-15")
 	require.NoError(t, err)
-	require.Len(t, assignments, 1)
+	// The cover stays: it is the record of who covered for whom, and
+	// the leave history keeps the absence it served.
+	require.Len(t, assignments, 2)
 
-	assert.Equal(t, aliceID, assignments[0].MemberID)
-	assert.False(t, assignments[0].IsCover)
+	var keptCover *database.RotaAssignment
+	for i := range assignments {
+		if assignments[i].IsCover {
+			keptCover = &assignments[i]
+			break
+		}
+	}
+	require.NotNil(t, keptCover)
+	assert.Equal(t, bobID, keptCover.MemberID)
 
 	leave, err := db.GetLeaveByID(ctx, leaveID)
 	require.NoError(t, err)

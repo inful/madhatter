@@ -24,6 +24,22 @@ type HolidayChecker func(date time.Time) bool
 // the equality check.
 const hoursPerDay = 24
 
+// MaxScheduleRangeDays bounds the range the schedule generator may be
+// asked for.
+//
+// The engine writes one assignment per business day, so an unbounded
+// range writes one row per day for the whole span: a start date that
+// fails to parse used to become the zero time, and the engine walked
+// ~740,000 days from year 1 and wrote ~480,000 assignment rows for
+// dates in years 1-1970 — then reported success. "Regenerate" also
+// deletes every assignment in the range first, so the request dies at
+// the server's write timeout with the rota half rebuilt.
+//
+// Every surface that generates a schedule refuses a longer range: the
+// web form, the CLI and the API. The value lives here so the three
+// cannot drift.
+const MaxScheduleRangeDays = 366
+
 type Engine struct {
 	db             *database.DB
 	holidayChecker HolidayChecker

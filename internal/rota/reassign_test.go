@@ -122,9 +122,8 @@ func TestReassignCovers_HandlesMultipleLeaves(t *testing.T) {
 }
 
 // TestReassignCovers_OnlyAffectsActiveLeaves verifies the inactive-leave
-// guard: a completed leave's cover has already been reconciled by its
-// own HandleLeaveChange, so re-running ReassignCovers must not change
-// anything for it.
+// guard: a completed leave's cover is the history of who covered for
+// whom, so re-running ReassignCovers must not change anything for it.
 func TestReassignCovers_OnlyAffectsActiveLeaves(t *testing.T) {
 	db, cleanup := setupTestDB(t)
 	defer cleanup()
@@ -156,20 +155,23 @@ func TestReassignCovers_OnlyAffectsActiveLeaves(t *testing.T) {
 	require.NoError(t, maintenance.HandleLeaveChange(ctx, leaveID),
 		"re-invoking HandleLeaveChange after a status change must trigger the reconcile")
 
-	// Snapshot the post-cleanup state. The cover should be gone.
+	// The finished absence keeps its cover.
 	completedCovers := snapshotCovers(t, ctx, db, "2024-01-15", "2024-01-15")
-	require.Empty(t, completedCovers["2024-01-15"], "completed leave should have its cover removed")
+	require.NotEmpty(t, completedCovers["2024-01-15"],
+		"a completed leave must keep its cover — it is the record of who covered for whom")
 
 	// Bob is on leave Tue; an active leave.
 	bobLeaveID, err := db.CreateLeaveRecord(ctx, bobID, "2024-01-16", "2024-01-16", database.LeaveTypeLeave)
 	require.NoError(t, err)
 	require.NoError(t, maintenance.HandleLeaveChange(ctx, bobLeaveID))
 
-	// Reassign: the completed leave is processed (covers remain
-	// deleted), the active leave's cover must remain in place.
+	// Reassign: the completed leave is processed (its cover stays),
+	// the active leave's cover must remain in place.
 	result, err := maintenance.ReassignCovers(ctx)
 	require.NoError(t, err)
 	require.Equal(t, 2, result.LeavesProcessed, "both leaves are walked, even the completed one")
+	require.NotEmpty(t, snapshotCovers(t, ctx, db, "2024-01-15", "2024-01-15")["2024-01-15"],
+		"the reassign must not delete the cover of a finished absence")
 
 	// And the cover from the active leave must still be in place.
 	activeCovers := snapshotCovers(t, ctx, db, "2024-01-16", "2024-01-16")

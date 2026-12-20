@@ -233,6 +233,57 @@ func (q *Queries) GetLeaveRecordsInRange(ctx context.Context, arg GetLeaveRecord
 	return items, nil
 }
 
+const getLeaveRecordsInRangeIncludingCompleted = `-- name: GetLeaveRecordsInRangeIncludingCompleted :many
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
+FROM leave_records
+WHERE start_date <= ?1 AND end_date >= ?2
+ORDER BY start_date
+`
+
+type GetLeaveRecordsInRangeIncludingCompletedParams struct {
+	EndDate   time.Time `json:"end_date"`
+	StartDate time.Time `json:"start_date"`
+}
+
+// The same range query as GetLeaveRecordsInRange, but without the
+// status filter: a leave that has ended is still an absence, and the
+// cover that served it is the history the rota keeps. The cover
+// reconciler asks whether the original member was away on the day of
+// a cover, and an index without the finished absences judged that
+// cover stale and deleted it.
+func (q *Queries) GetLeaveRecordsInRangeIncludingCompleted(ctx context.Context, arg GetLeaveRecordsInRangeIncludingCompletedParams) ([]LeaveRecord, error) {
+	rows, err := q.db.QueryContext(ctx, getLeaveRecordsInRangeIncludingCompleted, arg.EndDate, arg.StartDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LeaveRecord{}
+	for rows.Next() {
+		var i LeaveRecord
+		if err := rows.Scan(
+			&i.ID,
+			&i.MemberID,
+			&i.StartDate,
+			&i.EndDate,
+			&i.CoverMemberID,
+			&i.Status,
+			&i.LeaveType,
+			&i.SourceProposalID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const hasOverlappingLeave = `-- name: HasOverlappingLeave :one
 SELECT EXISTS(
     SELECT 1 FROM leave_records

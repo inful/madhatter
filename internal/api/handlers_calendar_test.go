@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -176,6 +177,64 @@ func TestCalendarICS_TouchesSubscription(t *testing.T) {
 	require.Len(t, subs, 1)
 	require.NotNil(t, subs[0].LastUsedAt,
 		"an ICS fetch through the API must record the use of the subscription")
+}
+
+// TestCalendarICS_DoesNotPublishACoveredOriginal pins that the
+// API's ICS feed is the shared generator's output.
+//
+// The API used to hand-roll its own ICS body from
+// GetUpcomingAssignments, so it never suppressed the covered
+// originals: when Bob covered Alice's HAT day, Alice's feed said
+// "HAT day (Alice)" — a day she was not on duty. The web feed for the
+// same token printed nothing.
+func TestCalendarICS_DoesNotPublishACoveredOriginal(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	aliceID, err := server.db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	bobID, err := server.db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	require.NoError(t, err)
+
+	// A weekday inside the feed's window.
+	date := time.Now().UTC().AddDate(0, 0, 5)
+	for date.Weekday() == time.Saturday || date.Weekday() == time.Sunday {
+		date = date.AddDate(0, 0, 1)
+	}
+	dateStr := date.Format("2006-01-02")
+
+	// Alice has the day; Bob covers for her.
+	originalID, err := server.db.CreateRotaAssignment(ctx, dateStr, aliceID, false, nil)
+	require.NoError(t, err)
+	_, err = server.db.CreateRotaAssignment(ctx, dateStr, bobID, true, &originalID)
+	require.NoError(t, err)
+
+	token, err := server.db.CreateCalendarSubscription(ctx, aliceID)
+	require.NoError(t, err)
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/calendar/"+token+"/ics", nil)
+	w := httptest.NewRecorder()
+	server.router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+
+	body := w.Body.String()
+	assert.NotContains(t, body, "HAT day (Alice)",
+		"a covered HAT day must not be published on the API feed")
+	assert.Contains(t, body, "BEGIN:VCALENDAR", "the feed must still be an ICS calendar")
+}
+
+// TestCalendarICS_RejectsAnUnknownToken pins that an unknown token is
+// a 404, not an empty calendar.
+func TestCalendarICS_RejectsAnUnknownToken(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/calendar/not-a-token/ics", nil)
+	w := httptest.NewRecorder()
+	server.router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusNotFound, w.Code)
 }
 
 // TestSubscribeCalendar_RequiresAuthentication pins the 401 for a

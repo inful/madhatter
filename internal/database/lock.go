@@ -107,14 +107,6 @@ func (l *ServerLock) Release() error {
 	return nil
 }
 
-// PID returns the pid recorded in the lock.
-func (l *ServerLock) PID() int {
-	if l == nil {
-		return 0
-	}
-	return l.pid
-}
-
 // CheckServerLock reports whether the database at dbPath is in use by
 // a running server. It returns nil when the database is free, and an
 // error naming the holder otherwise.

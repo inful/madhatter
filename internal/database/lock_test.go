@@ -64,7 +64,7 @@ func TestAcquireServerLock_TakesOverAStaleLock(t *testing.T) {
 	require.NoError(t, err, "a stale lock must not block the server")
 	t.Cleanup(func() { _ = lock.Release() })
 
-	assert.Equal(t, os.Getpid(), lock.PID())
+	assert.Equal(t, os.Getpid(), lock.pid)
 }
 
 // TestCheckServerLock_ReportsTheHolder pins the check the restore

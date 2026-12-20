@@ -21,4 +21,7 @@ WORKDIR /home/madhatter
 # Expose default port (adjust if needed)
 EXPOSE 8080
 
-ENTRYPOINT ["/usr/local/bin/madhatter"]
+# The binary is the entry point and "serve" is its argument: the bare
+# binary exits with "expected one of serve, team, leave, …" and the
+# container dies immediately.
+ENTRYPOINT ["/usr/local/bin/madhatter", "serve"]

@@ -303,6 +303,15 @@ func (sm *ScheduleMaintenance) HandleLeaveChange(ctx context.Context, leaveID st
 		return err
 	}
 
+	// Refill any day the reconciler left empty. A cover whose
+	// original assignment is gone is stale and goes, and a day with
+	// no rows left is a day nobody is on duty for. The cover pass
+	// cannot fill it: the engine looks for the leaver's own
+	// assignment and finds none.
+	if _, err := sm.GenerateMissingDays(ctx, leave.StartDate, leave.EndDate); err != nil {
+		return fmt.Errorf("failed to refill the leave window: %w", err)
+	}
+
 	// Then assign the covers for the whole active leave set, walked
 	// in a defined order. Assigning only this leave would make the
 	// split of the cover work depend on the order the leave requests
@@ -349,9 +358,11 @@ func (sm *ScheduleMaintenance) HandleLeaveEdit(ctx context.Context, leaveID, old
 		return err
 	}
 
-	// Refill any day the stale cover left empty.
-	if _, err := sm.GenerateMissingDays(ctx, oldStart, oldEnd); err != nil {
-		return fmt.Errorf("failed to refill the old leave window: %w", err)
+	// Refill any day the stale cover left empty. The refill works on
+	// the same span as the reconciler: the days the leave moved to
+	// need somebody on duty too.
+	if _, err := sm.GenerateMissingDays(ctx, start, end); err != nil {
+		return fmt.Errorf("failed to refill the leave window: %w", err)
 	}
 
 	// Then assign the covers for the whole active leave set, walked

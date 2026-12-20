@@ -20,10 +20,6 @@ const (
 	FakeProviderName = "fake"
 	// SessionExpiryDuration is the duration for which sessions remain valid.
 	SessionExpiryDuration = 24 * time.Hour
-	// SchemeHTTPS is the HTTPS URL scheme.
-	SchemeHTTPS = "https"
-	// StateCookieExpiry is the duration for which the OAuth state cookie remains valid.
-	StateCookieExpiry = 300 // 5 minutes
 )
 
 // FakeProvider implements OAuth2 provider for development mode.
@@ -165,19 +161,17 @@ func (h *FakeCallbackHandler) HandleLogin(w http.ResponseWriter, r *http.Request
 	// This better simulates real OAuth flow and helps catch state validation issues
 	randomState := fmt.Sprintf("dev-state-%d", time.Now().UnixNano())
 
-	// Detect HTTPS — either direct (r.TLS != nil) or via a
-	// reverse proxy that set X-Forwarded-Proto. Mirrors the
-	// production AuthManager.HandleLogin so a dev login
-	// behind a TLS proxy gets the same Secure-attribute
-	// protection as a real OAuth initiation.
-	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	// The same rule the production login uses decides the Secure
+	// attribute (auth.IsSecureRequest), so a dev login behind a TLS
+	// proxy gets the same protection as a real OAuth initiation.
+	secure := IsSecureRequest(r)
 
 	// Set state cookie (required for callback validation)
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124 false positive: cookie has all required security attributes (HttpOnly, Secure, SameSite); gosec source analysis cannot see through AddCookie call site
 		Name:     "oauth_state",
 		Value:    randomState,
 		Path:     "/auth/callback",
-		MaxAge:   StateCookieExpiry,
+		MaxAge:   oAuthStateCookieMaxAge,
 		HttpOnly: true,
 		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,

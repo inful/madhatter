@@ -326,13 +326,12 @@ func buildDenyRequest(userID string) *http.Request {
 	return req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, routeCtx))
 }
 
-// TestHandleUserDeny_RefusesLastAdmin pins the admin-bootstrap
-// invariant on the deny path. Denying deletes the user row, so
-// denying the only admin leaves the system with no administrator:
-// CreateUserAsFirstAdmin then makes the next person to complete the
-// OAuth flow a full admin, skipping approval entirely. The deny path
-// must refuse, exactly like the deactivate path does.
-func TestHandleUserDeny_RefusesLastAdmin(t *testing.T) {
+// TestHandleUserDeny_RefusesActiveAdmin pins the rule the deny path
+// follows: only a pending user may be denied at all. An active admin
+// is deactivated, not deleted — the deactivate handler carries the
+// last-admin guard, and denying deletes the row, which would drop
+// their admin flag and re-arm the bootstrap.
+func TestHandleUserDeny_RefusesActiveAdmin(t *testing.T) {
 	db, cleanup := setupApprovalTestDB(t)
 	defer cleanup()
 	h, _ := newApprovalHandler(t, db)
@@ -346,8 +345,8 @@ func TestHandleUserDeny_RefusesLastAdmin(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.handleUserDeny(rec, req)
 
-	require.Equal(t, http.StatusForbidden, rec.Code,
-		"the only admin must not be deny-able (body %q)", rec.Body.String())
+	require.Equal(t, http.StatusBadRequest, rec.Code,
+		"an active admin must not be deny-able (body %q)", rec.Body.String())
 
 	// The row must survive: a deleted admin is a deleted
 	// administrator.

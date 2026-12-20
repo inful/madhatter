@@ -791,10 +791,10 @@ go test -race ./...
 Admin users can take a live SQLite snapshot from the web UI:
 
 - `GET /admin/database/backup` — downloads a `.db` file copy of the running database (the route holds a short lock; large databases may briefly block reads).
-- `GET /admin/database/restore` — upload a previously downloaded `.db`. The route validates compatibility (current migration version, schema match) and shows a diff before any apply.
-- `POST /admin/database/restore` — applies the uploaded `.db` (irreversible — keep a fresh backup first).
+- `GET /admin/database/restore` — upload a previously downloaded `.db`. The route validates compatibility (current migration version, schema match).
+- `POST /admin/database/restore` — validates the uploaded `.db` against this installation. It never applies it.
 
-A restore replaces every table — sessions, queued notifications and all — so it refuses to run while a server holds the database (the server takes a `<db>.lock` file next to the database). In practice the web page validates the file and the **CLI** applies it with the server stopped: `./support-rota restore <file> --apply`.
+A restore replaces every table — sessions, queued notifications and all — so it can only be applied with the server stopped, from the CLI: `./support-rota restore <file> --apply`. The running server holds a `<db>.lock` file next to the database, and the CLI refuses to restore while that lock is held.
 
 The same operations are also exposed on the CLI for scripted operators — see [Database backup and restore (CLI)](#database-backup-and-restore-cli):
 

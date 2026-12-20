@@ -104,6 +104,26 @@ SET is_active = 0, deactivated_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIME
 WHERE id = ?
 RETURNING *;
 
+-- name: DeactivateUserUnlessLastAdmin :one
+-- Admin-initiated deactivation that keeps the installation
+-- administrable. The guard ("would another admin be left?") and the
+-- write are the same statement, so SQLite's single writer serializes
+-- them: two admins who deactivate each other at the same time cannot
+-- both read "two admins left" and both write. The first statement
+-- commits and the second one sees that write, so it is refused.
+--
+-- The guard only applies to admins: a regular user is always
+-- deactivate-able, so the roster can be pruned even when the last
+-- admin is the only one left.
+UPDATE users
+SET is_active = 0, deactivated_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+WHERE users.id = ?
+  AND (
+      COALESCE(users.is_admin, 0) = 0
+      OR (SELECT COUNT(*) FROM users AS admins WHERE admins.is_admin = 1 AND admins.is_active = 1) > 1
+  )
+RETURNING *;
+
 -- name: ReactivateUser :one
 UPDATE users
 SET is_active = 1, deactivated_at = NULL, updated_at = CURRENT_TIMESTAMP

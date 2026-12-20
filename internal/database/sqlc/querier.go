@@ -98,6 +98,17 @@ type Querier interface {
 	// deactivated_at; the team page can offer reactivate from this
 	// state.
 	DeactivateUser(ctx context.Context, id string) (User, error)
+	// Admin-initiated deactivation that keeps the installation
+	// administrable. The guard ("would another admin be left?") and the
+	// write are the same statement, so SQLite's single writer serializes
+	// them: two admins who deactivate each other at the same time cannot
+	// both read "two admins left" and both write. The first statement
+	// commits and the second one sees that write, so it is refused.
+	//
+	// The guard only applies to admins: a regular user is always
+	// deactivate-able, so the roster can be pruned even when the last
+	// admin is the only one left.
+	DeactivateUserUnlessLastAdmin(ctx context.Context, id string) (User, error)
 	DeleteAPIToken(ctx context.Context, id string) (sql.Result, error)
 	DeleteAssignmentsByDateRange(ctx context.Context, arg DeleteAssignmentsByDateRangeParams) error
 	DeleteExpiredLeaveRecords(ctx context.Context, endDate time.Time) error

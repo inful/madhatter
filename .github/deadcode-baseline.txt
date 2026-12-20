@@ -5,33 +5,5 @@
 # park dead code: every entry below is a deliberate keep, with the
 # reason. Delete the code and the entry when the reason goes away.
 #
-# --- the read side of the encrypted OAuth tokens ---
-# The app stores the upstream provider's tokens encrypted ("in case a
-# future feature needs to call the provider's API on the user's
-# behalf"). Nothing reads them yet, so the reader and the decryptor
-# are unreachable from main — but they are the counterpart of the
-# writer, and the round trip is tested.
-github.com/inful/madhatter/internal/auth TokenEncryptor.Decrypt
-github.com/inful/madhatter/internal/auth UserService.GetOAuthToken
-#
-# --- the calendar generator's convenience wrappers ---
-# AddLeaveEvent, AddHoliday and AddWFHEvent build the event without a
-# presence snapshot. Production renders every event with a snapshot
-# (the *WithSnapshot variants), so these are only reachable from the
-# calendar package's own tests.
-github.com/inful/madhatter/internal/calendar ICalGenerator.AddHoliday
-github.com/inful/madhatter/internal/calendar ICalGenerator.AddLeaveEvent
-github.com/inful/madhatter/internal/calendar ICalGenerator.AddWFHEvent
-#
-# --- the ad-hoc cover path and the schedule gap helpers ---
-# AssignCoversForLeave assigns the cover for one leave from the
-# persisted rotation anchor. Production assigns covers for the whole
-# active leave set (AssignCoversForActiveLeaves) from a clean cursor,
-# so the ad-hoc path is unreachable from main — but it is the engine's
-# own entry point and its behaviour is pinned by the engine's tests.
-# GetScheduleGap and hasBusinessGap answer "which days are still
-# missing from the rota"; the rota is filled by the rolling window
-# instead, so only the tests ask.
-github.com/inful/madhatter/internal/rota Engine.AssignCoversForLeave
-github.com/inful/madhatter/internal/rota ScheduleMaintenance.GetScheduleGap
-github.com/inful/madhatter/internal/rota ScheduleMaintenance.hasBusinessGap
+# The list is empty: everything the last two cleanups found is gone,
+# and the gate now fails on any new dead code.

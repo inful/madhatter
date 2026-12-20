@@ -719,7 +719,7 @@ func writeFile(path, contents string) error {
 func TestAddWFHEvent_DefaultsRenderEvent(t *testing.T) {
 	g := NewICalGenerator()
 	date := time.Date(2026, 9, 4, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, g.AddWFHEvent("Alice", date, "", false))
+	require.NoError(t, g.AddWFHEventWithSnapshot("Alice", date, "", false, &presenceSnapshot{Date: date.Format("2006-01-02")}))
 
 	out, err := g.Serialize()
 	require.NoError(t, err)
@@ -741,7 +741,7 @@ func TestAddWFHEvent_DefaultsRenderEvent(t *testing.T) {
 func TestAddWFHEvent_AdminMarkedAppendsBanner(t *testing.T) {
 	g := NewICalGenerator()
 	date := time.Date(2026, 9, 4, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, g.AddWFHEvent("Alice", date, "", true))
+	require.NoError(t, g.AddWFHEventWithSnapshot("Alice", date, "", true, &presenceSnapshot{Date: date.Format("2006-01-02")}))
 
 	out, err := g.Serialize()
 	require.NoError(t, err)
@@ -760,7 +760,7 @@ func TestAddWFHEvent_AdminMarkedAppendsBanner(t *testing.T) {
 func TestAddWFHEvent_AssignedOriginAppendsSuffix(t *testing.T) {
 	g := NewICalGenerator()
 	date := time.Date(2026, 9, 4, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, g.AddWFHEvent("Alice", date, "assigned", false))
+	require.NoError(t, g.AddWFHEventWithSnapshot("Alice", date, "assigned", false, &presenceSnapshot{Date: date.Format("2006-01-02")}))
 
 	out, err := g.Serialize()
 	require.NoError(t, err)
@@ -776,7 +776,7 @@ func TestAddWFHEvent_AssignedOriginAppendsSuffix(t *testing.T) {
 func TestAddWFHEvent_SwapOriginAppendsSuffix(t *testing.T) {
 	g := NewICalGenerator()
 	date := time.Date(2026, 9, 4, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, g.AddWFHEvent("Alice", date, "swap", false))
+	require.NoError(t, g.AddWFHEventWithSnapshot("Alice", date, "swap", false, &presenceSnapshot{Date: date.Format("2006-01-02")}))
 
 	out, err := g.Serialize()
 	require.NoError(t, err)
@@ -790,7 +790,7 @@ func TestAddWFHEvent_SwapOriginAppendsSuffix(t *testing.T) {
 func TestAddWFHEvent_AdHocOriginNoSuffix(t *testing.T) {
 	g := NewICalGenerator()
 	date := time.Date(2026, 9, 4, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, g.AddWFHEvent("Alice", date, "ad_hoc", false))
+	require.NoError(t, g.AddWFHEventWithSnapshot("Alice", date, "ad_hoc", false, &presenceSnapshot{Date: date.Format("2006-01-02")}))
 
 	out, err := g.Serialize()
 	require.NoError(t, err)
@@ -810,7 +810,7 @@ func TestAddWFHEvent_AdHocOriginNoSuffix(t *testing.T) {
 func TestAddWFHEvent_AssignedAndAdminMarkedAppendsBoth(t *testing.T) {
 	g := NewICalGenerator()
 	date := time.Date(2026, 9, 4, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, g.AddWFHEvent("Alice", date, "assigned", true))
+	require.NoError(t, g.AddWFHEventWithSnapshot("Alice", date, "assigned", true, &presenceSnapshot{Date: date.Format("2006-01-02")}))
 
 	out, err := g.Serialize()
 	require.NoError(t, err)
@@ -829,8 +829,8 @@ func TestAddWFHEvent_UidIsStablePerDay(t *testing.T) {
 	g := NewICalGenerator()
 	date1 := time.Date(2026, 9, 4, 0, 0, 0, 0, time.UTC)
 	date2 := time.Date(2026, 9, 5, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, g.AddWFHEvent("Alice", date1, "", false))
-	require.NoError(t, g.AddWFHEvent("Alice", date2, "", false))
+	require.NoError(t, g.AddWFHEventWithSnapshot("Alice", date1, "", false, &presenceSnapshot{Date: date1.Format("2006-01-02")}))
+	require.NoError(t, g.AddWFHEventWithSnapshot("Alice", date2, "", false, &presenceSnapshot{Date: date2.Format("2006-01-02")}))
 
 	out, err := g.Serialize()
 	require.NoError(t, err)

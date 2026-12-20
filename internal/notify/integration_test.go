@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/notify/channels"
 )
 
@@ -36,7 +35,7 @@ func TestChannelNotifier_EndToEnd_WritesOutboxRowsForRealRecipient(t *testing.T)
 	worker := NewWorker(db, NewStaticResolver(fc), OutboxConfig{
 		PollInterval: 1, MaxAttempts: 3, BackoffBase: 1,
 	}, nil)
-	notifier := NewChannelNotifier(db, dbRecipientResolver{db: db}, r, worker, []string{"test"}, nil)
+	notifier := NewChannelNotifier(db, NewDBResolver(db), r, worker, []string{"test"}, nil)
 
 	notifier.SwapRequested(ctx, SwapEvent{
 		SwapID:            "swap-1",
@@ -86,7 +85,7 @@ func TestChannelNotifier_EndToEnd_TwoEnabledChannels_WritesTwoRows(t *testing.T)
 	worker := NewWorker(db, NewStaticResolver(emailCh, logCh), OutboxConfig{
 		PollInterval: 1, MaxAttempts: 3, BackoffBase: 1,
 	}, nil)
-	notifier := NewChannelNotifier(db, dbRecipientResolver{db: db}, r, worker,
+	notifier := NewChannelNotifier(db, NewDBResolver(db), r, worker,
 		[]string{"email", "log"}, nil)
 
 	notifier.CoverAssigned(ctx, CoverEvent{
@@ -148,7 +147,7 @@ func TestResolver_RoundTrip_WorkerDeliversOutboxRows(t *testing.T) {
 	worker := NewWorker(db, NewStaticResolver(ch), OutboxConfig{
 		PollInterval: 1, MaxAttempts: 3, BackoffBase: 1,
 	}, nil)
-	notifier := NewChannelNotifier(db, dbRecipientResolver{db: db}, r, worker,
+	notifier := NewChannelNotifier(db, NewDBResolver(db), r, worker,
 		[]string{"test"}, nil)
 
 	notifier.WFHStateChanged(ctx, WFHEvent{
@@ -181,52 +180,3 @@ func TestResolver_RoundTrip_WorkerDeliversOutboxRows(t *testing.T) {
 	assert.Contains(t, msg.Subject, "approved")
 	assert.Contains(t, msg.Body, "2026-08-01")
 }
-
-// dbRecipientResolver is a small adapter used only by the
-// end-to-end tests. It mirrors the production type in
-// internal/api/server.go but lives here so this test file doesn't
-// need to import the api package (which would pull in everything).
-type dbRecipientResolver struct {
-	db *database.DB
-}
-
-func (r dbRecipientResolver) ResolveByID(ctx context.Context, memberID string) (string, string, error) {
-	m, err := r.db.GetMemberByID(ctx, memberID)
-	if err != nil {
-		return "", "", err
-	}
-	if m == nil {
-		return "", "", errNotFound
-	}
-	return m.Email, m.Name, nil
-}
-
-// EmailEnabled implements notify.RecipientResolver by looking up
-// the notification_preferences row. Mirrors the production
-// dbRecipientResolver.
-func (r dbRecipientResolver) EmailEnabled(ctx context.Context, memberID string) (bool, error) {
-	if memberID == "" {
-		return true, nil
-	}
-	return r.db.IsNotificationEmailEnabled(ctx, memberID)
-}
-
-// ListActiveAdmins implements notify.RecipientResolver by
-// mirroring the production path in internal/api/server.go.
-func (r dbRecipientResolver) ListActiveAdmins(ctx context.Context) ([]AdminRef, error) {
-	users, err := r.db.GetQueries().ListAdminUsers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	refs := make([]AdminRef, 0, len(users))
-	for i := range users {
-		refs = append(refs, AdminRef{ID: users[i].ID, Name: users[i].Name})
-	}
-	return refs, nil
-}
-
-var errNotFound = memberNotFoundError("member not found")
-
-type memberNotFoundError string
-
-func (e memberNotFoundError) Error() string { return string(e) }

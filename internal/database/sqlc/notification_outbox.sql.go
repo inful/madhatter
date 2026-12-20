@@ -186,9 +186,15 @@ func (q *Queries) MarkOutboxSent(ctx context.Context, id string) (sql.Result, er
 }
 
 const purgeSentOutboxEntries = `-- name: PurgeSentOutboxEntries :execresult
-DELETE FROM notification_outbox WHERE julianday(created_at) < julianday(?) AND status = 'sent'
+DELETE FROM notification_outbox WHERE julianday(created_at) < julianday(?) AND status IN ('sent', 'dead')
 `
 
+// Delivered rows and dead rows both go. A dead row is a delivery that
+// exhausted its attempts: it is never picked up again, so keeping it
+// only keeps the recipient address, the rendered body and the live
+// unsubscribe URL in the table - and an SMTP outage turns the whole
+// queue dead at once, which is exactly when the table must not grow.
+// A pending row is the queue and stays.
 func (q *Queries) PurgeSentOutboxEntries(ctx context.Context, julianday interface{}) (sql.Result, error) {
 	return q.db.ExecContext(ctx, purgeSentOutboxEntries, julianday)
 }

@@ -225,7 +225,13 @@ GROUP BY status;
 
 ### Recovering from a dead-letter row
 
-Dead rows are kept for inspection. To retry one manually:
+Dead rows are kept for inspection for 30 days — the server's daily
+cleanup purges delivered **and** dead rows older than that window. A
+dead row is never picked up again, so keeping it for ever would only
+keep the recipient's address, the rendered body and the live
+unsubscribe URL in the table; an SMTP outage turns the whole queue
+dead at once, which is exactly when the table must not grow. To retry
+one manually:
 
 ```sql
 UPDATE notification_outbox

@@ -171,6 +171,30 @@ func GetMigrationStatus(db *sql.DB) (*MigrationStatus, error) {
 	}, nil
 }
 
+// PendingMigrationCount returns how many migrations are on disk but
+// not applied to the database.
+//
+// Only the server applies them, so the CLI commands use this to tell
+// the operator that the schema is behind — the alternative is a bare
+// "no such table" from SQLite.
+func (db *DB) PendingMigrationCount() (int, error) {
+	status, err := GetMigrationStatus(db.db)
+	if err != nil {
+		return 0, err
+	}
+	onDisk, err := ListMigrationVersions()
+	if err != nil {
+		return 0, err
+	}
+	pending := 0
+	for _, v := range onDisk {
+		if v > status.Version {
+			pending++
+		}
+	}
+	return pending, nil
+}
+
 // RollbackMigration rolls back the last applied migration.
 // This should be used with caution in production environments.
 func RollbackMigration(db *sql.DB) error {

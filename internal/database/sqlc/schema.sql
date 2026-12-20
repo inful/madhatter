@@ -200,6 +200,24 @@ BEGIN
     );
 END;
 
+-- A swap moves the duty to somebody else: the two members must
+-- differ. The application rejects a self-swap at the API boundary;
+-- these triggers reject it at the storage layer, whatever path the
+-- row came in through. See migration 000028.
+CREATE TRIGGER IF NOT EXISTS trg_hat_swaps_no_self_swap_insert
+BEFORE INSERT ON hat_swaps
+WHEN NEW.requester_member_id = NEW.target_member_id
+BEGIN
+    SELECT RAISE(ABORT, 'hat_swaps: requester_member_id and target_member_id must differ');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_hat_swaps_no_self_swap_update
+BEFORE UPDATE OF requester_member_id, target_member_id ON hat_swaps
+WHEN NEW.requester_member_id = NEW.target_member_id
+BEGIN
+    SELECT RAISE(ABORT, 'hat_swaps: requester_member_id and target_member_id must differ');
+END;
+
 -- Work-From-Home Requests
 CREATE TABLE IF NOT EXISTS wfh_requests (
     id              TEXT PRIMARY KEY,
@@ -230,6 +248,11 @@ CREATE INDEX IF NOT EXISTS idx_wfh_requests_status         ON wfh_requests(statu
 CREATE INDEX IF NOT EXISTS idx_wfh_requests_recurring      ON wfh_requests(member_id, date, is_recurring);
 CREATE INDEX IF NOT EXISTS idx_wfh_requests_admin_marked   ON wfh_requests(member_id, date, is_admin_marked);
 CREATE INDEX IF NOT EXISTS idx_wfh_requests_origin_date    ON wfh_requests(origin, date);
+-- The WFH queries compare dates through julianday(date): the driver
+-- writes a time.Time as RFC3339 while the column holds a plain date,
+-- so the comparison has to be numeric. See migration 000031.
+CREATE INDEX IF NOT EXISTS idx_wfh_requests_julian_date
+    ON wfh_requests(julianday(date));
 
 -- Notification Outbox
 CREATE TABLE IF NOT EXISTS notification_outbox (

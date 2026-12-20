@@ -1,8 +1,9 @@
 # Notifications
 
-The Support Rota system sends email notifications to team members when
-something happens that affects them. The architecture is designed to be
-multi-channel-capable: today only **email** is wired; adding Slack,
+The Support Rota system notifies team members when something happens
+that affects them. Two channels are wired: **email** (SMTP) and
+**log** (the server log, which is the default when email is off). The
+architecture is designed to be multi-channel-capable: adding Slack,
 Microsoft Teams, or an HTTP webhook later is a self-contained addition
 to `internal/notify/channels/`.
 
@@ -22,6 +23,9 @@ to `internal/notify/channels/`.
 | WFH request denied | WFH service | requester | After settlement denies the request |
 | WFH admin-withdrawn | admin handler | requester | After an admin withdraws an approved request |
 | Cover assigned | rota engine | cover member | After a leave is processed and covers are assigned |
+| Leave request approved | leave proposal handler | proposer | After an admin approves a leave request |
+| Leave request denied | leave proposal handler | proposer | After an admin denies a leave request (the reason is included) |
+| New user pending approval | auth handler | every active admin | After a new user signs in and waits for approval |
 
 WFH self-cancel and self-withdraw are **not** notified — the user took
 the action themselves.
@@ -57,6 +61,9 @@ Key properties:
   `NOTIFY_OUTBOX_MAX_ATTEMPTS` times, then marked `dead`.
 - **One row per (event, recipient, channel).** Per-channel retry
   semantics stay clean and partial fan-out failures don't lose work.
+- **A delivered message is never sent twice.** When the row cannot be
+  marked as sent (a locked database is the usual cause), the worker
+  remembers the delivery and retries only the bookkeeping.
 
 ## Configuration
 
@@ -77,14 +84,18 @@ Members can opt out of email notifications with a one-click link in
 every email body and on the email's `List-Unsubscribe` header
 (RFC 8058). Both use the same HMAC-signed token, so the
 `SESSION_SECRET` env var (already required at server startup) is
-the only signing key in play.
+the only signing key in play. The log channel redacts the token
+before it writes the body to the server log: a token in the journal
+is a working credential for anybody who can read it.
 
 The flow:
 
 1. The renderer mints a per-recipient URL:
-   `{NOTIFY_PUBLIC_BASE_URL}/unsubscribe?token={member_id}.{hmac}`.
-   The token has no expiry; revocation happens by either rotating
-   `SESSION_SECRET` or by the member re-enabling notifications.
+   `{NOTIFY_PUBLIC_BASE_URL}/unsubscribe?token={member_id}.{exp}.{hmac}`.
+   The token carries its own expiry and is valid for 30 days; after
+   that it is rejected even though the signature is still good.
+   Revocation happens by either rotating `SESSION_SECRET` or by the
+   member re-enabling notifications.
 2. The email channel stamps the same URL on
    `List-Unsubscribe: <URL>` and
    `List-Unsubscribe-Post: List-Unsubscribe=One-Click`. Mail
@@ -117,8 +128,6 @@ member who lost their token is to delete the
 `notification_preferences` row directly in the database, or for
 the member to use the resume link from the same email.
 
-### Adding a new channel
-
 ### Channel list
 
 | Variable | Default | Description |
@@ -144,6 +153,10 @@ the member to use the resume link from the same email.
 | `NOTIFY_OUTBOX_MAX_ATTEMPTS` | `7` | After this many failures a row is marked `dead`. With the default backoff that is about 31 minutes of retries. |
 | `NOTIFY_OUTBOX_BACKOFF_BASE` | `30s` | First retry delay. Subsequent retries double, capped at 1h. |
 
+The worker claims up to four rows per tick and leases them for five
+minutes, so a deploy that cancels the drain half-way through a batch
+delays the rows it had not sent yet by at most that lease.
+
 ### Template overrides
 
 Each event has two templates: a subject and a body. Both are
@@ -164,6 +177,12 @@ var pointing at a file path:
 | `NOTIFY_WFH_STATE_CHANGED_SUBJECT_TXT_PATH` | wfh.state_changed subject |
 | `NOTIFY_COVER_ASSIGNED_TXT_PATH` | cover.assigned body |
 | `NOTIFY_COVER_ASSIGNED_SUBJECT_TXT_PATH` | cover.assigned subject |
+| `NOTIFY_LEAVE_APPROVED_TXT_PATH` | leave.approved body |
+| `NOTIFY_LEAVE_APPROVED_SUBJECT_TXT_PATH` | leave.approved subject |
+| `NOTIFY_LEAVE_DENIED_TXT_PATH` | leave.denied body |
+| `NOTIFY_LEAVE_DENIED_SUBJECT_TXT_PATH` | leave.denied subject |
+| `NOTIFY_USER_PENDING_APPROVAL_TXT_PATH` | user.pending_approval body |
+| `NOTIFY_USER_PENDING_APPROVAL_SUBJECT_TXT_PATH` | user.pending_approval subject |
 
 Templates have access to a single data struct with the relevant
 fields per event. See `internal/notify/templates/*.tmpl` for the
@@ -188,7 +207,7 @@ ORDER BY next_attempt_at;
 SELECT id, event_kind, channel, recipient, attempts, last_error
 FROM notification_outbox
 WHERE status = 'dead'
-ORDER BY updated_at DESC
+ORDER BY created_at DESC
 LIMIT 50;
 
 -- Delivery success rate over the last 24h
@@ -247,7 +266,7 @@ No producer code changes; producer code only knows the
 | Production notifier (outbox writer) | `internal/notify/channel_notifier.go` |
 | Outbox worker (drain + retry) | `internal/notify/outbox_worker.go` |
 | Email channel | `internal/notify/channels/email/email.go` |
-| Log channel (dev fallback) | `internal/notify/channels/log/log.go` |
+| Log channel (the default when email is off) | `internal/notify/channels/log/log.go` |
 | Unsubscribe token utility | `internal/notify/token.go` |
 | Per-member preferences | `internal/database/notification_preferences.go` |
 | One-click unsubscribe web handler | `internal/web/unsubscribe_handler.go` |

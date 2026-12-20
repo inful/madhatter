@@ -3,6 +3,7 @@ package notify
 import (
 	"errors"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/inful/madhatter/internal/envutil"
@@ -24,8 +25,8 @@ type Config struct {
 	PublicBaseURL string
 
 	// EnabledChannels lists the channel names whose outbox rows should
-	// be written. In v1, the only valid value is "email". Unknown
-	// channel names are ignored by the notifier.
+	// be written. The valid values are "email" and "log"; Validate
+	// rejects every other name.
 	EnabledChannels []string
 
 	// Email holds SMTP configuration. Ignored unless "email" is in
@@ -38,7 +39,7 @@ type Config struct {
 
 // EmailConfig is the SMTP configuration for the email channel. Empty
 // fields fall through to the underlying mail library's defaults where
-// possible; missing required values cause New to return an error.
+// possible; missing required values make Validate return an error.
 type EmailConfig struct {
 	Enabled  bool
 	Host     string // "smtp.example.com:587"
@@ -70,7 +71,7 @@ const (
 
 // LoadConfigFromEnv reads the notify configuration from the process
 // environment. It never returns an error for missing values; defaults
-// are applied. New() validates the loaded config and returns an error
+// are applied. Validate checks the loaded config and returns an error
 // for values that cannot be defaulted (e.g. missing SMTP host when
 // email is enabled).
 func LoadConfigFromEnv() Config {
@@ -86,7 +87,11 @@ func LoadConfigFromEnv() Config {
 	var enabledChannels []string
 	switch {
 	case channels != "":
-		enabledChannels = splitCSV(channels)
+		for name := range strings.SplitSeq(channels, ",") {
+			if name = strings.TrimSpace(name); name != "" {
+				enabledChannels = append(enabledChannels, name)
+			}
+		}
 	case emailEnabled:
 		enabledChannels = []string{ChannelEmail}
 	default:
@@ -166,35 +171,4 @@ func (c Config) validateEmail() error {
 		return errors.New("notify: 'email' channel requires NOTIFY_SMTP_FROM")
 	}
 	return nil
-}
-
-// splitCSV splits a comma-separated string, trimming whitespace and
-// dropping empty parts. Returns nil for an empty input.
-func splitCSV(s string) []string {
-	if s == "" {
-		return nil
-	}
-	var out []string
-	start := 0
-	for i := 0; i <= len(s); i++ {
-		if i == len(s) || s[i] == ',' {
-			part := trimSpace(s[start:i])
-			if part != "" {
-				out = append(out, part)
-			}
-			start = i + 1
-		}
-	}
-	return out
-}
-
-func trimSpace(s string) string {
-	start, end := 0, len(s)
-	for start < end && (s[start] == ' ' || s[start] == '\t') {
-		start++
-	}
-	for end > start && (s[end-1] == ' ' || s[end-1] == '\t') {
-		end--
-	}
-	return s[start:end]
 }

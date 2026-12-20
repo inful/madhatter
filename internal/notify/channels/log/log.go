@@ -8,9 +8,24 @@ package log
 import (
 	"context"
 	"log/slog"
+	"regexp"
 
 	"github.com/inful/madhatter/internal/notify/channels"
 )
+
+// unsubscribeTokenPattern matches the query string of the one-click
+// unsubscribe URL the body templates append. The token in it is a
+// live credential (it unsubscribes the member, and it stays valid for
+// 30 days), and the log channel is the default channel when email is
+// off — so the body is written to the server log, where anybody with
+// read access to the journal can use it.
+var unsubscribeTokenPattern = regexp.MustCompile(`([?&]token=)\S+`)
+
+// redactUnsubscribeTokens blanks the token of every unsubscribe URL
+// in the body, leaving the link itself visible for the operator.
+func redactUnsubscribeTokens(body string) string {
+	return unsubscribeTokenPattern.ReplaceAllString(body, "${1}[redacted]")
+}
 
 // Channel writes each message to slog at info level and returns nil.
 type Channel struct {
@@ -36,7 +51,7 @@ func (c *Channel) Send(_ context.Context, msg channels.OutboundMessage) error {
 		slog.String("recipient", msg.Recipient),
 		slog.String("recipient_name", msg.RecipientName),
 		slog.String("subject", msg.Subject),
-		slog.String("body", msg.Body),
+		slog.String("body", redactUnsubscribeTokens(msg.Body)),
 	)
 	return nil
 }

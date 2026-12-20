@@ -46,8 +46,8 @@ const (
 const (
 	ChannelEmail = "email"
 	ChannelLog   = "log"
-	// ChannelSlack is reserved for a future Slack channel implementation.
-	// Listed here so callers can refer to it by name in tests/configs
-	// without scattering magic strings.
+	// ChannelSlack is the name a future Slack channel would use. It
+	// is not a valid NOTIFY_CHANNELS value yet: Validate rejects
+	// every channel it does not know.
 	ChannelSlack = "slack"
 )

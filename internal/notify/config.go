@@ -25,8 +25,8 @@ type Config struct {
 	PublicBaseURL string
 
 	// EnabledChannels lists the channel names whose outbox rows should
-	// be written. In v1, the only valid value is "email". Unknown
-	// channel names are ignored by the notifier.
+	// be written. The valid values are "email" and "log"; Validate
+	// rejects every other name.
 	EnabledChannels []string
 
 	// Email holds SMTP configuration. Ignored unless "email" is in
@@ -39,7 +39,7 @@ type Config struct {
 
 // EmailConfig is the SMTP configuration for the email channel. Empty
 // fields fall through to the underlying mail library's defaults where
-// possible; missing required values cause New to return an error.
+// possible; missing required values make Validate return an error.
 type EmailConfig struct {
 	Enabled  bool
 	Host     string // "smtp.example.com:587"
@@ -71,7 +71,7 @@ const (
 
 // LoadConfigFromEnv reads the notify configuration from the process
 // environment. It never returns an error for missing values; defaults
-// are applied. New() validates the loaded config and returns an error
+// are applied. Validate checks the loaded config and returns an error
 // for values that cannot be defaulted (e.g. missing SMTP host when
 // email is enabled).
 func LoadConfigFromEnv() Config {

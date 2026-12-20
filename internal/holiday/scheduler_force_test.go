@@ -17,6 +17,10 @@ type countingFetcher struct {
 	mu        sync.Mutex
 	contexts  []context.Context
 	releaseCh chan struct{}
+	// started is closed when the second call (the manual refresh)
+	// begins, so a test can wait for it instead of guessing.
+	started   chan struct{}
+	startOnce sync.Once
 }
 
 func (f *countingFetcher) FetchMultiple(ctx context.Context, urls []string) ([]Holiday, error) {
@@ -27,6 +31,7 @@ func (f *countingFetcher) FetchMultiple(ctx context.Context, urls []string) ([]H
 	if first {
 		return []Holiday{{Name: "Test Day", Date: "2026-12-25"}}, nil
 	}
+	f.startOnce.Do(func() { close(f.started) })
 	if f.releaseCh != nil {
 		select {
 		case <-f.releaseCh:
@@ -56,7 +61,7 @@ func (f *countingFetcher) lastContext() context.Context {
 // holiday set was never refreshed.
 func TestForceFetch_SurvivesTheRequestThatAskedForIt(t *testing.T) {
 	store := NewStore()
-	fetcher := &countingFetcher{releaseCh: make(chan struct{})}
+	fetcher := &countingFetcher{releaseCh: make(chan struct{}), started: make(chan struct{})}
 	s := NewScheduler(store, []string{"https://example.com/holidays.ics"})
 	s.fetcher = fetcher
 	require.NoError(t, s.Start())
@@ -68,11 +73,18 @@ func TestForceFetch_SurvivesTheRequestThatAskedForIt(t *testing.T) {
 	forced := make(chan error, 1)
 	go func() { forced <- s.ForceFetch(reqCtx) }()
 
+	// Wait for the refresh's fetch to start — not for a guess about
+	// how long the goroutine takes.
+	select {
+	case <-fetcher.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the refresh never started")
+	}
+
 	// The handler returns: net/http cancels the request context.
 	cancelReq()
 
 	// Let the fetch run to its end.
-	time.Sleep(50 * time.Millisecond)
 	close(fetcher.releaseCh)
 
 	select {

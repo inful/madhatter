@@ -53,7 +53,7 @@ func (sm *SessionManager) CreateSession(ctx context.Context, userID string) (str
 	}
 
 	// Hash the token before storing in database
-	tokenHash := hashToken(token)
+	tokenHash := HashToken(token)
 
 	// Generate UUID for session ID
 	sessionID := uuid.New().String()
@@ -83,7 +83,7 @@ func (sm *SessionManager) CreateSession(ctx context.Context, userID string) (str
 // even if they already hold a valid session cookie.
 func (sm *SessionManager) ValidateSession(ctx context.Context, token string) (*sqlc.GetSessionByTokenRow, error) {
 	// Hash the token before looking it up
-	tokenHash := hashToken(token)
+	tokenHash := HashToken(token)
 
 	// Get session using hashed token
 	session, err := sm.db.GetSessionByToken(ctx, tokenHash)
@@ -101,7 +101,7 @@ func (sm *SessionManager) ValidateSession(ctx context.Context, token string) (*s
 // DestroySession removes a session.
 func (sm *SessionManager) DestroySession(ctx context.Context, token string) error {
 	// Hash the token before deletion
-	tokenHash := hashToken(token)
+	tokenHash := HashToken(token)
 	return sm.db.DeleteSession(ctx, tokenHash)
 }
 
@@ -179,8 +179,10 @@ func generateSecureToken() (string, error) {
 	return base64.URLEncoding.EncodeToString(bytes), nil
 }
 
-// hashToken hashes a session token using SHA-256.
-func hashToken(token string) string {
+// HashToken hashes a token using SHA-256 and returns the hex
+// encoding. It is the one hashing rule for session tokens and API
+// bearer tokens, so a change to it (a pepper, say) has one home.
+func HashToken(token string) string {
 	hash := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(hash[:])
 }

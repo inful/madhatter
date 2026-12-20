@@ -2,8 +2,6 @@ package auth
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"net/http"
 	"strings"
 
@@ -122,7 +120,7 @@ func (m *Middleware) authenticateOptional(r *http.Request) (*sqlc.GetSessionByTo
 		return nil, false
 	}
 
-	tokenHash := hashTokenHex(apiToken)
+	tokenHash := HashToken(apiToken)
 	storedToken, err := m.sessionManager.db.GetAPITokenByHash(r.Context(), tokenHash)
 	if err != nil {
 		return nil, false
@@ -150,11 +148,6 @@ func (m *Middleware) authenticateOptional(r *http.Request) (*sqlc.GetSessionByTo
 		Name:    user.Name,
 		IsAdmin: user.IsAdmin,
 	}, true
-}
-
-func hashTokenHex(token string) string {
-	hash := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(hash[:])
 }
 
 // GetUserFromContext extracts user information from the request context.

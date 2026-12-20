@@ -72,8 +72,13 @@ const busyTimeoutMs = 5000
 //
 // SQLite only parses query parameters (and therefore `_pragma`) when
 // the filename is a URI, so a file path is prefixed with "file:".
-// The in-memory form is left alone: tests rely on the plain
-// ":memory:" spelling.
+//
+// The in-memory database is a URI too: "mode=memory" is the URI
+// spelling of an in-memory database, and it carries the pragmas like
+// every other database. Its name is unique per call, so two
+// in-memory databases never share one — a SQLite build with the
+// shared cache would otherwise hand every connection in the process
+// the same database, and the ~50 test databases would collide.
 //
 // The per-connection PRAGMAs travel in the DSN, not in an ExecContext
 // loop. SQLite's PRAGMAs are per-connection and database/sql opens
@@ -98,7 +103,7 @@ const busyTimeoutMs = 5000
 // and journal_mode before synchronous, because changing the journal
 // mode can reset the durability setting.
 func dsn(path string) string {
-	if path == ":memory:" || strings.HasPrefix(path, "file:") {
+	if strings.HasPrefix(path, "file:") {
 		return path
 	}
 	pragmas := []string{
@@ -113,7 +118,11 @@ func dsn(path string) string {
 	for _, p := range pragmas {
 		parts = append(parts, "_pragma="+p)
 	}
-	return "file:" + path + "?" + strings.Join(parts, "&")
+	query := strings.Join(parts, "&")
+	if path == ":memory:" {
+		return "file:" + uuid.New().String() + "?mode=memory&cache=shared&" + query
+	}
+	return "file:" + path + "?" + query
 }
 
 // privateFileMode is the mode for the files that hold the whole

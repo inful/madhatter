@@ -128,10 +128,20 @@ func (s *Server) handleReportWFHToday(ctx context.Context, _ *struct{}) (*WFHReq
 
 // handleRequestWFH creates a new pending WFH request for the authenticated user.
 //
-//nolint:cyclop // Auth, horizon, quota and persistence checks are sequential and explicit.
+// The WFH feature switch comes first: with WFH_ENABLED=false the
+// service is not built at all, so the horizon and the quota cannot be
+// enforced. Writing the row anyway would produce a pending request
+// the settlement never looks at — and one that skipped every rule the
+// feature exists to enforce.
+//
+//nolint:cyclop // The feature switch, the horizon, the quota and the persistence checks are sequential and explicit.
 func (s *Server) handleRequestWFH(ctx context.Context, input *CreateWFHInput) (*WFHRequestOutput, error) {
 	if s.authMiddleware == nil {
 		return nil, huma.Error503ServiceUnavailable("Authentication not available")
+	}
+
+	if s.wfhService == nil || !s.wfhService.IsEnabled() {
+		return nil, wfhDomainToHumaError(database.ErrWFHDisabled)
 	}
 
 	memberID, err := s.resolveWFHMemberID(ctx)
@@ -140,25 +150,21 @@ func (s *Server) handleRequestWFH(ctx context.Context, input *CreateWFHInput) (*
 	}
 
 	// Enforce request horizon before anything else.
-	if s.wfhService != nil {
-		if horizonErr := s.wfhService.ValidateRequestDate(input.Body.Date); horizonErr != nil {
-			return nil, wfhDomainToHumaError(horizonErr)
-		}
+	if horizonErr := s.wfhService.ValidateRequestDate(input.Body.Date); horizonErr != nil {
+		return nil, wfhDomainToHumaError(horizonErr)
 	}
 
 	// Enforce quota before creating the request.
-	if s.wfhService != nil {
-		hasQuota, quotaErr := s.wfhService.CheckQuota(ctx, memberID, input.Body.Date)
-		if quotaErr != nil {
-			if errors.Is(quotaErr, database.ErrWFHInvalidDate) || errors.Is(quotaErr, database.ErrWFHOnHoliday) {
-				return nil, wfhDomainToHumaError(quotaErr)
-			}
+	hasQuota, quotaErr := s.wfhService.CheckQuota(ctx, memberID, input.Body.Date)
+	if quotaErr != nil {
+		if errors.Is(quotaErr, database.ErrWFHInvalidDate) || errors.Is(quotaErr, database.ErrWFHOnHoliday) {
+			return nil, wfhDomainToHumaError(quotaErr)
+		}
 
-			return nil, huma.Error500InternalServerError("Failed to check WFH quota", quotaErr)
-		}
-		if !hasQuota {
-			return nil, huma.Error422UnprocessableEntity("WFH quota for this period has been reached", nil)
-		}
+		return nil, huma.Error500InternalServerError("Failed to check WFH quota", quotaErr)
+	}
+	if !hasQuota {
+		return nil, huma.Error422UnprocessableEntity("WFH quota for this period has been reached", nil)
 	}
 
 	req, err := s.db.CreateWFHRequest(ctx, memberID, input.Body.Date)

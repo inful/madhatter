@@ -226,13 +226,24 @@ func (db *DB) HasOverlappingLeaveProposal(ctx context.Context, memberID, startDa
 // HasOverlappingLeave reports whether the member already has leave
 // covering the range. Abutting ranges do not overlap.
 func (db *DB) HasOverlappingLeave(ctx context.Context, memberID, startDate, endDate string) (bool, error) {
+	return db.HasOverlappingLeaveExcluding(ctx, memberID, startDate, endDate, "")
+}
+
+// HasOverlappingLeaveExcluding reports whether the member has leave
+// covering the range, ignoring the row with excludeID.
+//
+// The edit path moves a leave that already exists: the row would
+// overlap itself, so every edit would be refused without the
+// exclusion. An empty excludeID excludes nothing.
+func (db *DB) HasOverlappingLeaveExcluding(ctx context.Context, memberID, startDate, endDate, excludeID string) (bool, error) {
 	startTime, endTime, err := parseLeaveDates(startDate, endDate)
 	if err != nil {
 		return false, err
 	}
 
-	found, err := db.queries.HasOverlappingLeave(ctx, sqlc.HasOverlappingLeaveParams{
+	found, err := db.queries.HasOverlappingLeaveExcluding(ctx, sqlc.HasOverlappingLeaveExcludingParams{
 		MemberID:  memberID,
+		ExcludeID: excludeID,
 		StartDate: startTime,
 		EndDate:   endTime,
 	})

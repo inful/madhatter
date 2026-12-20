@@ -197,10 +197,18 @@ func TestDeleteExpiredLeaveRecords(t *testing.T) {
 
 	now := time.Now().UTC()
 
-	// Create an expired leave record (ended yesterday).
-	pastStart := now.AddDate(0, 0, -5).Format("2006-01-02")
-	pastEnd := now.AddDate(0, 0, -1).Format("2006-01-02")
+	// A leave that ended long ago: it is past the retention window
+	// and goes.
+	pastStart := now.AddDate(0, 0, -400).Format("2006-01-02")
+	pastEnd := now.AddDate(0, 0, -395).Format("2006-01-02")
 	expiredID, err := db.CreateLeaveRecord(ctx, memberID, pastStart, pastEnd, LeaveTypeLeave)
+	require.NoError(t, err)
+
+	// A leave that ended yesterday: it stays, so the roster still
+	// knows who was away.
+	recentStart := now.AddDate(0, 0, -5).Format("2006-01-02")
+	recentEnd := now.AddDate(0, 0, -1).Format("2006-01-02")
+	recentID, err := db.CreateLeaveRecord(ctx, memberID, recentStart, recentEnd, LeaveTypeLeave)
 	require.NoError(t, err)
 
 	// Create a current / future leave record.
@@ -213,9 +221,14 @@ func TestDeleteExpiredLeaveRecords(t *testing.T) {
 	err = db.DeleteExpiredLeaveRecords(ctx)
 	require.NoError(t, err)
 
-	// Expired record should be gone.
+	// The record past the retention window should be gone.
 	_, err = db.GetLeaveByID(ctx, expiredID)
 	require.Error(t, err)
+
+	// The leave that ended yesterday should still exist.
+	recent, err := db.GetLeaveByID(ctx, recentID)
+	require.NoError(t, err)
+	require.Equal(t, recentID, recent.ID)
 
 	// Future record should still exist.
 	future, err := db.GetLeaveByID(ctx, futureID)

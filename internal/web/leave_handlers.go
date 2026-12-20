@@ -280,6 +280,13 @@ func (h *Handler) handleLeaveEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The new dates must not overlap another leave of the same
+	// member. The row being edited is excluded: a leave always
+	// overlaps itself.
+	if !h.leaveEditHasNoOverlap(w, r, memberID, startDate, endDate, leaveID) {
+		return
+	}
+
 	// The dates the leave has now, before the edit moves it: the
 	// covers on those days go stale and must be reconciled.
 	oldStartDate := existing.StartDate.Format("2006-01-02")
@@ -300,6 +307,26 @@ func (h *Handler) handleLeaveEdit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	http.Redirect(w, r, "/leave/manage", http.StatusSeeOther)
+}
+
+// leaveEditHasNoOverlap reports whether the edited leave may take
+// the given dates: it must not overlap another leave of the same
+// member. The row being edited is excluded — a leave always
+// overlaps itself.
+//
+// It writes the response and returns false when the dates clash, so
+// the caller can just return.
+func (h *Handler) leaveEditHasNoOverlap(w http.ResponseWriter, r *http.Request, memberID, startDate, endDate, leaveID string) bool {
+	overlaps, err := h.db.HasOverlappingLeaveExcluding(r.Context(), memberID, startDate, endDate, leaveID)
+	if err != nil {
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+		return false
+	}
+	if overlaps {
+		http.Error(w, "these dates overlap existing leave", http.StatusConflict)
+		return false
+	}
+	return true
 }
 
 // parseLeaveEditForm parses the edit form body, validates the

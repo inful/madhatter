@@ -54,3 +54,21 @@ SELECT EXISTS(
       AND status != 'completed'
       AND start_date <= @end_date AND end_date >= @start_date
 );
+
+-- The same check, ignoring one row. The edit path moves a leave
+-- that already exists: without the exclusion the row would overlap
+-- itself and every edit would be refused.
+--
+-- name: HasOverlappingLeaveExcluding :one
+SELECT EXISTS(
+    SELECT 1 FROM leave_records
+    WHERE member_id = @member_id
+      AND id != @exclude_id
+      AND status != 'completed'
+      AND start_date <= @end_date AND end_date >= @start_date
+);
+
+-- name: CompleteEndedLeaveRecords :exec
+UPDATE leave_records
+SET status = ?
+WHERE end_date < ? AND status != 'completed';

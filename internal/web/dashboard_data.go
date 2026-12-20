@@ -668,16 +668,6 @@ func (h *Handler) loadDashboardData(ctx context.Context, data map[string]any) {
 		data["ScheduleMatrix"] = buildScheduleMatrix(presence, h.wfhFloor(ctx))
 	}
 
-	weeksData, err := h.getFullWeeks(ctx)
-	if err == nil {
-		data["CurrentWeek"] = h.buildWeekData(weeksData, true)
-		data["NextWeek"] = h.buildWeekData(weeksData, false)
-	}
-
-	if h.holidayChecker != nil {
-		data["UpcomingHolidays"] = h.getUpcomingHolidays()
-	}
-
 	h.loadMeetingsToken(ctx, data)
 
 	// Birthday probe (#60). The DB query is the cheapest

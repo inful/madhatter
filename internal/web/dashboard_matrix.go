@@ -160,30 +160,6 @@ func awayLeaveType(day presenceDay, memberID string) string {
 	return ""
 }
 
-// getUpcomingHolidays returns upcoming holidays for the configured
-// lookahead days.
-func (h *Handler) getUpcomingHolidays() []map[string]any {
-	var holidays []map[string]any
-	now := time.Now()
-	endDate := now.AddDate(0, 0, defaultHolidayLookaheadDays)
-
-	for d := now; d.Before(endDate); d = d.AddDate(0, 0, 1) {
-		// Skip weekends - they are not holidays.
-		if dates.IsWeekend(d) {
-			continue
-		}
-
-		if h.holidayChecker(d) {
-			holidays = append(holidays, map[string]any{
-				"Date": d.Format("2006-01-02"),
-				"Name": "Holiday",
-			})
-		}
-	}
-
-	return holidays
-}
-
 // isBusinessDay reports whether the date is a weekday AND not a
 // holiday. Used by both the orchestrator (gating the WFH button)
 // and the matrix builder (skipping weekends).
@@ -494,63 +470,4 @@ func (h *Handler) getUpcomingPresenceFrom(ctx context.Context, start time.Time) 
 	}
 
 	return presence, nil
-}
-
-// buildWeekData builds week data for the dashboard display.
-func (h *Handler) buildWeekData(weeksData map[string][]database.RotaAssignment, isCurrentWeek bool) []map[string]any {
-	now := time.Now()
-	weekStart := now.AddDate(0, 0, -int(now.Weekday())+1)
-	if !isCurrentWeek {
-		weekStart = weekStart.AddDate(0, 0, weekDaysInWeek)
-	}
-	weekEnd := weekStart.AddDate(0, 0, weekDaysOffset)
-
-	var week []map[string]any
-	for d := weekStart; d.Before(weekEnd.AddDate(0, 0, 1)); d = d.AddDate(0, 0, 1) {
-		dateStr := d.Format("2006-01-02")
-		isHoliday := h.holidayChecker != nil && h.holidayChecker(d)
-
-		var assignment database.RotaAssignment
-		if assignments, ok := weeksData[dateStr]; ok && len(assignments) > 0 {
-			assignment = assignments[0]
-		} else {
-			assignment = database.RotaAssignment{
-				Date:       dateStr,
-				MemberName: "Unassigned",
-			}
-		}
-
-		week = append(week, map[string]any{
-			"Assignment": assignment,
-			"IsHoliday":  isHoliday,
-		})
-	}
-	return week
-}
-
-// getFullWeeks retrieves assignments for current and next week.
-func (h *Handler) getFullWeeks(ctx context.Context) (map[string][]database.RotaAssignment, error) {
-	now := time.Now()
-
-	// Current week (Monday to Friday).
-	currentWeekStart := now.AddDate(0, 0, -int(now.Weekday())+1)
-
-	// Next week (Monday to Friday).
-	nextWeekStart := currentWeekStart.AddDate(0, 0, weekDaysInWeek)
-	nextWeekEnd := nextWeekStart.AddDate(0, 0, weekDaysOffset)
-
-	startDate := currentWeekStart.Format("2006-01-02")
-	endDate := nextWeekEnd.Format("2006-01-02")
-
-	assignments, err := h.db.GetAssignmentsByDateRange(ctx, startDate, endDate)
-	if err != nil {
-		return nil, err
-	}
-
-	result := make(map[string][]database.RotaAssignment)
-	for _, a := range assignments {
-		result[a.Date] = append(result[a.Date], a)
-	}
-
-	return result, nil
 }

@@ -47,6 +47,7 @@ type Querier interface {
 	// string compare against CURRENT_TIMESTAMP no expired row ever
 	// matched, so this delete was a no-op and expired tokens accumulated.
 	CleanupExpiredTokens(ctx context.Context) (sql.Result, error)
+	CompleteEndedLeaveRecords(ctx context.Context, arg CompleteEndedLeaveRecordsParams) error
 	CountAdmins(ctx context.Context) (int64, error)
 	CountApprovedWFHByDate(ctx context.Context, julianday interface{}) (int64, error)
 	// The size of the approval queue. The menu badge needs the number,
@@ -294,6 +295,11 @@ type Querier interface {
 	// WfhRequest model instead of a row type per query.
 	GetWFHRequestsVoluntaryInPeriod(ctx context.Context, arg GetWFHRequestsVoluntaryInPeriodParams) ([]WfhRequest, error)
 	HasOverlappingLeave(ctx context.Context, arg HasOverlappingLeaveParams) (int64, error)
+	// The same check, ignoring one row. The edit path moves a leave
+	// that already exists: without the exclusion the row would overlap
+	// itself and every edit would be refused.
+	//
+	HasOverlappingLeaveExcluding(ctx context.Context, arg HasOverlappingLeaveExcludingParams) (int64, error)
 	HasOverlappingLeaveProposal(ctx context.Context, arg HasOverlappingLeaveProposalParams) (int64, error)
 	IsAdminMarkedWFH(ctx context.Context, arg IsAdminMarkedWFHParams) (int64, error)
 	// Returns 1 when the member has not disabled email, 0 when they

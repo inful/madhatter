@@ -21,8 +21,9 @@ import (
 )
 
 const (
-	// File permissions for exported ICS files.
-	filePermissionICS = 0o600
+	// File permissions for the files that carry private data: the
+	// exported calendar and the database snapshots.
+	filePermissionPrivate = 0o600
 
 	// supportRotaDBPath is the default on-disk database file the
 	// CLI opens. Production runs against this path. Tests inject
@@ -474,7 +475,7 @@ func calendarExportCommand(ctx context.Context, db *database.DB) {
 		filePath += ".ics"
 	}
 
-	err = os.WriteFile(filePath, []byte(icsContent), filePermissionICS)
+	err = os.WriteFile(filePath, []byte(icsContent), filePermissionPrivate)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error writing ICS file: %v\n", err)
 		os.Exit(1)

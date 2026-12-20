@@ -79,15 +79,11 @@ func runRestoreCandidateChecks(ctx context.Context, liveDB *sql.DB, candidateDB 
 		return err
 	}
 
-	if err := validateSQLiteIntegrity(ctx, candidateDB); err != nil {
+	if err := checkSQLiteIntegrity(ctx, candidateDB); err != nil {
 		return err
 	}
 
 	return validateMigrationCompatibility(ctx, liveDB, candidateDB)
-}
-
-func validateSQLiteIntegrity(ctx context.Context, candidateDB *sql.DB) error {
-	return checkSQLiteIntegrity(ctx, candidateDB)
 }
 
 // integrityQuerier is the subset of *sql.DB and *sql.Tx we need to

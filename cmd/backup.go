@@ -30,9 +30,10 @@ func backupCommand(ctx context.Context, db *database.DB) {
 //
 // The snapshot is produced via VACUUM INTO, which the DB layer wraps
 // to overwrite the destination on every call (it refuses to overwrite
-// a non-SQLite file). When force is false the command refuses to
-// clobber an existing file at outputPath — protecting an operator who
-// fat-fingers the path and points at a previous backup.
+// a non-SQLite file) and to tighten the mode of the file it writes.
+// When force is false the command refuses to clobber an existing file
+// at outputPath — protecting an operator who fat-fingers the path and
+// points at a previous backup.
 //
 // Returns the number of bytes written so the dispatcher can echo
 // the snapshot size to the operator.
@@ -49,10 +50,6 @@ func runBackup(ctx context.Context, db *database.DB, outputPath string, force bo
 
 	if err := db.CreateBackupTo(ctx, outputPath); err != nil {
 		return 0, fmt.Errorf("create backup: %w", err)
-	}
-
-	if err := os.Chmod(outputPath, filePermissionICS); err != nil {
-		return 0, fmt.Errorf("tighten permissions on %s: %w", outputPath, err)
 	}
 
 	info, err := os.Stat(outputPath)

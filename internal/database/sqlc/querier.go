@@ -174,6 +174,9 @@ type Querier interface {
 	GetAssignmentByID(ctx context.Context, id string) (GetAssignmentByIDRow, error)
 	GetAssignmentsByDate(ctx context.Context, date time.Time) ([]GetAssignmentsByDateRow, error)
 	GetAssignmentsByDateRange(ctx context.Context, arg GetAssignmentsByDateRangeParams) ([]GetAssignmentsByDateRangeRow, error)
+	// The assignment rows of a batch of swaps, loaded in one query so the
+	// enrichment does not ask the database once per assignment.
+	GetAssignmentsByIDs(ctx context.Context, ids []string) ([]GetAssignmentsByIDsRow, error)
 	// Returns the single row of the cover_rotation_state table, or
 	// sql.ErrNoRows if no state has been written yet (a fresh database
 	// has no row until the first cover is computed).
@@ -197,6 +200,9 @@ type Querier interface {
 	GetMemberByEmail(ctx context.Context, email string) (TeamMember, error)
 	GetMemberByID(ctx context.Context, id string) (TeamMember, error)
 	GetMemberByToken(ctx context.Context, token string) (TeamMember, error)
+	// The members of a batch of swaps, loaded in one query so the
+	// enrichment does not ask the database once per member.
+	GetMembersByIDs(ctx context.Context, ids []string) ([]GetMembersByIDsRow, error)
 	// Returns the row for a member, or sql.ErrNoRows if no preference
 	// has been set. The application treats the absence of a row as
 	// "default" (email_enabled = 1).

@@ -8,6 +8,7 @@ package sqlc
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 )
 
@@ -184,6 +185,52 @@ func (q *Queries) GetAcceptedSwapsForAssignment(ctx context.Context, arg GetAcce
 	return items, nil
 }
 
+const getAssignmentsByIDs = `-- name: GetAssignmentsByIDs :many
+SELECT id, date
+FROM rota_assignments
+WHERE id IN (/*SLICE:ids*/?)
+`
+
+type GetAssignmentsByIDsRow struct {
+	ID   string    `json:"id"`
+	Date time.Time `json:"date"`
+}
+
+// The assignment rows of a batch of swaps, loaded in one query so the
+// enrichment does not ask the database once per assignment.
+func (q *Queries) GetAssignmentsByIDs(ctx context.Context, ids []string) ([]GetAssignmentsByIDsRow, error) {
+	query := getAssignmentsByIDs
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetAssignmentsByIDsRow{}
+	for rows.Next() {
+		var i GetAssignmentsByIDsRow
+		if err := rows.Scan(&i.ID, &i.Date); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getHatSwapByID = `-- name: GetHatSwapByID :one
 SELECT id, requester_assignment_id, target_assignment_id,
        requester_member_id, target_member_id, status, created_at, updated_at
@@ -205,6 +252,52 @@ func (q *Queries) GetHatSwapByID(ctx context.Context, id string) (HatSwap, error
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const getMembersByIDs = `-- name: GetMembersByIDs :many
+SELECT id, name
+FROM team_members
+WHERE id IN (/*SLICE:ids*/?)
+`
+
+type GetMembersByIDsRow struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// The members of a batch of swaps, loaded in one query so the
+// enrichment does not ask the database once per member.
+func (q *Queries) GetMembersByIDs(ctx context.Context, ids []string) ([]GetMembersByIDsRow, error) {
+	query := getMembersByIDs
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetMembersByIDsRow{}
+	for rows.Next() {
+		var i GetMembersByIDsRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getOpenSwapForAssignment = `-- name: GetOpenSwapForAssignment :one

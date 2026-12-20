@@ -91,3 +91,17 @@ WHERE id = ?;
 -- target requested themselves.
 INSERT INTO wfh_requests (id, member_id, date, status, is_recurring, settled_at, origin)
 VALUES (?, ?, ?, 'approved', 0, ?, 'swap');
+
+-- name: GetMembersByIDs :many
+-- The members of a batch of swaps, loaded in one query so the
+-- enrichment does not ask the database once per member.
+SELECT id, name
+FROM team_members
+WHERE id IN (sqlc.slice('ids'));
+
+-- name: GetAssignmentsByIDs :many
+-- The assignment rows of a batch of swaps, loaded in one query so the
+-- enrichment does not ask the database once per assignment.
+SELECT id, date
+FROM rota_assignments
+WHERE id IN (sqlc.slice('ids'));

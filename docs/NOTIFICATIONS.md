@@ -71,6 +71,15 @@ All configuration is environment-driven. The defaults are tuned for
 local development (log-only mode); production must set the email
 variables explicitly.
 
+The CLI commands that notify (`support-rota wfh report`) write the
+outbox rows themselves; the running server's worker delivers them.
+They must therefore run with the **same `NOTIFY_*` environment as the
+server**: the channel list decides which rows are written, and a row
+written for a channel the server does not have is never delivered — it
+goes straight to dead. The CLI prints the channels it wrote for, so a
+mismatch is visible in its output, and a configuration it cannot build
+at all is a hard failure (exit 1), not a silent "approved".
+
 ### Base URL
 
 | Variable | Default | Description |
@@ -286,3 +295,4 @@ No producer code changes; producer code only knows the
 | Per-row unsubscribe URL column | `migrations/000015_add_outbox_unsubscribe_url.{up,down}.sql` |
 | Per-member preferences schema | `migrations/000014_add_notification_preferences.{up,down}.sql` |
 | Server wiring | `internal/api/server.go` (`buildNotifier`) |
+| Shared builder (server + CLI) | `internal/notify/build.go` (`BuildChannelNotifier`) |

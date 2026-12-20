@@ -5,6 +5,7 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/notify"
@@ -176,12 +177,12 @@ func TestSettle_TheVerdictIsAtomicInTheDatabase(t *testing.T) {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			service.writeSettlementVerdicts(ctx, day, []database.WFHRequest{*aliceReq},
+			_, _ = service.writeSettlementVerdicts(ctx, day, []database.WFHRequest{*aliceReq},
 				map[string]bool{aliceReq.ID: true}, cohort.OnLeave, availableSlots, maxApproved, "denied")
 		}()
 		go func() {
 			defer wg.Done()
-			service.writeSettlementVerdicts(ctx, day, []database.WFHRequest{*bobReq},
+			_, _ = service.writeSettlementVerdicts(ctx, day, []database.WFHRequest{*bobReq},
 				map[string]bool{bobReq.ID: true}, cohort.OnLeave, availableSlots, maxApproved, "denied")
 		}()
 		wg.Wait()
@@ -196,4 +197,72 @@ func TestSettle_TheVerdictIsAtomicInTheDatabase(t *testing.T) {
 		}
 		assert.Equal(t, 1, approved, "the free slot may only be taken once")
 	})
+}
+
+// TestSettle_TheVerdictsOfADateLandInOneTransaction pins that the
+// verdicts for one date are written inside one transaction.
+//
+// A crash between two verdicts left the date half-settled: some
+// requests approved, the rest pending, and an approved row could sit
+// un-notified for ever because the next tick does not re-fire it. One
+// transaction per date means the date is either decided or not
+// decided.
+//
+// A write that FAILS is a different thing: it leaves that one request
+// pending and the next request in the queue keeps its slot (the
+// contract TestSettle_AFailedWriteDoesNotCostTheSlot pins). So the
+// failure here is injected on the last request, and the earlier
+// verdicts must survive it.
+func TestSettle_TheVerdictsOfADateLandInOneTransaction(t *testing.T) {
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	service := NewService(db, testConfig())
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	require.NoError(t, err)
+	carolID, err := db.AddTeamMember(ctx, "Carol", "carol@example.com", nil)
+	require.NoError(t, err)
+
+	day := testutil.NextBusinessDay(time.Now().UTC()).Format("2006-01-02")
+	aliceReq, err := db.CreateWFHRequest(ctx, aliceID, day)
+	require.NoError(t, err)
+	bobReq, err := db.CreateWFHRequest(ctx, bobID, day)
+	require.NoError(t, err)
+	carolReq, err := db.CreateWFHRequest(ctx, carolID, day)
+	require.NoError(t, err)
+
+	// A trigger that aborts the verdict for one of the requests —
+	// the injected failure. The id goes in through a table because a
+	// trigger body may not use bind variables.
+	_, err = db.ExecContext(ctx, `CREATE TABLE fail_ids (id TEXT)`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `INSERT INTO fail_ids (id) VALUES (?)`, carolReq.ID)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `CREATE TRIGGER fail_verdict BEFORE UPDATE ON wfh_requests
+		WHEN NEW.id IN (SELECT id FROM fail_ids) BEGIN SELECT RAISE(ABORT, 'injected failure'); END;`)
+	require.NoError(t, err)
+
+	// The settlement does not fail: the one request whose write failed
+	// stays pending, and the others keep their verdicts.
+	_, err = service.settleDate(ctx, day, []database.WFHRequest{*aliceReq, *bobReq, *carolReq})
+	require.NoError(t, err, "one failed write must not fail the whole date")
+
+	// The failed request is still pending — the next tick decides it.
+	carol, err := db.GetWFHRequestByID(ctx, carolReq.ID)
+	require.NoError(t, err)
+	assert.Equal(t, database.WFHStatusPending, carol.Status,
+		"the request whose write failed stays pending")
+
+	// The other verdicts landed: the date is decided, not half
+	// settled.
+	for _, id := range []string{aliceReq.ID, bobReq.ID} {
+		row, err := db.GetWFHRequestByID(ctx, id)
+		require.NoError(t, err)
+		assert.NotEqual(t, database.WFHStatusPending, row.Status,
+			"the other verdicts of the date must land with the transaction")
+	}
 }

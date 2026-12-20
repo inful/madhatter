@@ -57,11 +57,6 @@ const (
 	coPresenceCohortCap = 3
 
 	// backfillSafetyMultiplier bounds the backfill loop
-	// iterations above the daysBack target. The weekday-skip
-	// logic can skip weekends, so the loop needs more
-	// iterations than daysBack to actually reach daysBack
-	// working days. A multiplier of 2 gives ample slack.
-	backfillSafetyMultiplier = 2
 	// defaultCoPresenceEnabled is the kill switch for the
 	// co-presence tiebreaker (step 10 of
 	// plans/assigned-wfh-plan.md). Default true so the picker
@@ -725,26 +720,40 @@ func (s *Service) backfillCoPresenceWindow(ctx context.Context) {
 	// 7 working days back, capped at retention. The upper bound
 	// on `d` is set to 2 * daysBack as a generous safety margin
 	// so the loop terminates even if the weekday-skip logic
-	// skips too many days; daysBack decrements per actual write.
+	// skips too many days.
 	daysBack := 7
 	if s.cfg.CoPresenceRetentionDays < daysBack {
 		daysBack = min(s.cfg.CoPresenceRetentionDays, daysBack)
 	}
-	maxIter := daysBack * backfillSafetyMultiplier
-	for d, iter := today.AddDate(0, 0, -1), 0; iter < maxIter; d = d.AddDate(0, 0, -1) {
-		iter++
-		if iter >= maxIter {
-			break
-		}
+	// The counter counts the WORKING days written, not the days
+	// walked: it used to count calendar days, so the pass reached
+	// ten days back instead of the seven it documents.
+	written := 0
+	for d := today.AddDate(0, 0, -1); written < daysBack; d = d.AddDate(0, 0, -1) {
 		if dates.IsWeekend(d) {
 			continue
 		}
 		date := d.Format("2006-01-02")
+
+		// A day that already has its pairs is left alone. Writing
+		// them again is a no-op per row, but each no-op is still its
+		// own write transaction on the single SQLite writer — and the
+		// pass runs on every settlement tick.
+		has, err := s.db.HasCoPresenceForDate(ctx, date)
+		if err != nil {
+			slog.Error("WFH co-presence backfill failed", "date", date, "error", err)
+			continue
+		}
+		if has {
+			written++
+			continue
+		}
+
 		if _, err := s.WriteCoPresenceForPastDate(ctx, date); err != nil {
 			slog.Error("WFH co-presence backfill failed", "date", date, "error", err)
 			continue
 		}
-		daysBack--
+		written++
 	}
 }
 
@@ -1274,8 +1283,12 @@ func (s *Service) settleDate(ctx context.Context, date string, pending []databas
 	// was rejected (the row carries the reason to the WFH list page,
 	// the admin manage page, and the email notification — no more
 	// silent "Denied" tags).
-	return s.writeSettlementVerdicts(ctx, date, prioritized, pendingIDs, cohort.OnLeave, availableSlots, maxApproved,
-		denialReason(s.MinOnsiteCount(cohort.PoolSize()), cohort.PoolAway())), nil
+	events, err := s.writeSettlementVerdicts(ctx, date, prioritized, pendingIDs, cohort.OnLeave, availableSlots, maxApproved,
+		denialReason(s.MinOnsiteCount(cohort.PoolSize()), cohort.PoolAway()))
+	if err != nil {
+		return nil, err
+	}
+	return events, nil
 }
 
 // settlementBounds returns the free slots for the date and the number
@@ -1314,10 +1327,23 @@ type settlementEvent struct {
 	actorName string
 }
 
-// writeSettlementVerdicts writes the verdicts of one settlement:
-// approve up to availableSlots, deny the rest. A request that is no
-// longer pending — decided while this settlement was waiting — keeps
-// the verdict it has.
+// sqlExecer is the write side the settlement's verdicts go through:
+// the transaction that carries one date's verdicts, or the database
+// itself when a caller writes a single verdict on its own.
+type sqlExecer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// writeSettlementVerdicts writes the verdicts of one settlement as
+// one transaction: approve up to availableSlots, deny the rest.
+//
+// The verdicts of a date are one decision, so they land together: a
+// failure in the middle rolls the whole date back instead of leaving
+// it half-settled. The transaction is committed before the members
+// are told, so an approved row is never left un-notified.
+//
+// A request that is no longer pending — decided while this settlement
+// was waiting — keeps the verdict it has.
 //
 // A request whose member is away that day (on leave) is denied with
 // its own reason: they would be on leave and working from home at the
@@ -1330,6 +1356,30 @@ type settlementEvent struct {
 // settlement lock is released.
 func (s *Service) writeSettlementVerdicts(
 	ctx context.Context,
+	date string,
+	prioritized []database.WFHRequest,
+	pendingIDs map[string]bool,
+	onLeave map[string]struct{},
+	availableSlots int,
+	maxApproved int,
+	reason string,
+) ([]settlementEvent, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	events := s.writeVerdicts(ctx, tx, date, prioritized, pendingIDs, onLeave, availableSlots, maxApproved, reason)
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return events, nil
+}
+
+// writeVerdicts writes the verdicts through the given executor. The
+// caller owns the transaction.
+func (s *Service) writeVerdicts(
+	ctx context.Context,
+	exec sqlExecer,
 	date string,
 	prioritized []database.WFHRequest,
 	pendingIDs map[string]bool,
@@ -1350,62 +1400,96 @@ func (s *Service) writeSettlementVerdicts(
 			// Already decided while this settlement was waiting.
 			continue
 		}
-		if _, away := onLeave[prioritized[i].MemberID]; away {
-			if event, ok := s.denyLeaveConflict(ctx, prioritized[i]); ok {
-				events = append(events, *event)
-			}
-			continue
-		}
-		if approved >= availableSlots {
-			denied, err := s.denySettlementVerdict(ctx, prioritized[i].ID, reason)
-			if err != nil {
-				slog.Error("WFH: failed to update denied request", "id", prioritized[i].ID, "error", err)
-				continue
-			}
-			if denied {
-				events = append(events, settlementEvent{
-					request:   prioritized[i],
-					oldStatus: database.WFHStatusPending,
-					newStatus: database.WFHStatusDenied,
-					reason:    reason,
-					actorName: "system",
-				})
-			}
-			continue
-		}
-		ok, err := s.approveSettlementVerdict(ctx, prioritized[i].ID, date, maxApproved)
+		event, tookSlot, err := s.decideRequest(ctx, exec, date, prioritized[i], onLeave, approved, availableSlots, maxApproved, reason)
 		if err != nil {
-			slog.Error("WFH: failed to update request", "id", prioritized[i].ID, "status", database.WFHStatusApproved, "error", err)
+			// A write that failed for this request alone does not
+			// cost the next request its slot: the request stays
+			// pending and the next tick decides it.
+			slog.Error("WFH: settlement write failed",
+				"date", date, "request_id", prioritized[i].ID, "error", err)
 			continue
 		}
-		if !ok {
-			// The row was decided elsewhere, or the date has no
-			// room left: the next settlement decides it.
-			continue
+		if event != nil {
+			events = append(events, *event)
 		}
-		approved++
-		events = append(events, settlementEvent{
-			request:   prioritized[i],
-			oldStatus: database.WFHStatusPending,
-			newStatus: database.WFHStatusApproved,
-			actorName: "system",
-		})
+		if tookSlot {
+			approved++
+		}
 	}
 	return events
+}
+
+// decideRequest writes the verdict for one pending request and reports
+// the event it produced and whether it took a free slot.
+//
+// A write that fails is the caller's problem: the request stays
+// pending and the next tick decides it, so the free slot it was
+// holding is not spent.
+func (s *Service) decideRequest(
+	ctx context.Context,
+	exec sqlExecer,
+	date string,
+	req database.WFHRequest,
+	onLeave map[string]struct{},
+	approved, availableSlots, maxApproved int,
+	reason string,
+) (*settlementEvent, bool, error) {
+	if _, away := onLeave[req.MemberID]; away {
+		event, denied, err := s.denyLeaveConflict(ctx, exec, req)
+		if err != nil {
+			return nil, false, err
+		}
+		if !denied {
+			return nil, false, nil
+		}
+		return event, false, nil
+	}
+
+	if approved >= availableSlots {
+		denied, err := s.denySettlementVerdict(ctx, exec, req.ID, reason)
+		if err != nil {
+			return nil, false, err
+		}
+		if !denied {
+			return nil, false, nil
+		}
+		return &settlementEvent{
+			request:   req,
+			oldStatus: database.WFHStatusPending,
+			newStatus: database.WFHStatusDenied,
+			reason:    reason,
+			actorName: "system",
+		}, false, nil
+	}
+
+	ok, err := s.approveSettlementVerdict(ctx, exec, req.ID, date, maxApproved)
+	if err != nil {
+		return nil, false, err
+	}
+	if !ok {
+		// The row was decided elsewhere, or the date has no room
+		// left: the next settlement decides it.
+		return nil, false, nil
+	}
+	return &settlementEvent{
+		request:   req,
+		oldStatus: database.WFHStatusPending,
+		newStatus: database.WFHStatusApproved,
+		actorName: "system",
+	}, true, nil
 }
 
 // denyLeaveConflict denies a pending request whose member is away that
 // day (on leave). The request never becomes a WFH day, so the quota
 // day is not spent. Returns the event when the denial was written —
 // the row may have been decided elsewhere in the meantime.
-func (s *Service) denyLeaveConflict(ctx context.Context, req database.WFHRequest) (*settlementEvent, bool) {
-	denied, err := s.denySettlementVerdict(ctx, req.ID, leaveConflictDenialReason)
+func (s *Service) denyLeaveConflict(ctx context.Context, exec sqlExecer, req database.WFHRequest) (*settlementEvent, bool, error) {
+	denied, err := s.denySettlementVerdict(ctx, exec, req.ID, leaveConflictDenialReason)
 	if err != nil {
-		slog.Error("WFH: failed to update denied request", "id", req.ID, "error", err)
-		return nil, false
+		return nil, false, err
 	}
 	if !denied {
-		return nil, false
+		return nil, false, nil
 	}
 	return &settlementEvent{
 		request:   req,
@@ -1413,7 +1497,7 @@ func (s *Service) denyLeaveConflict(ctx context.Context, req database.WFHRequest
 		newStatus: database.WFHStatusDenied,
 		reason:    leaveConflictDenialReason,
 		actorName: "system",
-	}, true
+	}, true, nil
 }
 
 // approveSettlementVerdict writes the approval if the row is still
@@ -1424,7 +1508,7 @@ func (s *Service) denyLeaveConflict(ctx context.Context, req database.WFHRequest
 // the same date cannot both take the last slot. Returns false when the
 // row was decided elsewhere or the date is full — the row keeps the
 // verdict it has.
-func (s *Service) approveSettlementVerdict(ctx context.Context, id, date string, maxApproved int) (bool, error) {
+func (s *Service) approveSettlementVerdict(ctx context.Context, exec sqlExecer, id, date string, maxApproved int) (bool, error) {
 	const query = `UPDATE wfh_requests
 		SET status = 'approved', settled_at = ?
 		WHERE id = ?
@@ -1432,7 +1516,7 @@ func (s *Service) approveSettlementVerdict(ctx context.Context, id, date string,
 		  AND (SELECT COUNT(*) FROM wfh_requests
 		       WHERE julianday(date) = julianday(?) AND status = 'approved') < ?`
 
-	result, err := s.db.ExecContext(ctx, query, time.Now().UTC(), id, date, maxApproved)
+	result, err := exec.ExecContext(ctx, query, time.Now().UTC(), id, date, maxApproved)
 	if err != nil {
 		return false, err
 	}
@@ -1446,7 +1530,7 @@ func (s *Service) approveSettlementVerdict(ctx context.Context, id, date string,
 // denySettlementVerdict writes the denial if the row is still pending.
 // A row that was decided elsewhere keeps the verdict it has: the
 // denial must not overwrite an approval another process wrote.
-func (s *Service) denySettlementVerdict(ctx context.Context, id, reason string) (bool, error) {
+func (s *Service) denySettlementVerdict(ctx context.Context, exec sqlExecer, id, reason string) (bool, error) {
 	const query = `UPDATE wfh_requests
 		SET status = 'denied', settled_at = ?, denial_reason = ?
 		WHERE id = ? AND status = 'pending'`
@@ -1456,7 +1540,7 @@ func (s *Service) denySettlementVerdict(ctx context.Context, id, reason string) 
 		reasonValue = reason
 	}
 
-	result, err := s.db.ExecContext(ctx, query, time.Now().UTC(), reasonValue, id)
+	result, err := exec.ExecContext(ctx, query, time.Now().UTC(), reasonValue, id)
 	if err != nil {
 		return false, err
 	}

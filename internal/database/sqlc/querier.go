@@ -327,6 +327,16 @@ type Querier interface {
 	// The column order matches the table, so sqlc returns the shared
 	// WfhRequest model instead of a row type per query.
 	GetWFHRequestsVoluntaryInPeriod(ctx context.Context, arg GetWFHRequestsVoluntaryInPeriodParams) ([]WfhRequest, error)
+	// Whether a day already has its pairs. The backfill writes a day's
+	// pairs once; writing them again is a no-op per row, but each no-op
+	// is still its own write transaction on the single SQLite writer.
+	//
+	// The julianday() wrapper is the same normalisation the other
+	// queries here use: the driver writes a DATE column as an RFC-3339
+	// timestamp, so a raw string compare against 'YYYY-MM-DD' never
+	// matches.
+	//
+	HasCoPresenceForDate(ctx context.Context, julianday interface{}) (int64, error)
 	HasOverlappingLeave(ctx context.Context, arg HasOverlappingLeaveParams) (int64, error)
 	// The same check, ignoring one row. The edit path moves a leave
 	// that already exists: without the exclusion the row would overlap

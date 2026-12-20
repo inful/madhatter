@@ -22,7 +22,7 @@ var alwaysOKHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Reque
 // exactly `capacity` requests through before the first 429.
 func TestLimiter_AllowsUpToCapacity(t *testing.T) {
 	limiter := New(5, 0) // no refill — bucket empties after 5
-	mw := Middleware(limiter, alwaysOKHandler)
+	mw := MiddlewareWithKey(limiter, ClientKey, alwaysOKHandler)
 
 	for i := range 5 {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/x", nil)
@@ -45,7 +45,7 @@ func TestLimiter_AllowsUpToCapacity(t *testing.T) {
 // carries a numeric Retry-After (RFC 9110 §10.2.3).
 func TestLimiter_RetryAfterHeaderIsSet(t *testing.T) {
 	limiter := New(1, 0.1) // 1 token, refill 1 per 10s
-	mw := Middleware(limiter, alwaysOKHandler)
+	mw := MiddlewareWithKey(limiter, ClientKey, alwaysOKHandler)
 
 	// First request consumes the initial token.
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/x", nil)
@@ -71,7 +71,7 @@ func TestLimiter_RetryAfterHeaderIsSet(t *testing.T) {
 // own bucket; rate-limiting one client must not affect another.
 func TestLimiter_DifferentIPsAreIndependent(t *testing.T) {
 	limiter := New(1, 0)
-	mw := Middleware(limiter, alwaysOKHandler)
+	mw := MiddlewareWithKey(limiter, ClientKey, alwaysOKHandler)
 
 	for _, ip := range []string{"10.0.0.1:1234", "10.0.0.2:1234", "10.0.0.3:1234"} {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/x", nil)
@@ -87,7 +87,7 @@ func TestLimiter_DifferentIPsAreIndependent(t *testing.T) {
 func TestLimiter_RefillRestoresCapacity(t *testing.T) {
 	// 1 token, refill 1000 per second — effectively 1ms per token.
 	limiter := New(1, 1000)
-	mw := Middleware(limiter, alwaysOKHandler)
+	mw := MiddlewareWithKey(limiter, ClientKey, alwaysOKHandler)
 
 	// Consume the initial token.
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/x", nil)
@@ -116,7 +116,7 @@ func TestLimiter_RefillRestoresCapacity(t *testing.T) {
 // forwards successfully to the wrapped handler.
 func TestLimiter_PassesThroughHandler(t *testing.T) {
 	limiter := New(10, 0)
-	mw := Middleware(limiter, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mw := MiddlewareWithKey(limiter, ClientKey, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Handler", "yes")
 		w.WriteHeader(http.StatusTeapot)
 	}))
@@ -134,7 +134,7 @@ func TestLimiter_PassesThroughHandler(t *testing.T) {
 // payload is a short, machine-readable string rather than HTML.
 func TestLimiter_429ResponseBodyIsPlainText(t *testing.T) {
 	limiter := New(1, 0)
-	mw := Middleware(limiter, alwaysOKHandler)
+	mw := MiddlewareWithKey(limiter, ClientKey, alwaysOKHandler)
 
 	// Consume the token.
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/x", nil)

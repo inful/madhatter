@@ -23,7 +23,7 @@ func newCallbackTestManager(t *testing.T) *AuthManager {
 	userService := NewUserService(db.GetQueries(), encryptor)
 	sessionManager := NewSessionManager(db.GetQueries(), 24*time.Hour)
 	am := NewAuthManager(providerFactory, userService, sessionManager)
-	am.RegisterProvider(NewFakeProvider(ProviderConfig{}))
+	am.RegisterProvider(NewFakeProviderWithUserStore(ProviderConfig{}, nil, nil))
 	return am
 }
 

@@ -12,8 +12,6 @@ import (
 	"github.com/inful/madhatter/internal/database"
 )
 
-const maxLeaveFormBytes = 1 << 20
-
 // enrichedLeave is the per-row payload the leave_management template
 // consumes: a LeaveRecord plus a denormalised member name.
 type enrichedLeave struct {
@@ -315,7 +313,6 @@ func (h *Handler) handleLeaveEdit(w http.ResponseWriter, r *http.Request) {
 // curl), fall back to that so an edit doesn't silently reset the type
 // to plain leave.
 func parseLeaveEditForm(w http.ResponseWriter, r *http.Request, isAdmin bool, selfMemberID, existingLeaveType string) (memberID, startDate, endDate, leaveType string, ok bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxLeaveFormBytes)
 	if err := r.ParseForm(); err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
 		return "", "", "", "", false
@@ -569,7 +566,6 @@ type sickLeaveFormValues struct {
 // Extracted from handleLeaveReportSickPost so the parent stays
 // under cyclop.
 func parseSickLeaveForm(w http.ResponseWriter, r *http.Request) (memberID string, ok bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxLeaveFormBytes)
 	if err := r.ParseForm(); err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
 		return "", false

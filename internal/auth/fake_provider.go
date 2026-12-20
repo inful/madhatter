@@ -53,13 +53,6 @@ type FakeUserResolver func(ctx context.Context, key string) (*UserInfo, error)
 // FakeUserLister returns selectable users for development login.
 type FakeUserLister func(ctx context.Context) ([]DevelopmentLoginUser, error)
 
-// NewFakeProvider creates a new fake OAuth provider.
-func NewFakeProvider(config ProviderConfig) *FakeProvider {
-	return &FakeProvider{
-		config: config,
-	}
-}
-
 // NewFakeProviderWithUserStore creates a fake provider that can list and resolve users.
 func NewFakeProviderWithUserStore(config ProviderConfig, resolver FakeUserResolver, lister FakeUserLister) *FakeProvider {
 	return &FakeProvider{
@@ -197,12 +190,6 @@ func (h *FakeCallbackHandler) HandleLogin(w http.ResponseWriter, r *http.Request
 	// Redirect to callback with fake code and the random state
 	callbackURL := "/auth/callback?code=" + url.QueryEscape(fakeCode) + "&state=" + url.QueryEscape(randomState) + "&provider=fake"
 	http.Redirect(w, r, callbackURL, http.StatusSeeOther)
-}
-
-// GetDevelopmentLoginHTML returns the shared HTML for the development mode login page.
-// This eliminates duplication between web and auth packages.
-func GetDevelopmentLoginHTML() string {
-	return GetDevelopmentLoginHTMLWithUsers(nil)
 }
 
 // GetDevelopmentLoginHTMLWithUsers returns the shared HTML for the development mode login page.

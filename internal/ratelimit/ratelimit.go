@@ -154,14 +154,6 @@ func (r *Limiter) sweepLocked(now time.Time) {
 	}
 }
 
-// Middleware enforces a per-key rate limit. When the bucket for the
-// client key is empty, it short-circuits with 429 Too Many Requests
-// and a Retry-After header set to the time until the next token
-// becomes available.
-func Middleware(limiter *Limiter, next http.Handler) http.Handler {
-	return MiddlewareWithKey(limiter, ClientKey, next)
-}
-
 // MiddlewareWithKey is Middleware with a caller-supplied key function.
 // Use it where the client IP is the wrong bucket: behind an ingress
 // proxy every request arrives from the proxy's address, so a per-IP

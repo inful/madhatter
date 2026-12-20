@@ -54,21 +54,6 @@ func (q *Queries) CreateOAuthToken(ctx context.Context, arg CreateOAuthTokenPara
 	return i, err
 }
 
-const deleteOAuthToken = `-- name: DeleteOAuthToken :exec
-DELETE FROM oauth_tokens
-WHERE user_id = ? AND provider = ?
-`
-
-type DeleteOAuthTokenParams struct {
-	UserID   string `json:"user_id"`
-	Provider string `json:"provider"`
-}
-
-func (q *Queries) DeleteOAuthToken(ctx context.Context, arg DeleteOAuthTokenParams) error {
-	_, err := q.db.ExecContext(ctx, deleteOAuthToken, arg.UserID, arg.Provider)
-	return err
-}
-
 const deleteUserOAuthTokens = `-- name: DeleteUserOAuthTokens :exec
 DELETE FROM oauth_tokens
 WHERE user_id = ?

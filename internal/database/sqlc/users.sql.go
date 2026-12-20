@@ -568,30 +568,3 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) error {
 	)
 	return err
 }
-
-const updateUserProvider = `-- name: UpdateUserProvider :exec
-UPDATE users
-SET
-    name = ?,
-    provider = ?,
-    provider_id = ?,
-    updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-`
-
-type UpdateUserProviderParams struct {
-	Name       string `json:"name"`
-	Provider   string `json:"provider"`
-	ProviderID string `json:"provider_id"`
-	ID         string `json:"id"`
-}
-
-func (q *Queries) UpdateUserProvider(ctx context.Context, arg UpdateUserProviderParams) error {
-	_, err := q.db.ExecContext(ctx, updateUserProvider,
-		arg.Name,
-		arg.Provider,
-		arg.ProviderID,
-		arg.ID,
-	)
-	return err
-}

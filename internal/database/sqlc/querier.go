@@ -100,13 +100,10 @@ type Querier interface {
 	DeactivateUser(ctx context.Context, id string) (User, error)
 	DeleteAPIToken(ctx context.Context, id string) (sql.Result, error)
 	DeleteAssignmentsByDateRange(ctx context.Context, arg DeleteAssignmentsByDateRangeParams) error
-	DeleteCalendarSubscription(ctx context.Context, token string) error
 	DeleteExpiredLeaveRecords(ctx context.Context, endDate time.Time) error
 	DeleteExpiredSessions(ctx context.Context) error
 	DeleteHatSwap(ctx context.Context, id string) error
 	DeleteLeaveRecord(ctx context.Context, id string) error
-	DeleteMemberSubscriptions(ctx context.Context, memberID string) error
-	DeleteOAuthToken(ctx context.Context, arg DeleteOAuthTokenParams) error
 	DeleteRotaAssignment(ctx context.Context, id string) error
 	DeleteSession(ctx context.Context, token string) error
 	DeleteStaleSubscriptions(ctx context.Context, arg DeleteStaleSubscriptionsParams) (sql.Result, error)
@@ -114,7 +111,6 @@ type Querier interface {
 	DeleteUser(ctx context.Context, id string) error
 	DeleteUserOAuthTokens(ctx context.Context, userID string) error
 	DeleteUserSessions(ctx context.Context, userID string) error
-	DeleteWFHRequest(ctx context.Context, id string) error
 	DenyWFHRequest(ctx context.Context, arg DenyWFHRequestParams) (sql.Result, error)
 	// INSERT-OR-IGNORE the single row of cover_rotation_state. Used by
 	// the reassign path so its subsequent UPDATE does not fail on a
@@ -152,7 +148,6 @@ type Querier interface {
 	GetAssignmentByID(ctx context.Context, id string) (GetAssignmentByIDRow, error)
 	GetAssignmentsByDate(ctx context.Context, date time.Time) ([]GetAssignmentsByDateRow, error)
 	GetAssignmentsByDateRange(ctx context.Context, arg GetAssignmentsByDateRangeParams) ([]GetAssignmentsByDateRangeRow, error)
-	GetCoverAssignmentByDate(ctx context.Context, date time.Time) (GetCoverAssignmentByDateRow, error)
 	// Returns the single row of the cover_rotation_state table, or
 	// sql.ErrNoRows if no state has been written yet (a fresh database
 	// has no row until the first cover is computed).
@@ -215,7 +210,6 @@ type Querier interface {
 	// row has never been written, which signals a fresh database.
 	GetReassignmentAnchor(ctx context.Context) (GetReassignmentAnchorRow, error)
 	GetSessionByToken(ctx context.Context, token string) (GetSessionByTokenRow, error)
-	GetSubscriptionByToken(ctx context.Context, token string) (CalendarSubscription, error)
 	GetSubscriptionsByMemberID(ctx context.Context, memberID string) ([]CalendarSubscription, error)
 	GetSwapByID(ctx context.Context, id string) (WfhAssignmentSwap, error)
 	GetSwapsForMember(ctx context.Context, arg GetSwapsForMemberParams) ([]HatSwap, error)
@@ -302,9 +296,7 @@ type Querier interface {
 	TransitionLeaveProposal(ctx context.Context, arg TransitionLeaveProposalParams) (sql.Result, error)
 	UpdateAPITokenLastUsed(ctx context.Context, id string) (sql.Result, error)
 	UpdateAssignmentMember(ctx context.Context, arg UpdateAssignmentMemberParams) error
-	UpdateCoverMember(ctx context.Context, arg UpdateCoverMemberParams) error
 	UpdateHatSwapStatus(ctx context.Context, arg UpdateHatSwapStatusParams) (sql.Result, error)
-	UpdateLeaveCoverMember(ctx context.Context, arg UpdateLeaveCoverMemberParams) error
 	UpdateLeaveRecord(ctx context.Context, arg UpdateLeaveRecordParams) error
 	UpdateLeaveStatus(ctx context.Context, arg UpdateLeaveStatusParams) error
 	UpdateOAuthToken(ctx context.Context, arg UpdateOAuthTokenParams) error
@@ -321,7 +313,6 @@ type Querier interface {
 	UpdateSwapStatus(ctx context.Context, arg UpdateSwapStatusParams) (sql.Result, error)
 	UpdateTeamMember(ctx context.Context, arg UpdateTeamMemberParams) error
 	UpdateUser(ctx context.Context, arg UpdateUserParams) error
-	UpdateUserProvider(ctx context.Context, arg UpdateUserProviderParams) error
 	UpdateWFHRequestStatus(ctx context.Context, arg UpdateWFHRequestStatusParams) (sql.Result, error)
 	UpdateWFHRequestWithdrawn(ctx context.Context, arg UpdateWFHRequestWithdrawnParams) (sql.Result, error)
 	// Inserts the cover rotation state row if it doesn't exist, otherwise

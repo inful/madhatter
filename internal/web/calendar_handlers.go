@@ -17,8 +17,6 @@ import (
 	"github.com/inful/madhatter/internal/envutil"
 )
 
-const maxCalendarFormBytes = 1 << 20
-
 // setSubscriptionURLs populates the calendar/meetings URL template data for a given token.
 func setSubscriptionURLs(r *http.Request, token string, data map[string]any) {
 	data["Token"] = token
@@ -38,7 +36,6 @@ func setSubscriptionURLs(r *http.Request, token string, data map[string]any) {
 
 // handleCalendarAdminPost handles the admin-only POST to create a subscription for another member.
 func (h *Handler) handleCalendarAdminPost(w http.ResponseWriter, r *http.Request, data map[string]any) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxCalendarFormBytes)
 	if err := r.ParseForm(); err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
 		return
@@ -541,7 +538,6 @@ func (h *Handler) handleCalendarSubscriptionsCleanup(w http.ResponseWriter, r *h
 		return
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, maxCalendarFormBytes)
 	if err := r.ParseForm(); err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
 		return

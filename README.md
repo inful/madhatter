@@ -278,6 +278,7 @@ for the full reference (what fires when, the unsubscribe flow, the
 
 | Variable | Default | Notes |
 | --- | --- | --- |
+| `NOTIFY_CHANNELS` | `email` when email is enabled, otherwise `log` | Comma-separated list of channels that receive notifications: `email` and `log`. The default is never empty — with no channel enabled, every notification is silently dropped. |
 | `NOTIFY_EMAIL_ENABLED` | `false` | When `true`, the email channel is registered. Required for any email delivery. |
 | `NOTIFY_SMTP_HOST` | _none_ | `host:port` of the SMTP server. Required when email is enabled. |
 | `NOTIFY_SMTP_FROM` | `MadHatter Rota <noreply@example.com>` | The `From:` address (display name + email). |
@@ -400,7 +401,7 @@ The WFH count includes materialised recurring-WFH rows. The materialiser runs on
 
 **Support assignment** — `Summary`, `BaseText` (`"Support duty"` plus optional `"(cover)"` / `" (cover) for leave"`), `IsCover`, `IsCoverForLeave`, `Date`, `Links` (same shape as meetings).
 
-**Leave** — `Summary`, `BaseText` (`"{LeaveType} leave for {MemberName}"`), `MemberID`, `MemberName`, `LeaveType`, `StartDate`, `EndDate`.
+**Leave** — `Summary` (`"{MemberName} - {LeaveType}"`), `BaseText` (`"{MemberName} is on leave"` for plain leave, `"{LeaveType} leave for {MemberName}"` for a conference), `MemberName`, `LeaveType`, `StartDate`, `EndDate`.
 
 **Holiday** — `Summary` (`"Office Closed - {Name}"`), `BaseText` (`"Support rota is not scheduled on this day"`), `Name`, `Date`.
 
@@ -662,7 +663,7 @@ The output lists each swap with a per-side drift report (`member_id: old → new
 
 ### Migration Status
 
-`migrate status` reports the migration state of `support_rota.db` *without* applying pending migrations — useful when a deployment is suspected to have missed a migration, or when a schema is reported dirty. Migrations still auto-apply on every `serve` startup via `database.New`; this command is read-only and works even when the database refuses to advance (e.g., a dirty `schema_migrations` row).
+`migrate status` reports the migration state of `support_rota.db` *without* applying pending migrations — useful when a deployment is suspected to have missed a migration, or when a schema is reported dirty. Migrations auto-apply on every `serve` startup, and **only** there: every other command opens the database without touching the schema, so a backup taken while the server is running can no longer change the schema underneath it. `migrate status` is read-only and works even when the database refuses to advance (e.g., a dirty `schema_migrations` row). A fresh database therefore needs one server start before the write commands work.
 
 ```bash
 ./support-rota migrate status
@@ -792,6 +793,8 @@ Admin users can take a live SQLite snapshot from the web UI:
 - `GET /admin/database/backup` — downloads a `.db` file copy of the running database (the route holds a short lock; large databases may briefly block reads).
 - `GET /admin/database/restore` — upload a previously downloaded `.db`. The route validates compatibility (current migration version, schema match) and shows a diff before any apply.
 - `POST /admin/database/restore` — applies the uploaded `.db` (irreversible — keep a fresh backup first).
+
+A restore replaces every table — sessions, queued notifications and all — so it refuses to run while a server holds the database (the server takes a `<db>.lock` file next to the database). In practice the web page validates the file and the **CLI** applies it with the server stopped: `./support-rota restore <file> --apply`.
 
 The same operations are also exposed on the CLI for scripted operators — see [Database backup and restore (CLI)](#database-backup-and-restore-cli):
 

@@ -26,7 +26,7 @@ func TestFakeProvider_Name(t *testing.T) {
 		Scope:        "read:user",
 	}
 
-	provider := NewFakeProvider(config)
+	provider := NewFakeProviderWithUserStore(config, nil, nil)
 	assert.Equal(t, "fake", provider.Name())
 }
 
@@ -42,7 +42,7 @@ func TestFakeProvider_GetAuthURL(t *testing.T) {
 		Scope:        "read:user",
 	}
 
-	provider := NewFakeProvider(config)
+	provider := NewFakeProviderWithUserStore(config, nil, nil)
 	state := "test-state-123"
 	authURL := provider.GetAuthURL(state)
 
@@ -64,7 +64,7 @@ func TestFakeProvider_ExchangeCode(t *testing.T) {
 		Scope:        "read:user",
 	}
 
-	provider := NewFakeProvider(config)
+	provider := NewFakeProviderWithUserStore(config, nil, nil)
 	ctx := context.Background()
 	token, err := provider.ExchangeCode(ctx, "fake-code-123")
 
@@ -87,7 +87,7 @@ func TestFakeProvider_GetUserInfo(t *testing.T) {
 		Scope:        "read:user",
 	}
 
-	provider := NewFakeProvider(config)
+	provider := NewFakeProviderWithUserStore(config, nil, nil)
 	ctx := context.Background()
 	token := &oauth2.Token{
 		AccessToken: "fake-token",
@@ -115,7 +115,7 @@ func TestFakeProvider_GetOAuthConfig(t *testing.T) {
 		Scope:        "read:user",
 	}
 
-	provider := NewFakeProvider(config)
+	provider := NewFakeProviderWithUserStore(config, nil, nil)
 	oauthConfig := provider.GetOAuthConfig()
 
 	assert.NotNil(t, oauthConfig)
@@ -193,7 +193,7 @@ func TestFakeCallbackHandler_HandleLogin_UniqueStates(t *testing.T) {
 
 // TestGetDevelopmentLoginHTML tests that the shared HTML is valid.
 func TestGetDevelopmentLoginHTML(t *testing.T) {
-	html := GetDevelopmentLoginHTML()
+	html := GetDevelopmentLoginHTMLWithUsers(nil)
 
 	// Should contain key elements
 	assert.Contains(t, html, "<!DOCTYPE html>")
@@ -226,7 +226,7 @@ func TestFakeProvider_Integration(t *testing.T) {
 		Scope:        "read:user",
 	}
 
-	provider := NewFakeProvider(config)
+	provider := NewFakeProviderWithUserStore(config, nil, nil)
 	handler := NewFakeCallbackHandler()
 
 	// Step 1: Get auth URL
@@ -271,7 +271,7 @@ func TestFakeProvider_Integration(t *testing.T) {
 
 // TestDevelopmentLoginHTML_ContainsSecurityWarnings tests the HTML has proper warnings.
 func TestDevelopmentLoginHTML_ContainsSecurityWarnings(t *testing.T) {
-	html := GetDevelopmentLoginHTML()
+	html := GetDevelopmentLoginHTMLWithUsers(nil)
 
 	// Should contain security warnings
 	assert.Contains(t, html, "DEVELOPMENT MODE ENABLED")
@@ -286,7 +286,7 @@ func TestDevelopmentLoginHTML_ContainsSecurityWarnings(t *testing.T) {
 
 // TestDevelopmentLoginHTML_UsesBulma tests the HTML uses Bulma framework.
 func TestDevelopmentLoginHTML_UsesBulma(t *testing.T) {
-	html := GetDevelopmentLoginHTML()
+	html := GetDevelopmentLoginHTMLWithUsers(nil)
 
 	// Should include the bundled Bulma CSS — the page is served from
 	// the same /static/ path the rest of the app uses, so the strict
@@ -307,7 +307,7 @@ func TestDevelopmentLoginHTML_UsesBulma(t *testing.T) {
 
 // TestDevelopmentLoginHTML_UsesFontAwesome tests the HTML uses Font Awesome.
 func TestDevelopmentLoginHTML_UsesFontAwesome(t *testing.T) {
-	html := GetDevelopmentLoginHTML()
+	html := GetDevelopmentLoginHTMLWithUsers(nil)
 
 	// Should include the bundled Font Awesome CSS — same CSP reasoning
 	// as TestDevelopmentLoginHTML_UsesBulma: the CDN URL was blocked
@@ -319,7 +319,7 @@ func TestDevelopmentLoginHTML_UsesFontAwesome(t *testing.T) {
 
 // TestDevelopmentLoginHTML_FormAction tests the form action is correct.
 func TestDevelopmentLoginHTML_FormAction(t *testing.T) {
-	html := GetDevelopmentLoginHTML()
+	html := GetDevelopmentLoginHTMLWithUsers(nil)
 
 	// Form should POST to the fake login endpoint
 	assert.Contains(t, html, `action="/auth/fake/login"`)
@@ -331,7 +331,7 @@ func TestDevelopmentLoginHTML_FormAction(t *testing.T) {
 
 // TestDevelopmentLoginHTML_BackLink tests the back link is present.
 func TestDevelopmentLoginHTML_BackLink(t *testing.T) {
-	html := GetDevelopmentLoginHTML()
+	html := GetDevelopmentLoginHTMLWithUsers(nil)
 
 	// Should have a back to home link
 	assert.Contains(t, html, `href="/"`)

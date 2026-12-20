@@ -136,10 +136,6 @@ UPDATE wfh_requests
 SET status = 'withdrawn', withdrawn_by = ?, withdrawn_at = CURRENT_TIMESTAMP
 WHERE id = ?;
 
--- name: DeleteWFHRequest :exec
-DELETE FROM wfh_requests
-WHERE id = ?;
-
 -- name: CountApprovedWFHByDate :one
 SELECT COUNT(*) AS count
 FROM wfh_requests

@@ -40,7 +40,7 @@ This file provides guidance to agents when working with code in this repository.
 - Uses `golang-migrate/migrate` for schema versioning
 - Migration files located in `migrations/` directory at project root
 - Migration file naming: `NNNNNN_description.up.sql` and `NNNNNN_description.down.sql`
-- Migrations run automatically on database initialization via `database.RunMigrations()`
+- Migrations run automatically when the **server** opens the database (`database.New`). Every other command opens it without migrating (`database.Open`), so a CLI command can never change the schema under a running server.
 - Migration path resolution uses multiple fallback methods:
   1. `MIGRATIONS_PATH` environment variable
   2. Search up to 3 directories from working directory
@@ -49,7 +49,8 @@ This file provides guidance to agents when working with code in this repository.
 
 **Migration Commands:**
 ```bash
-# Migrations run automatically during database.New()
+# Migrations run automatically during database.New() — the server's path.
+# Other commands use database.Open(), which does not migrate.
 # Print migration state without applying (works even on a dirty DB).
 ./support-rota migrate status
 
@@ -66,7 +67,6 @@ This file provides guidance to agents when working with code in this repository.
 - `RunMigrations(db)` - Apply all pending migrations
 - `GetMigrationVersion(db)` - Get current migration version
 - `GetMigrationStatus(db)` - Detailed migration status
-- `RollbackMigration(db)` - Rollback last migration (use with caution)
 - `MigrateToVersion(db, version)` - Migrate to specific version
 
 **Schema Change Workflow:**
@@ -421,7 +421,7 @@ go test ./internal/database -v
 
 ### Migrations
 ```bash
-# Migrations run automatically during database initialization
+# Migrations run automatically when the server opens the database
 # To check migration status programmatically, use the functions in internal/database/migrate.go
 
 # Create new migration

@@ -127,7 +127,7 @@ func TestUnsubscribe_URLFunc_Roundtrips(t *testing.T) {
 	t.Parallel()
 	h, _, memberID := newUnsubscribeHandler(t)
 
-	fn := h.UnsubscribeURLFunc()
+	fn := h.unsubscribeURLFn
 	require.NotNil(t, fn)
 	url := fn(memberID)
 	assert.True(t, strings.HasPrefix(url, "https://rota.example.com/unsubscribe?token="))
@@ -157,7 +157,7 @@ func TestUnsubscribe_URLFunc_EmptyWithoutConfig(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.NotPanics(t, func() {
-		fn := h.UnsubscribeURLFunc()
+		fn := h.unsubscribeURLFn
 		if fn != nil {
 			assert.Empty(t, fn("any-id"),
 				"empty subscribe config must produce empty URLs")

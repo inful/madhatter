@@ -17,8 +17,6 @@ import (
 	"github.com/inful/madhatter/internal/database/sqlc"
 )
 
-const maxTeamFormBytes = 1 << 20
-
 type teamUserView struct {
 	ID          string
 	Name        string
@@ -49,7 +47,6 @@ func (h *Handler) handleTeamPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, maxTeamFormBytes)
 	if err := r.ParseForm(); err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
 		return
@@ -390,7 +387,6 @@ func (h *Handler) handleTeamMemberEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, maxTeamFormBytes)
 	if err := r.ParseForm(); err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
 		return
@@ -427,7 +423,6 @@ func (h *Handler) handleTeamMemberPermanentWFHUpdate(w http.ResponseWriter, r *h
 		return
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, maxTeamFormBytes)
 	if err := r.ParseForm(); err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
 		return
@@ -479,7 +474,6 @@ func (h *Handler) handleTeamMemberExemptUpdate(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, maxTeamFormBytes)
 	if err := r.ParseForm(); err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
 		return
@@ -535,7 +529,6 @@ func (h *Handler) handleUserAdminUpdate(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxTeamFormBytes)
 	if err := r.ParseForm(); err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
 		return

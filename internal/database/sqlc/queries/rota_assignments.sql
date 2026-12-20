@@ -45,11 +45,6 @@ FROM rota_assignments;
 DELETE FROM rota_assignments
 WHERE date >= ? AND date <= ?;
 
--- name: UpdateCoverMember :exec
-UPDATE rota_assignments
-SET member_id = ?
-WHERE date = ? AND is_cover = 1;
-
 -- name: UpdateAssignmentMember :exec
 UPDATE rota_assignments
 SET member_id = ?
@@ -70,11 +65,6 @@ FROM rota_assignments ra
 JOIN team_members tm ON ra.member_id = tm.id
 WHERE ra.date >= date('now')
 ORDER BY ra.date;
-
--- name: GetCoverAssignmentByDate :one
-SELECT id, date, member_id, is_cover, original_assignment_id, is_swapped
-FROM rota_assignments
-WHERE date = ? AND is_cover = 1;
 
 -- name: MarkAssignmentSwapped :exec
 UPDATE rota_assignments

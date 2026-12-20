@@ -99,16 +99,6 @@ func (q *Queries) CreateWFHRequest(ctx context.Context, arg CreateWFHRequestPara
 	return q.db.ExecContext(ctx, createWFHRequest, arg.ID, arg.MemberID, arg.Date)
 }
 
-const deleteWFHRequest = `-- name: DeleteWFHRequest :exec
-DELETE FROM wfh_requests
-WHERE id = ?
-`
-
-func (q *Queries) DeleteWFHRequest(ctx context.Context, id string) error {
-	_, err := q.db.ExecContext(ctx, deleteWFHRequest, id)
-	return err
-}
-
 const denyWFHRequest = `-- name: DenyWFHRequest :execresult
 UPDATE wfh_requests SET status = 'denied', settled_at = ?, denial_reason = ? WHERE id = ?
 `

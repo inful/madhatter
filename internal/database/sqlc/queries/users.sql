@@ -57,15 +57,6 @@ SET
     updated_at = CURRENT_TIMESTAMP
 WHERE id = ?;
 
--- name: UpdateUserProvider :exec
-UPDATE users
-SET
-    name = ?,
-    provider = ?,
-    provider_id = ?,
-    updated_at = CURRENT_TIMESTAMP
-WHERE id = ?;
-
 -- name: ListActiveUsers :many
 SELECT * FROM users
 WHERE is_active = 1

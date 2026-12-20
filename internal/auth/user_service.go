@@ -161,6 +161,38 @@ func isUniqueConstraint(err error) bool {
 	return strings.Contains(err.Error(), "UNIQUE")
 }
 
+// GetOAuthToken retrieves OAuth tokens for a user.
+func (us *UserService) GetOAuthToken(ctx context.Context, userID, provider string) (*sqlc.OauthToken, error) {
+	token, err := us.db.GetOAuthToken(ctx, sqlc.GetOAuthTokenParams{
+		UserID:   userID,
+		Provider: provider,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	// Decrypt tokens
+	decryptedAccessToken, err := us.encryptor.Decrypt(token.AccessToken)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decrypt access token: %w", err)
+	}
+
+	var decryptedRefreshToken sql.NullString
+	if token.RefreshToken.Valid && token.RefreshToken.String != "" {
+		decryptedRefresh, decryptErr := us.encryptor.Decrypt(token.RefreshToken.String)
+		if decryptErr != nil {
+			return nil, fmt.Errorf("failed to decrypt refresh token: %w", decryptErr)
+		}
+		decryptedRefreshToken = sql.NullString{String: decryptedRefresh, Valid: true}
+	}
+
+	// Return token with decrypted values
+	token.AccessToken = decryptedAccessToken
+	token.RefreshToken = decryptedRefreshToken
+
+	return &token, nil
+}
+
 // StoreOAuthToken stores OAuth tokens for a user.
 func (us *UserService) StoreOAuthToken(ctx context.Context, userID, provider string, token *sqlc.OauthToken) error {
 	// Encrypt tokens before storage
@@ -207,45 +239,4 @@ func (us *UserService) StoreOAuthToken(ctx context.Context, userID, provider str
 		ExpiresAt:    token.ExpiresAt,
 	})
 	return err
-}
-
-// GetOAuthToken retrieves OAuth tokens for a user.
-func (us *UserService) GetOAuthToken(ctx context.Context, userID, provider string) (*sqlc.OauthToken, error) {
-	token, err := us.db.GetOAuthToken(ctx, sqlc.GetOAuthTokenParams{
-		UserID:   userID,
-		Provider: provider,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	// Decrypt tokens
-	decryptedAccessToken, err := us.encryptor.Decrypt(token.AccessToken)
-	if err != nil {
-		return nil, fmt.Errorf("failed to decrypt access token: %w", err)
-	}
-
-	var decryptedRefreshToken sql.NullString
-	if token.RefreshToken.Valid && token.RefreshToken.String != "" {
-		decryptedRefresh, decryptErr := us.encryptor.Decrypt(token.RefreshToken.String)
-		if decryptErr != nil {
-			return nil, fmt.Errorf("failed to decrypt refresh token: %w", decryptErr)
-		}
-		decryptedRefreshToken = sql.NullString{String: decryptedRefresh, Valid: true}
-	}
-
-	// Return token with decrypted values
-	token.AccessToken = decryptedAccessToken
-	token.RefreshToken = decryptedRefreshToken
-
-	return &token, nil
-}
-
-// IsAdmin checks if a user is an admin.
-func (us *UserService) IsAdmin(ctx context.Context, userID string) (bool, error) {
-	user, err := us.db.GetUserByID(ctx, userID)
-	if err != nil {
-		return false, err
-	}
-	return IsAdmin(user.IsAdmin), nil
 }

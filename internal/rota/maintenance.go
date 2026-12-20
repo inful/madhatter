@@ -263,13 +263,31 @@ func (sm *ScheduleMaintenance) RegenerateSchedule(ctx context.Context, start, en
 		return 0, errors.New("no active team members")
 	}
 
-	// Delete existing assignments in the date range
-	err = sm.db.DeleteAssignmentsInRange(ctx, start.Format("2006-01-02"), end.Format("2006-01-02"))
+	assignments, err := sm.db.GetAssignmentsByDateRange(
+		ctx,
+		start.Format("2006-01-02"),
+		end.Format("2006-01-02"),
+	)
 	if err != nil {
-		return 0, fmt.Errorf("failed to delete existing assignments: %w", err)
+		return 0, fmt.Errorf("failed to get assignments: %w", err)
+	}
+
+	// The days an accepted swap owns are left alone. The swap row
+	// points at the assignment rows and the assignment rows go with
+	// the swap (ON DELETE CASCADE): deleting them took the accepted
+	// swap with them, and processDate recreated each day with its
+	// pre-swap owner.
+	swappedDays := swappedDates(assignments)
+
+	// Delete the assignments the swaps do not own.
+	if err = sm.deleteRegenerableAssignments(ctx, assignments, swappedDays); err != nil {
+		return 0, err
 	}
 
 	for currentDate := start; !currentDate.After(end); currentDate = currentDate.AddDate(0, 0, 1) {
+		if swappedDays[currentDate.Format("2006-01-02")] {
+			continue
+		}
 		if err = sm.engine.processDate(ctx, currentDate, members); err != nil {
 			return 0, fmt.Errorf("failed to regenerate assignment for %s: %w",
 				currentDate.Format("2006-01-02"), err)
@@ -277,7 +295,7 @@ func (sm *ScheduleMaintenance) RegenerateSchedule(ctx context.Context, start, en
 	}
 
 	// Count how many assignments were created
-	assignments, err := sm.db.GetAssignmentsByDateRange(
+	assignments, err = sm.db.GetAssignmentsByDateRange(
 		ctx,
 		start.Format("2006-01-02"),
 		end.Format("2006-01-02"),
@@ -287,6 +305,35 @@ func (sm *ScheduleMaintenance) RegenerateSchedule(ctx context.Context, start, en
 	}
 
 	return len(assignments), nil
+}
+
+// swappedDates returns the dates that hold a swapped assignment row.
+// Those days belong to the swap.
+func swappedDates(assignments []database.RotaAssignment) map[string]bool {
+	days := make(map[string]bool)
+	for i := range assignments {
+		if assignments[i].IsSwapped {
+			days[assignments[i].Date] = true
+		}
+	}
+	return days
+}
+
+// deleteRegenerableAssignments removes the assignments a regeneration
+// replaces: the rows no swap owns, on the days no swap owns. The
+// swapped rows and the days around them stay exactly as the swap
+// left them.
+func (sm *ScheduleMaintenance) deleteRegenerableAssignments(ctx context.Context, assignments []database.RotaAssignment, swappedDays map[string]bool) error {
+	for i := range assignments {
+		assignment := assignments[i]
+		if assignment.IsSwapped || swappedDays[assignment.Date] {
+			continue
+		}
+		if err := sm.db.DeleteRotaAssignment(ctx, assignment.ID); err != nil {
+			return fmt.Errorf("failed to delete assignment %s: %w", assignment.ID, err)
+		}
+	}
+	return nil
 }
 
 // HandleLeaveChange processes leave changes and updates cover assignments.

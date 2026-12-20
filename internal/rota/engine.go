@@ -1250,8 +1250,9 @@ func (e *Engine) ensureOriginalAssignment(ctx context.Context, dateStr string, l
 // member, not the candidate the caller computed — the caller must
 // record that member as the actual cover slot.
 //
-// IMPORTANT: this function MUST NOT touch rows where is_swapped=1.
-// Those rows were created by a HAT day swap (see handleSwapRequestPost,
+// IMPORTANT: this function leaves rows where is_swapped=1 alone as
+// long as the member the swap put there can still serve. Those rows
+// were created by a HAT day swap (see handleSwapRequestPost,
 // ExecuteSwap) — the user / the swap owns them, not the cover
 // scheduler. The production backup showed the bug: a Jone↔Alexey
 // swap on Sep 17 ↔ Sep 7 cover was accepted (status='accepted'),
@@ -1259,9 +1260,12 @@ func (e *Engine) ensureOriginalAssignment(ctx context.Context, dateStr string, l
 // cover-scheduler run on Olga's Sep 7 leave re-pointed the cover
 // to Aashish. The dashboard then showed Aashish as a swap partner
 // even though the actual swap was Jone↔Alexey — the dashboard
-// "swap icon" rendered on the wrong rows. The fix is to leave
-// is_swapped=1 rows strictly alone; the swap may still need to be
-// cancelled or modified via the swap endpoints.
+// "swap icon" rendered on the wrong rows.
+//
+// A swapped row whose member can no longer serve is the other case:
+// the member booked leave for that day, and a cover naming somebody
+// who is away is not a cover. There the row is re-pointed, like any
+// other cover that cannot serve.
 func (e *Engine) createCoverAssignment(
 	ctx context.Context,
 	dateStr, coverMemberID, originalAssignmentID string,
@@ -1278,23 +1282,8 @@ func (e *Engine) createCoverAssignment(
 		if !a.IsCover {
 			continue
 		}
-		// A swap set this row — leave it strictly alone. The
-		// swap's owner (requester / target) decides who shows up
-		// there; the cover scheduler must not stomp on that.
-		if a.IsSwapped {
-			return a.MemberID, nil
-		}
-		if a.MemberID == coverMemberID {
-			// Cover already points at the right person; leave it alone.
-			return a.MemberID, nil
-		}
-		if src == sourceReassign && canServe(a.MemberID) {
-			// The person already covering can still serve: keep their
-			// cover. The reassign path must not second-guess the ad-hoc
-			// path here — the two compute the cover from different
-			// rotation anchors, so re-pointing would change the HAT for
-			// the day on every deploy.
-			return a.MemberID, nil
+		if member, keep := keepExistingCover(a, coverMemberID, src, canServe); keep {
+			return member, nil
 		}
 		// Cover exists but with a different member (e.g. the original
 		// cover themselves took leave). Re-point the cover in place.
@@ -1315,6 +1304,33 @@ func (e *Engine) createCoverAssignment(
 	return coverMemberID, nil
 }
 
+// keepExistingCover reports whether the cover already on the day has
+// to stay, and which member is on it.
+//
+// A swap set the row: the swap owns it as long as the member it put
+// there can still serve. A member who booked leave for that day
+// cannot, and a cover naming somebody who is away is worse than a
+// cover the swap did not choose.
+//
+// The cover already points at the right person: nothing to do.
+//
+// The reassign path keeps a cover whose member can still serve: the
+// two paths read different rotation anchors, so a hook that
+// re-pointed a cover the ad-hoc path chose would change the HAT for
+// the day on every deploy.
+func keepExistingCover(a database.RotaAssignment, coverMemberID string, src rotationSource, canServe func(memberID string) bool) (string, bool) {
+	if a.IsSwapped && canServe(a.MemberID) {
+		return a.MemberID, true
+	}
+	if a.MemberID == coverMemberID {
+		return a.MemberID, true
+	}
+	if src == sourceReassign && canServe(a.MemberID) {
+		return a.MemberID, true
+	}
+	return "", false
+}
+
 // coverMemberForDate returns the member holding the cover on the given
 // date. It is the answer when another writer won the race to put the
 // cover there: the caller records that member as the actual cover.
@@ -1332,15 +1348,18 @@ func (e *Engine) coverMemberForDate(ctx context.Context, dateStr, fallback strin
 }
 
 // repointCover moves the cover on the given date to a different
-// member, in place. Swapped rows are left alone by the WHERE clause:
-// the swap owns them.
+// member, in place.
+//
+// A swapped row is re-pointed too: the caller only gets here when the
+// member the swap put there can no longer serve, and a cover that
+// names somebody who is away is not a cover.
 func (e *Engine) repointCover(ctx context.Context, dateStr, coverMemberID string) (string, error) {
 	dateTime, parseErr := time.Parse("2006-01-02", dateStr)
 	if parseErr != nil {
 		return "", parseErr
 	}
 
-	query := `UPDATE rota_assignments SET member_id = ? WHERE date = ? AND is_cover = 1 AND is_swapped = 0`
+	query := `UPDATE rota_assignments SET member_id = ? WHERE date = ? AND is_cover = 1`
 	if _, err := e.db.ExecContext(ctx, query, coverMemberID, dateTime); err != nil {
 		return "", err
 	}

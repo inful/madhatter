@@ -518,9 +518,15 @@ func (s *Service) SettlePendingRequests(ctx context.Context) error {
 	sort.Strings(dates)
 
 	for _, date := range dates {
-		if err := s.settleDate(ctx, date, byDate[date]); err != nil {
+		events, err := s.settleDate(ctx, date, byDate[date])
+		if err != nil {
 			slog.Error("WFH settlement error", "date", date, "error", err)
 		}
+		// The members are told after the settlement lock is
+		// released: the notification writes to the outbox, and
+		// holding the lock across those writes keeps the single
+		// SQLite writer busy for the whole batch.
+		s.fireSettlementEvents(ctx, events)
 	}
 	s.settleAssignmentPass(ctx, today, cutoff)
 	if err := s.AutoCancelExpiredSwaps(ctx); err != nil {
@@ -779,10 +785,13 @@ func (s *Service) ReportToday(ctx context.Context, memberID string) (database.WF
 	// Settle inline for today. settleDate already swallows per-row
 	// errors and continues, so a transient failure here leaves the row
 	// in pending state; the next scheduler tick will pick it up.
-	if sErr := s.settleDate(ctx, today, []database.WFHRequest{*pending}); sErr != nil {
+	events, sErr := s.settleDate(ctx, today, []database.WFHRequest{*pending})
+	if sErr != nil {
 		slog.Error("WFH: inline settle failed for ReportToday", "id", pending.ID, "error", sErr)
 		return *pending, sErr
 	}
+	// The member is told after the settlement lock is released.
+	s.fireSettlementEvents(ctx, events)
 
 	return s.reportTodayReRead(ctx, pending)
 }
@@ -1187,31 +1196,31 @@ func (s *Service) reportTodayReRead(ctx context.Context, pending *database.WFHRe
 // own request, so the team would be further from the on-site floor
 // than the rule allows. The lock makes the read and the writes one
 // step.
-func (s *Service) settleDate(ctx context.Context, date string, pending []database.WFHRequest) error {
+//
+// The verdicts are returned, not told: the notification writes to the
+// outbox, and holding the lock across those writes keeps the single
+// SQLite writer busy for the whole batch.
+func (s *Service) settleDate(ctx context.Context, date string, pending []database.WFHRequest) ([]settlementEvent, error) {
 	s.settleMu.Lock()
 	defer s.settleMu.Unlock()
 
 	cohort, err := s.NewCohort(ctx, date)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	totalActive := len(cohort.All)
 	if totalActive == 0 {
-		return nil
+		return nil, nil
 	}
 
-	// Compute the minimum on-site headcount and the slots already used
-	// (any leave row plus any approved WFH for the date). Recurring-WFH
-	// occurrences are materialized as approved rows too, so they're
-	// counted in SlotsUsed and naturally subtract from availableSlots.
-	minOnsite := s.MinOnsiteCount(totalActive)
-	slotsUsed := cohort.SlotsUsed()
-	availableSlots := max(totalActive-slotsUsed-minOnsite, 0)
+	// The free slots and the number of approved rows the date may
+	// carry in total.
+	availableSlots, maxApproved := s.settlementBounds(cohort)
 
 	// Sort pending requests by priority: fewest period-days used → earliest created_at.
 	prioritized, err := s.prioritisePending(ctx, date, pending)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// Only requests that are still pending get a verdict. The list was
@@ -1220,7 +1229,7 @@ func (s *Service) settleDate(ctx context.Context, date string, pending []databas
 	// would overwrite the first verdict and tell the member twice.
 	stillPending, err := s.db.GetWFHRequestsByDateAndStatus(ctx, date, database.WFHStatusPending)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	pendingIDs := make(map[string]bool, len(stillPending))
 	for i := range stillPending {
@@ -1232,25 +1241,63 @@ func (s *Service) settleDate(ctx context.Context, date string, pending []databas
 	// was rejected (the row carries the reason to the WFH list page,
 	// the admin manage page, and the email notification — no more
 	// silent "Denied" tags).
-	s.writeSettlementVerdicts(ctx, prioritized, pendingIDs, availableSlots,
-		denialReason(s.MinOnsiteCount(totalActive), slotsUsed))
-	return nil
+	return s.writeSettlementVerdicts(ctx, date, prioritized, pendingIDs, availableSlots, maxApproved,
+		denialReason(s.MinOnsiteCount(totalActive), cohort.SlotsUsed())), nil
+}
+
+// settlementBounds returns the free slots for the date and the number
+// of approved WFH rows the date may carry in total.
+//
+// The free slots are what this settlement may hand out: the active
+// members minus the ones who are already away (any leave row plus any
+// approved WFH) minus the on-site floor. Recurring-WFH occurrences are
+// materialized as approved rows too, so they are counted here as well.
+//
+// The total is the guard the database applies. The verdict is written
+// with a WHERE clause that counts the rows already approved for the
+// date, so the decision belongs to the database and not to one
+// process's memory: the CLI settles in another process, and two
+// processes must not both take the last slot.
+func (s *Service) settlementBounds(cohort *Cohort) (availableSlots, maxApproved int) {
+	totalActive := len(cohort.All)
+	minOnsite := s.MinOnsiteCount(totalActive)
+	availableSlots = max(totalActive-cohort.SlotsUsed()-minOnsite, 0)
+	maxApproved = availableSlots + len(cohort.ApprovedWFH)
+	return availableSlots, maxApproved
+}
+
+// settlementEvent is a verdict the settlement decided, waiting to be
+// told.
+type settlementEvent struct {
+	request   database.WFHRequest
+	oldStatus string
+	newStatus string
+	reason    string
+	actorName string
 }
 
 // writeSettlementVerdicts writes the verdicts of one settlement:
 // approve up to availableSlots, deny the rest. A request that is no
 // longer pending — decided while this settlement was waiting — keeps
 // the verdict it has.
+//
+// The verdicts are returned, not told: the caller tells them once the
+// settlement lock is released.
 func (s *Service) writeSettlementVerdicts(
 	ctx context.Context,
+	date string,
 	prioritized []database.WFHRequest,
 	pendingIDs map[string]bool,
 	availableSlots int,
+	maxApproved int,
 	reason string,
-) {
+) []settlementEvent {
+	var events []settlementEvent
+
 	// approved counts the slots this settlement hands out. It counts
 	// only the requests it actually approves, so a request that was
-	// decided elsewhere does not use up a slot.
+	// decided elsewhere — or whose write failed — does not use up a
+	// slot.
 	approved := 0
 	for i := range prioritized {
 		if !pendingIDs[prioritized[i].ID] {
@@ -1258,19 +1305,105 @@ func (s *Service) writeSettlementVerdicts(
 			continue
 		}
 		if approved >= availableSlots {
-			if err := s.db.DenyWFHRequest(ctx, prioritized[i].ID, reason); err != nil {
+			denied, err := s.denySettlementVerdict(ctx, prioritized[i].ID, reason)
+			if err != nil {
 				slog.Error("WFH: failed to update denied request", "id", prioritized[i].ID, "error", err)
 				continue
 			}
-			s.fireWFHStateChangedWithReason(ctx, prioritized[i], database.WFHStatusPending, database.WFHStatusDenied, reason, "system")
+			if denied {
+				events = append(events, settlementEvent{
+					request:   prioritized[i],
+					oldStatus: database.WFHStatusPending,
+					newStatus: database.WFHStatusDenied,
+					reason:    reason,
+					actorName: "system",
+				})
+			}
 			continue
 		}
-		approved++
-		if err := s.db.UpdateWFHRequestStatus(ctx, prioritized[i].ID, database.WFHStatusApproved); err != nil {
+		ok, err := s.approveSettlementVerdict(ctx, prioritized[i].ID, date, maxApproved)
+		if err != nil {
 			slog.Error("WFH: failed to update request", "id", prioritized[i].ID, "status", database.WFHStatusApproved, "error", err)
 			continue
 		}
-		s.fireWFHStateChanged(ctx, prioritized[i], database.WFHStatusPending, database.WFHStatusApproved, "system")
+		if !ok {
+			// The row was decided elsewhere, or the date has no
+			// room left: the next settlement decides it.
+			continue
+		}
+		approved++
+		events = append(events, settlementEvent{
+			request:   prioritized[i],
+			oldStatus: database.WFHStatusPending,
+			newStatus: database.WFHStatusApproved,
+			actorName: "system",
+		})
+	}
+	return events
+}
+
+// approveSettlementVerdict writes the approval if the row is still
+// pending and the date has room for another WFH row.
+//
+// The count of the approved rows for the date is part of the WHERE
+// clause, so the database makes the decision: two processes settling
+// the same date cannot both take the last slot. Returns false when the
+// row was decided elsewhere or the date is full — the row keeps the
+// verdict it has.
+func (s *Service) approveSettlementVerdict(ctx context.Context, id, date string, maxApproved int) (bool, error) {
+	const query = `UPDATE wfh_requests
+		SET status = 'approved', settled_at = ?
+		WHERE id = ?
+		  AND status = 'pending'
+		  AND (SELECT COUNT(*) FROM wfh_requests
+		       WHERE julianday(date) = julianday(?) AND status = 'approved') < ?`
+
+	result, err := s.db.ExecContext(ctx, query, time.Now().UTC(), id, date, maxApproved)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected > 0, nil
+}
+
+// denySettlementVerdict writes the denial if the row is still pending.
+// A row that was decided elsewhere keeps the verdict it has: the
+// denial must not overwrite an approval another process wrote.
+func (s *Service) denySettlementVerdict(ctx context.Context, id, reason string) (bool, error) {
+	const query = `UPDATE wfh_requests
+		SET status = 'denied', settled_at = ?, denial_reason = ?
+		WHERE id = ? AND status = 'pending'`
+
+	var reasonValue any
+	if reason != "" {
+		reasonValue = reason
+	}
+
+	result, err := s.db.ExecContext(ctx, query, time.Now().UTC(), reasonValue, id)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected > 0, nil
+}
+
+// fireSettlementEvents tells the members about the verdicts the
+// settlement decided.
+//
+// The events are fired after the settlement lock is released: the
+// notification writes to the outbox, and every contended statement
+// inside the lock waits — so the member's "I'm WFH today" button
+// queues behind the whole batch.
+func (s *Service) fireSettlementEvents(ctx context.Context, events []settlementEvent) {
+	for i := range events {
+		event := &events[i]
+		s.fireWFHStateChangedInternal(ctx, event.request, event.oldStatus, event.newStatus, event.actorName, event.reason)
 	}
 }
 

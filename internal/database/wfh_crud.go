@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/inful/madhatter/internal/database/sqlc"
+	"github.com/inful/madhatter/internal/dates"
 )
 
 // CreateWFHRequest creates a new pending WFH request for the given member on the given date.
@@ -17,27 +18,20 @@ func (db *DB) CreateWFHRequest(ctx context.Context, memberID, date string) (*WFH
 		return nil, errors.New("memberID and date are required")
 	}
 
-	// Validate member exists. The struct itself isn't read here — the
-	// existence check is what we need; the column-level recurring flag
-	// lives on the materialized row, not on the request flow.
-	_, err := db.queries.GetMemberByID(ctx, memberID)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrWFHMemberNotFound
-		}
-		return nil, err
-	}
 	// Validate the date is today or in the future.
 	dateTime, err := time.Parse("2006-01-02", date)
 	if err != nil {
 		return nil, ErrWFHInvalidDate
 	}
 
-	// Members can no longer request a date that is on a contractual recurring
-	// weekday; the materializer already inserted an auto-approved row for
-	// that date. The UNIQUE(member_id, date) constraint surfaces this as
-	// ErrWFHDuplicateRequest, which the form translates to a "withdraw your
-	// recurring day first" hint.
+	// The member must exist, and a member cannot request a day their
+	// contract already covers: the ad-hoc row would take the date away
+	// from the materializer — the contractual row would never be
+	// created — and the day could still be denied, costing the member
+	// an agreed WFH day.
+	if cErr := db.rejectContractualDay(ctx, memberID, dateTime); cErr != nil {
+		return nil, cErr
+	}
 
 	if vErr := db.validateRequestDate(dateTime); vErr != nil {
 		return nil, vErr
@@ -69,14 +63,48 @@ func (db *DB) CreateWFHRequest(ctx context.Context, memberID, date string) (*WFH
 	return &result, nil
 }
 
+// rejectContractualDay refuses a request for a date the member's own
+// contract already covers as a recurring WFH day.
+//
+// The materializer creates the contractual row; an ad-hoc request for
+// the same date would take the date away from it (the materializer
+// skips a date that already has any row), and the day could then be
+// denied at settlement — so the member would lose an agreed WFH day.
+//
+// Returns ErrWFHMemberNotFound when the member does not exist.
+func (db *DB) rejectContractualDay(ctx context.Context, memberID string, dateTime time.Time) error {
+	member, err := db.GetMemberByID(ctx, memberID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrWFHMemberNotFound
+		}
+		return err
+	}
+	if member.IsRecurringWFHOn(dateTime) {
+		return ErrWFHRecurringContractDay
+	}
+	return nil
+}
+
 // validateRequestDate enforces the data-layer invariants that hold for
-// any WFH request, fresh or resurrected: the date must not be a holiday
-// (no on-site capacity to consume on non-working days) and must not be
-// in the past (the day has already been lived). Shared between the
-// INSERT path in CreateWFHRequest and the resurrect path so a row that's
-// resurrected after time has passed is rejected for the same reasons a
-// fresh request would be.
+// any WFH request, fresh or resurrected: the date must not be in the
+// past (the day has already been lived), must not be a holiday (no
+// on-site capacity to consume on non-working days) and must not be a
+// weekend (the same reason — nobody is in the office). Shared between
+// the INSERT path in CreateWFHRequest and the resurrect path so a row
+// that's resurrected after time has passed is rejected for the same
+// reasons a fresh request would be.
+//
+// The past check comes first: a day that is gone is refused whatever
+// else it is, and the reason that reaches the user is the one that
+// matters.
 func (db *DB) validateRequestDate(dateTime time.Time) error {
+	nowUTC := time.Now().UTC()
+	today := time.Date(nowUTC.Year(), nowUTC.Month(), nowUTC.Day(), 0, 0, 0, 0, time.UTC)
+	if dateTime.Before(today) {
+		return ErrWFHDatePassed
+	}
+
 	// Reject holidays: a WFH on a non-working day is meaningless — there's no
 	// on-site capacity to consume and no presence to track. Fail fast at the
 	// data layer so the invariant is enforced regardless of the caller.
@@ -84,10 +112,11 @@ func (db *DB) validateRequestDate(dateTime time.Time) error {
 		return ErrWFHOnHoliday
 	}
 
-	nowUTC := time.Now().UTC()
-	today := time.Date(nowUTC.Year(), nowUTC.Month(), nowUTC.Day(), 0, 0, 0, 0, time.UTC)
-	if dateTime.Before(today) {
-		return ErrWFHDatePassed
+	// Reject weekends for the same reason: the picker, the leave-conflict
+	// path and the leave guidance all skip weekends, so a weekend request
+	// was the only WFH path that did not agree.
+	if dates.IsWeekend(dateTime) {
+		return ErrWFHOnWeekend
 	}
 	return nil
 }

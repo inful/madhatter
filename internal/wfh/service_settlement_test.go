@@ -2,6 +2,7 @@ package wfh
 
 import (
 	"context"
+	"fmt"
 	"runtime"
 	"sync"
 	"testing"
@@ -212,4 +213,51 @@ func TestSettle_ADecidedRequestIsNotDecidedAgain(t *testing.T) {
 		assert.Equal(t, firstSettled, settled[0].SettledAt,
 			"the request must keep its settled time — it was already decided")
 	})
+}
+
+// TestSettle_LeaveConflictIsDenied pins the settlement contract: a
+// member who is on leave that day cannot also be recorded as working
+// from home. Before the fix the request was approved — the member
+// already consumed a slot, so the capacity math never blocked their
+// own request — and their quota was spent on a day they were never
+// going to be in the office.
+//
+// The team is large enough that a free slot exists: the denial must
+// come from the leave conflict, not from the capacity floor.
+func TestSettle_LeaveConflictIsDenied(t *testing.T) {
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	service := NewService(db, quotaTestConfig())
+
+	names := []string{"Alice", "Bob", "Carol", "Dave", "Erin", "Frank", "Grace", "Heidi", "Ivan", "Judy"}
+	var alice string
+	for i, name := range names {
+		id, err := db.AddTeamMember(ctx, name, fmt.Sprintf("member%d@example.com", i), nil)
+		require.NoError(t, err)
+		if i == 0 {
+			alice = id
+		}
+	}
+
+	date := pickerFutureDate(t, 1)
+	seedPickerLeave(t, ctx, db, alice, date, "assigned")
+	_, err := db.CreateWFHRequest(ctx, alice, date)
+	require.NoError(t, err)
+
+	require.NoError(t, service.SettlePendingRequests(ctx))
+
+	rows, err := db.GetWFHRequestsByDate(ctx, date)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, database.WFHStatusDenied, rows[0].Status,
+		"a member on leave must not be approved as WFH")
+	require.NotNil(t, rows[0].DenialReason, "the denial must carry a reason")
+	assert.Contains(t, *rows[0].DenialReason, "leave",
+		"the denial must tell the member why")
+
+	quota, err := service.GetQuotaStatus(ctx, alice)
+	require.NoError(t, err)
+	assert.Equal(t, 0, quota.Used, "a denied request must not burn the quota")
 }

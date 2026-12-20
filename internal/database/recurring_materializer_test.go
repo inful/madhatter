@@ -86,8 +86,9 @@ func TestHasWFHRequestOnDate(t *testing.T) {
 	t.Run("withdrawn row still returns true", func(t *testing.T) {
 		// Create then withdraw; the row persists with status=withdrawn,
 		// so HasWFHRequestOnDate returns true and the materializer will
-		// skip it.
-		d := time.Now().UTC().AddDate(0, 0, 20).Format("2006-01-02")
+		// skip it. The date is a weekday: a weekend request is refused
+		// at the data layer.
+		d := nextWeekday(time.Now().UTC(), time.Tuesday).Format("2006-01-02")
 		req, err := db.CreateWFHRequest(ctx, memberID, d)
 		require.NoError(t, err)
 		require.NoError(t, db.UpdateWFHRequestStatus(ctx, req.ID, WFHStatusApproved))

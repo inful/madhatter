@@ -1241,7 +1241,7 @@ func (s *Service) settleDate(ctx context.Context, date string, pending []databas
 	// was rejected (the row carries the reason to the WFH list page,
 	// the admin manage page, and the email notification — no more
 	// silent "Denied" tags).
-	return s.writeSettlementVerdicts(ctx, date, prioritized, pendingIDs, availableSlots, maxApproved,
+	return s.writeSettlementVerdicts(ctx, date, prioritized, pendingIDs, cohort.OnLeave, availableSlots, maxApproved,
 		denialReason(s.MinOnsiteCount(totalActive), cohort.SlotsUsed())), nil
 }
 
@@ -1281,6 +1281,13 @@ type settlementEvent struct {
 // longer pending — decided while this settlement was waiting — keeps
 // the verdict it has.
 //
+// A request whose member is away that day (on leave) is denied with
+// its own reason: they would be on leave and working from home at the
+// same time, and the quota day would be spent on a day they were
+// never going to be in the office. The capacity math cannot catch it
+// — the member already consumes a slot, so approving their request
+// looks like there is room.
+//
 // The verdicts are returned, not told: the caller tells them once the
 // settlement lock is released.
 func (s *Service) writeSettlementVerdicts(
@@ -1288,6 +1295,7 @@ func (s *Service) writeSettlementVerdicts(
 	date string,
 	prioritized []database.WFHRequest,
 	pendingIDs map[string]bool,
+	onLeave map[string]struct{},
 	availableSlots int,
 	maxApproved int,
 	reason string,
@@ -1302,6 +1310,12 @@ func (s *Service) writeSettlementVerdicts(
 	for i := range prioritized {
 		if !pendingIDs[prioritized[i].ID] {
 			// Already decided while this settlement was waiting.
+			continue
+		}
+		if _, away := onLeave[prioritized[i].MemberID]; away {
+			if event, ok := s.denyLeaveConflict(ctx, prioritized[i]); ok {
+				events = append(events, *event)
+			}
 			continue
 		}
 		if approved >= availableSlots {
@@ -1340,6 +1354,28 @@ func (s *Service) writeSettlementVerdicts(
 		})
 	}
 	return events
+}
+
+// denyLeaveConflict denies a pending request whose member is away that
+// day (on leave). The request never becomes a WFH day, so the quota
+// day is not spent. Returns the event when the denial was written —
+// the row may have been decided elsewhere in the meantime.
+func (s *Service) denyLeaveConflict(ctx context.Context, req database.WFHRequest) (*settlementEvent, bool) {
+	denied, err := s.denySettlementVerdict(ctx, req.ID, leaveConflictDenialReason)
+	if err != nil {
+		slog.Error("WFH: failed to update denied request", "id", req.ID, "error", err)
+		return nil, false
+	}
+	if !denied {
+		return nil, false
+	}
+	return &settlementEvent{
+		request:   req,
+		oldStatus: database.WFHStatusPending,
+		newStatus: database.WFHStatusDenied,
+		reason:    leaveConflictDenialReason,
+		actorName: "system",
+	}, true
 }
 
 // approveSettlementVerdict writes the approval if the row is still

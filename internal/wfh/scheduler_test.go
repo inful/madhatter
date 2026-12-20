@@ -27,7 +27,9 @@ func TestScheduler_StartStopAndSettle(t *testing.T) {
 
 		memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 		require.NoError(t, err)
-		date := time.Now().UTC().Format("2006-01-02")
+		// The bubble's clock starts on a Saturday, and a weekend request
+		// is refused at the data layer — so the fixture uses a business day.
+		date := testutil.NextBusinessDay(time.Now().UTC()).Format("2006-01-02")
 		request, err := db.CreateWFHRequest(ctx, memberID, date)
 		require.NoError(t, err)
 
@@ -46,7 +48,10 @@ func TestScheduler_StartStopAndSettle(t *testing.T) {
 		scheduler.Stop()
 		assert.False(t, scheduler.running)
 
-		request2, err := db.CreateWFHRequest(ctx, memberID, testutil.NextBusinessDay(time.Now().UTC().AddDate(0, 0, 1)).Format("2006-01-02"))
+		// The second request must land on a different day: the first
+		// one already took the Monday.
+		secondDay := testutil.NextBusinessDays(time.Now().UTC(), 2)[1].Format("2006-01-02")
+		request2, err := db.CreateWFHRequest(ctx, memberID, secondDay)
 		require.NoError(t, err)
 
 		require.NoError(t, scheduler.Start())

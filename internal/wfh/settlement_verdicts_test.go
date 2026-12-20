@@ -177,12 +177,12 @@ func TestSettle_TheVerdictIsAtomicInTheDatabase(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			service.writeSettlementVerdicts(ctx, day, []database.WFHRequest{*aliceReq},
-				map[string]bool{aliceReq.ID: true}, availableSlots, maxApproved, "denied")
+				map[string]bool{aliceReq.ID: true}, cohort.OnLeave, availableSlots, maxApproved, "denied")
 		}()
 		go func() {
 			defer wg.Done()
 			service.writeSettlementVerdicts(ctx, day, []database.WFHRequest{*bobReq},
-				map[string]bool{bobReq.ID: true}, availableSlots, maxApproved, "denied")
+				map[string]bool{bobReq.ID: true}, cohort.OnLeave, availableSlots, maxApproved, "denied")
 		}()
 		wg.Wait()
 

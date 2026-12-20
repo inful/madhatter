@@ -339,22 +339,22 @@ func TestLoadChairsData_SubtractsLeaveAndWFH(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	// Carol is on leave today.
+	// Carol is on leave that day.
 	carolID, err := db.GetMemberByEmail(ctx, "carol@example.com")
 	require.NoError(t, err)
-	leaveID, err := db.CreateLeaveRecord(ctx, carolID.ID, time.Now().Format("2006-01-02"), time.Now().Format("2006-01-02"), database.LeaveTypeLeave)
+	today := wfhBusinessDay()
+	leaveID, err := db.CreateLeaveRecord(ctx, carolID.ID, today, today, database.LeaveTypeLeave)
 	require.NoError(t, err)
 	require.NoError(t, db.UpdateLeaveStatus(ctx, leaveID, "assigned"))
 
-	// Dave is WFH today (approved).
+	// Dave is WFH that day (approved).
 	daveID, err := db.GetMemberByEmail(ctx, "dave@example.com")
 	require.NoError(t, err)
-	daveWFH, err := db.CreateWFHRequest(ctx, daveID.ID, time.Now().Format("2006-01-02"))
+	daveWFH, err := db.CreateWFHRequest(ctx, daveID.ID, today)
 	require.NoError(t, err)
 	require.NoError(t, db.UpdateWFHRequestStatus(ctx, daveWFH.ID, database.WFHStatusApproved))
 
 	data := map[string]any{}
-	today := time.Now().Format("2006-01-02")
 	h.loadChairsData(ctx, data, today)
 
 	assert.Equal(t, 3, data["ChairsOnSite"],
@@ -464,11 +464,11 @@ func TestLoadChairsData_PendingWFHIgnored(t *testing.T) {
 	// is honest about the current state.
 	carolID, err := db.GetMemberByEmail(ctx, "carol@example.com")
 	require.NoError(t, err)
-	_, err = db.CreateWFHRequest(ctx, carolID.ID, time.Now().Format("2006-01-02"))
+	today := wfhBusinessDay()
+	_, err = db.CreateWFHRequest(ctx, carolID.ID, today)
 	require.NoError(t, err)
 
 	data := map[string]any{}
-	today := time.Now().Format("2006-01-02")
 	h.loadChairsData(ctx, data, today)
 
 	assert.Equal(t, 3, data["ChairsOnSite"],
@@ -533,11 +533,11 @@ func TestLoadChairsData_PresenceSnapshotWins(t *testing.T) {
 		memberIDs = append(memberIDs, id)
 	}
 
-	// One approved WFH for today on alice — the recompute path
+	// One approved WFH for that day on alice — the recompute path
 	// would subtract this and report 6 on-site. The snapshot
 	// path uses the snapshot's Present count instead, which the
 	// test pins to 7 (the matrix's authoritative answer).
-	today := time.Now().Format("2006-01-02")
+	today := wfhBusinessDay()
 	aliceWFH, err := db.CreateWFHRequest(ctx, memberIDs[0], today)
 	require.NoError(t, err)
 	require.NoError(t, db.UpdateWFHRequestStatus(ctx, aliceWFH.ID, database.WFHStatusApproved))
@@ -598,7 +598,7 @@ func TestLoadChairsData_PresenceSnapshotTrumpsRecompute(t *testing.T) {
 		memberIDs = append(memberIDs, id)
 	}
 
-	today := time.Now().Format("2006-01-02")
+	today := wfhBusinessDay()
 	aliceWFH, err := db.CreateWFHRequest(ctx, memberIDs[0], today)
 	require.NoError(t, err)
 	require.NoError(t, db.UpdateWFHRequestStatus(ctx, aliceWFH.ID, database.WFHStatusApproved))

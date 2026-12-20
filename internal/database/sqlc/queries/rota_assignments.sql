@@ -8,10 +8,17 @@ FROM rota_assignments ra
 JOIN team_members tm ON ra.member_id = tm.id
 WHERE ra.date = ?;
 
+-- The window bounds are compared with julianday(), not as strings: the
+-- driver encodes the DATE column as RFC3339 ("2027-01-19T00:00:00Z")
+-- while date('now', ...) yields "2027-01-19", so a plain string compare
+-- dropped the last day of the window.
+--
 -- name: GetUpcomingAssignments :many
 SELECT id, date, member_id, is_cover, original_assignment_id, is_swapped
 FROM rota_assignments
-WHERE member_id = ? AND date >= date('now') AND date <= date('now', '+' || ? || ' days')
+WHERE member_id = ?
+  AND julianday(date) >= julianday(date('now'))
+  AND julianday(date) <= julianday(date('now', '+' || ? || ' days'))
 ORDER BY date;
 
 -- name: GetAssignmentsByDateRange :many

@@ -214,6 +214,11 @@ type Querier interface {
 	GetSubscriptionsByMemberID(ctx context.Context, memberID string) ([]CalendarSubscription, error)
 	GetSwapByID(ctx context.Context, id string) (WfhAssignmentSwap, error)
 	GetSwapsForMember(ctx context.Context, arg GetSwapsForMemberParams) ([]HatSwap, error)
+	// The window bounds are compared with julianday(), not as strings: the
+	// driver encodes the DATE column as RFC3339 ("2027-01-19T00:00:00Z")
+	// while date('now', ...) yields "2027-01-19", so a plain string compare
+	// dropped the last day of the window.
+	//
 	GetUpcomingAssignments(ctx context.Context, arg GetUpcomingAssignmentsParams) ([]GetUpcomingAssignmentsRow, error)
 	// Birthday probe for the dashboard banner (#60). Returns every
 	// active member whose birthdate is set. The Go wrapper

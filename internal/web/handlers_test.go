@@ -1420,6 +1420,67 @@ func maskRunes(s string) string {
 	}, s)
 }
 
+// TestDestructiveAdminActionsAreConfirmed pins the confirmation
+// gate on the admin actions that destroy data.
+//
+// The app's only confirmation mechanism is the data-confirm
+// attribute on a <form>: common.js listens for the submit and asks
+// window.confirm() before letting the form through. Six actions use
+// it (delete a member, delete leave, withdraw WFH, unmark WFH, purge
+// the past periods, delete a swap). Three that are just as
+// irreversible did not:
+//
+//   - "Regenerate from scratch" on /schedule/generate deletes every
+//     assignment in the range and rebuilds it: every HAT day changes
+//     hands and the covers made for approved leave are gone.
+//   - "Deny" on a pending user deletes the user row outright (the
+//     neighboring "Deactivate" is reversible, so Deny is the
+//     sharper edge).
+//   - "Delete stale subscriptions" bulk-deletes other members'
+//     feed rows.
+//
+// Source-level scan: the attribute lives in the form tag, and the
+// templates don't add attributes during rendering.
+func TestDestructiveAdminActionsAreConfirmed(t *testing.T) {
+	cases := []struct {
+		file   string
+		action string
+		why    string
+	}{
+		{
+			file:   "schedule_generate.html",
+			action: "/schedule/generate",
+			why:    "regenerating the schedule deletes every assignment in the range",
+		},
+		{
+			file:   "team.html",
+			action: "/team/users/{{.ID}}/deny",
+			why:    "denying a pending user deletes the user row",
+		},
+		{
+			file:   "calendar_subscriptions.html",
+			action: "/calendar/subscriptions/cleanup",
+			why:    "the cleanup deletes other members' subscription rows",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.file, func(t *testing.T) {
+			body, err := os.ReadFile(filepath.Join("templates", tc.file))
+			require.NoError(t, err)
+
+			formTag := regexp.MustCompile(`(?s)<form[^>]*action="` + regexp.QuoteMeta(tc.action) + `"[^>]*>`)
+			tag := formTag.FindString(string(body))
+			require.NotEmpty(t, tag,
+				"%s must have a form posting to %s", tc.file, tc.action)
+
+			assert.Contains(t, tag, "data-confirm=",
+				"%s: the form posting to %s must ask for confirmation — %s",
+				tc.file, tc.action, tc.why)
+		})
+	}
+}
+
 // TestWFHRequestPage_LoadsTheQuotaBannerScript pins the WFH
 // request page's client-side behavior to an external script.
 //

@@ -37,7 +37,15 @@
         </p>
     </header>
     <div class="card-content">
-        <form method="POST" action="/schedule/generate">
+        {{/*
+            The confirmation gate. Regenerating from scratch deletes
+            every assignment in the range and rebuilds it: every HAT
+            day changes hands and the covers made for approved leave
+            are gone. The message names the risk so the admin knows
+            what the tick does before the schedule is written.
+        */}}
+        <form method="POST" action="/schedule/generate"
+              data-confirm="Generate the schedule? With 'Regenerate from scratch' ticked, every assignment in the range is deleted and rebuilt — the HAT days change hands and the covers made for approved leave are gone.">
         <input type="hidden" name="csrf_token" value="{{ csrfToken $ }}">
             <div class="field">
                 <label class="label">Start Date</label>

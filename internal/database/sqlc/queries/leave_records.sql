@@ -23,11 +23,6 @@ FROM leave_records
 WHERE (status = ? OR ? = '')
 ORDER BY start_date DESC;
 
--- name: UpdateLeaveCoverMember :exec
-UPDATE leave_records
-SET cover_member_id = ?
-WHERE id = ?;
-
 -- name: UpdateLeaveRecord :exec
 UPDATE leave_records
 SET member_id = ?, start_date = ?, end_date = ?, status = ?, leave_type = ?

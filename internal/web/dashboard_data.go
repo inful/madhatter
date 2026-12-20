@@ -9,6 +9,7 @@ import (
 
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/dates"
 	"github.com/inful/madhatter/internal/rota"
 )
 
@@ -562,7 +563,7 @@ func hasBirthdayToday(data map[string]any) bool {
 // Extracted from loadDashboardData so the orchestrator stays under
 // the cyclomatic-complexity cap.
 func (h *Handler) loadTodayContext(now time.Time, data map[string]any) {
-	isWeekend := now.Weekday() == time.Saturday || now.Weekday() == time.Sunday
+	isWeekend := dates.IsWeekend(now)
 	isHoliday := h.holidayChecker != nil && h.holidayChecker(now)
 
 	data["TodayIsWeekend"] = isWeekend
@@ -647,7 +648,7 @@ func nextBusinessDayFrom(start time.Time, isBusinessDay func(time.Time) bool) ti
 }
 
 func (h *Handler) loadDashboardData(ctx context.Context, data map[string]any) {
-	now := time.Now()
+	now := time.Now().UTC()
 	today := now.Format("2006-01-02")
 	// Today is exposed both as data["Today"] (for the
 	// dashboard template's `<meta name="current-day">`

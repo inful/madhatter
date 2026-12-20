@@ -300,19 +300,19 @@ func TestUserService_IsAdmin(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("Check Admin User", func(t *testing.T) {
-		isAdmin, err := userService.IsAdmin(ctx, admin.ID)
+		row, err := db.GetQueries().GetUserByID(ctx, admin.ID)
 		require.NoError(t, err)
-		assert.True(t, isAdmin)
+		assert.True(t, IsAdmin(row.IsAdmin))
 	})
 
 	t.Run("Check Regular User", func(t *testing.T) {
-		isAdmin, err := userService.IsAdmin(ctx, user.ID)
+		row, err := db.GetQueries().GetUserByID(ctx, user.ID)
 		require.NoError(t, err)
-		assert.False(t, isAdmin)
+		assert.False(t, IsAdmin(row.IsAdmin))
 	})
 
 	t.Run("Non-existent User", func(t *testing.T) {
-		_, err := userService.IsAdmin(ctx, "nonexistent-id")
+		_, err := db.GetQueries().GetUserByID(ctx, "nonexistent-id")
 		assert.Error(t, err)
 	})
 }

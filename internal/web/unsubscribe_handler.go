@@ -9,32 +9,6 @@ import (
 	"github.com/inful/madhatter/internal/notify"
 )
 
-// SetUnsubscribeSecret installs the HMAC secret used to sign and
-// verify the per-recipient one-click unsubscribe tokens that appear
-// in email bodies and List-Unsubscribe headers. The same secret is
-// also used to mint the per-recipient URLs in the renderer.
-func (h *Handler) SetUnsubscribeSecret(secret string) {
-	h.unsubscribeSecret = secret
-	h.unsubscribeURLFn = notify.UnsubscribeURLFactory(h.publicBaseURL, secret)
-}
-
-// SetPublicBaseURL records the public origin (scheme + host) of the
-// server so unsubscribe URLs can be absolute. Used by the
-// renderer-time URL factory installed by SetUnsubscribeSecret.
-func (h *Handler) SetPublicBaseURL(baseURL string) {
-	h.publicBaseURL = baseURL
-	if h.unsubscribeSecret != "" {
-		h.unsubscribeURLFn = notify.UnsubscribeURLFactory(baseURL, h.unsubscribeSecret)
-	}
-}
-
-// UnsubscribeURLFunc is exposed for tests and for the renderer to
-// pull the per-recipient URL. Returns the empty string when the
-// server hasn't been configured with a public base URL or secret.
-func (h *Handler) UnsubscribeURLFunc() func(memberID string) string {
-	return h.unsubscribeURLFn
-}
-
 // handleUnsubscribe is the public GET /unsubscribe endpoint. The
 // token is the only auth — there is no session — and verifies that
 // the request was issued by this server for the named member.

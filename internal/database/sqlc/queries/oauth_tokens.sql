@@ -21,10 +21,6 @@ SET
     updated_at = CURRENT_TIMESTAMP
 WHERE user_id = ? AND provider = ?;
 
--- name: DeleteOAuthToken :exec
-DELETE FROM oauth_tokens
-WHERE user_id = ? AND provider = ?;
-
 -- name: DeleteUserOAuthTokens :exec
 DELETE FROM oauth_tokens
 WHERE user_id = ?;

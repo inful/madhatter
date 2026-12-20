@@ -65,17 +65,7 @@ func (db *DB) CreateWFHRequest(ctx context.Context, memberID, date string) (*WFH
 	if err != nil {
 		return nil, err
 	}
-	result := wfhFromSQLCFields(wfhFields{
-		ID:          row.ID,
-		MemberID:    row.MemberID,
-		Date:        row.Date,
-		Status:      row.Status,
-		CreatedAt:   row.CreatedAt,
-		SettledAt:   row.SettledAt,
-		WithdrawnBy: row.WithdrawnBy,
-		WithdrawnAt: row.WithdrawnAt,
-		IsRecurring: row.IsRecurring,
-	})
+	result := wfhFromSQLC(row)
 	return &result, nil
 }
 
@@ -180,22 +170,7 @@ func (db *DB) GetWFHRequestByID(ctx context.Context, id string) (*WFHRequest, er
 		}
 		return nil, err
 	}
-	result := wfhFromSQLCFields(wfhFields{
-		ID:            row.ID,
-		MemberID:      row.MemberID,
-		Date:          row.Date,
-		Status:        row.Status,
-		CreatedAt:     row.CreatedAt,
-		SettledAt:     row.SettledAt,
-		WithdrawnBy:   row.WithdrawnBy,
-		WithdrawnAt:   row.WithdrawnAt,
-		IsRecurring:   row.IsRecurring,
-		IsAdminMarked: row.IsAdminMarked,
-		MarkedBy:      row.MarkedBy,
-		MarkedAt:      row.MarkedAt,
-		DenialReason:  row.DenialReason,
-		Origin:        row.Origin,
-	})
+	result := wfhFromSQLC(row)
 	return &result, nil
 }
 
@@ -221,22 +196,7 @@ func (db *DB) GetWFHRequestByMemberAndDate(ctx context.Context, memberID, date s
 		}
 		return nil, err
 	}
-	result := wfhFromSQLCFields(wfhFields{
-		ID:            row.ID,
-		MemberID:      row.MemberID,
-		Date:          row.Date,
-		Status:        row.Status,
-		CreatedAt:     row.CreatedAt,
-		SettledAt:     row.SettledAt,
-		WithdrawnBy:   row.WithdrawnBy,
-		WithdrawnAt:   row.WithdrawnAt,
-		IsRecurring:   row.IsRecurring,
-		IsAdminMarked: row.IsAdminMarked,
-		MarkedBy:      row.MarkedBy,
-		MarkedAt:      row.MarkedAt,
-		DenialReason:  row.DenialReason,
-		Origin:        row.Origin,
-	})
+	result := wfhFromSQLC(row)
 	return &result, nil
 }
 
@@ -261,22 +221,7 @@ func (db *DB) GetWFHRequestsByDateRange(ctx context.Context, start, end string) 
 	}
 	result := make([]WFHRequest, len(rows))
 	for i := range rows {
-		result[i] = wfhFromSQLCFields(wfhFields{
-			ID:            rows[i].ID,
-			MemberID:      rows[i].MemberID,
-			Date:          rows[i].Date,
-			Status:        rows[i].Status,
-			CreatedAt:     rows[i].CreatedAt,
-			SettledAt:     rows[i].SettledAt,
-			WithdrawnBy:   rows[i].WithdrawnBy,
-			WithdrawnAt:   rows[i].WithdrawnAt,
-			IsRecurring:   rows[i].IsRecurring,
-			IsAdminMarked: rows[i].IsAdminMarked,
-			MarkedBy:      rows[i].MarkedBy,
-			MarkedAt:      rows[i].MarkedAt,
-			DenialReason:  rows[i].DenialReason,
-			Origin:        rows[i].Origin,
-		})
+		result[i] = wfhFromSQLC(rows[i])
 	}
 	return result, nil
 }
@@ -292,22 +237,7 @@ func (db *DB) GetWFHRequestsByDate(ctx context.Context, date string) ([]WFHReque
 	}
 	result := make([]WFHRequest, len(rows))
 	for i := range rows {
-		result[i] = wfhFromSQLCFields(wfhFields{
-			ID:            rows[i].ID,
-			MemberID:      rows[i].MemberID,
-			Date:          rows[i].Date,
-			Status:        rows[i].Status,
-			CreatedAt:     rows[i].CreatedAt,
-			SettledAt:     rows[i].SettledAt,
-			WithdrawnBy:   rows[i].WithdrawnBy,
-			WithdrawnAt:   rows[i].WithdrawnAt,
-			IsRecurring:   rows[i].IsRecurring,
-			IsAdminMarked: rows[i].IsAdminMarked,
-			MarkedBy:      rows[i].MarkedBy,
-			MarkedAt:      rows[i].MarkedAt,
-			DenialReason:  rows[i].DenialReason,
-			Origin:        rows[i].Origin,
-		})
+		result[i] = wfhFromSQLC(rows[i])
 	}
 	return result, nil
 }
@@ -327,22 +257,7 @@ func (db *DB) GetWFHRequestsByDateAndStatus(ctx context.Context, date, status st
 	}
 	result := make([]WFHRequest, len(rows))
 	for i := range rows {
-		result[i] = wfhFromSQLCFields(wfhFields{
-			ID:            rows[i].ID,
-			MemberID:      rows[i].MemberID,
-			Date:          rows[i].Date,
-			Status:        rows[i].Status,
-			CreatedAt:     rows[i].CreatedAt,
-			SettledAt:     rows[i].SettledAt,
-			WithdrawnBy:   rows[i].WithdrawnBy,
-			WithdrawnAt:   rows[i].WithdrawnAt,
-			IsRecurring:   rows[i].IsRecurring,
-			IsAdminMarked: rows[i].IsAdminMarked,
-			MarkedBy:      rows[i].MarkedBy,
-			MarkedAt:      rows[i].MarkedAt,
-			DenialReason:  rows[i].DenialReason,
-			Origin:        rows[i].Origin,
-		})
+		result[i] = wfhFromSQLC(rows[i])
 	}
 	return result, nil
 }
@@ -370,22 +285,7 @@ func (db *DB) GetApprovedWFHRequestsInRange(ctx context.Context, startDate, endD
 
 	result := make([]WFHRequest, len(rows))
 	for i := range rows {
-		result[i] = wfhFromSQLCFields(wfhFields{
-			ID:            rows[i].ID,
-			MemberID:      rows[i].MemberID,
-			Date:          rows[i].Date,
-			Status:        rows[i].Status,
-			CreatedAt:     rows[i].CreatedAt,
-			SettledAt:     rows[i].SettledAt,
-			WithdrawnBy:   rows[i].WithdrawnBy,
-			WithdrawnAt:   rows[i].WithdrawnAt,
-			IsRecurring:   rows[i].IsRecurring,
-			IsAdminMarked: rows[i].IsAdminMarked,
-			MarkedBy:      rows[i].MarkedBy,
-			MarkedAt:      rows[i].MarkedAt,
-			DenialReason:  rows[i].DenialReason,
-			Origin:        rows[i].Origin,
-		})
+		result[i] = wfhFromSQLC(rows[i])
 	}
 	return result, nil
 }
@@ -409,22 +309,7 @@ func (db *DB) GetApprovedWFHRequestsByDateOrderedBySettled(ctx context.Context, 
 
 	result := make([]WFHRequest, len(rows))
 	for i := range rows {
-		result[i] = wfhFromSQLCFields(wfhFields{
-			ID:            rows[i].ID,
-			MemberID:      rows[i].MemberID,
-			Date:          rows[i].Date,
-			Status:        rows[i].Status,
-			CreatedAt:     rows[i].CreatedAt,
-			SettledAt:     rows[i].SettledAt,
-			WithdrawnBy:   rows[i].WithdrawnBy,
-			WithdrawnAt:   rows[i].WithdrawnAt,
-			IsRecurring:   rows[i].IsRecurring,
-			IsAdminMarked: rows[i].IsAdminMarked,
-			MarkedBy:      rows[i].MarkedBy,
-			MarkedAt:      rows[i].MarkedAt,
-			DenialReason:  rows[i].DenialReason,
-			Origin:        rows[i].Origin,
-		})
+		result[i] = wfhFromSQLC(rows[i])
 	}
 	return result, nil
 }
@@ -447,18 +332,7 @@ func (db *DB) GetUpcomingWFHForMember(ctx context.Context, memberID string, look
 	}
 	result := make([]WFHRequest, len(rows))
 	for i := range rows {
-		result[i] = wfhFromSQLCFields(wfhFields{
-			ID:            rows[i].ID,
-			MemberID:      rows[i].MemberID,
-			Date:          rows[i].Date,
-			Status:        rows[i].Status,
-			IsRecurring:   rows[i].IsRecurring,
-			IsAdminMarked: rows[i].IsAdminMarked,
-			MarkedBy:      rows[i].MarkedBy,
-			MarkedAt:      rows[i].MarkedAt,
-			DenialReason:  rows[i].DenialReason,
-			Origin:        rows[i].Origin,
-		})
+		result[i] = wfhFromSQLC(rows[i])
 	}
 	return result, nil
 }
@@ -471,22 +345,7 @@ func (db *DB) GetWFHRequestsByMember(ctx context.Context, memberID string) ([]WF
 	}
 	result := make([]WFHRequest, len(rows))
 	for i := range rows {
-		result[i] = wfhFromSQLCFields(wfhFields{
-			ID:            rows[i].ID,
-			MemberID:      rows[i].MemberID,
-			Date:          rows[i].Date,
-			Status:        rows[i].Status,
-			CreatedAt:     rows[i].CreatedAt,
-			SettledAt:     rows[i].SettledAt,
-			WithdrawnBy:   rows[i].WithdrawnBy,
-			WithdrawnAt:   rows[i].WithdrawnAt,
-			IsRecurring:   rows[i].IsRecurring,
-			IsAdminMarked: rows[i].IsAdminMarked,
-			MarkedBy:      rows[i].MarkedBy,
-			MarkedAt:      rows[i].MarkedAt,
-			DenialReason:  rows[i].DenialReason,
-			Origin:        rows[i].Origin,
-		})
+		result[i] = wfhFromSQLC(rows[i])
 	}
 	return result, nil
 }
@@ -511,22 +370,7 @@ func (db *DB) GetWFHRequestsUsedInPeriod(ctx context.Context, memberID, periodSt
 	}
 	result := make([]WFHRequest, len(rows))
 	for i := range rows {
-		result[i] = wfhFromSQLCFields(wfhFields{
-			ID:            rows[i].ID,
-			MemberID:      rows[i].MemberID,
-			Date:          rows[i].Date,
-			Status:        rows[i].Status,
-			CreatedAt:     rows[i].CreatedAt,
-			SettledAt:     rows[i].SettledAt,
-			WithdrawnBy:   rows[i].WithdrawnBy,
-			WithdrawnAt:   rows[i].WithdrawnAt,
-			IsRecurring:   rows[i].IsRecurring,
-			IsAdminMarked: rows[i].IsAdminMarked,
-			MarkedBy:      rows[i].MarkedBy,
-			MarkedAt:      rows[i].MarkedAt,
-			DenialReason:  rows[i].DenialReason,
-			Origin:        rows[i].Origin,
-		})
+		result[i] = wfhFromSQLC(rows[i])
 	}
 	return result, nil
 }
@@ -567,22 +411,7 @@ func (db *DB) GetWFHRequestsVoluntaryInPeriod(ctx context.Context, memberID, per
 	}
 	result := make([]WFHRequest, len(rows))
 	for i := range rows {
-		result[i] = wfhFromSQLCFields(wfhFields{
-			ID:            rows[i].ID,
-			MemberID:      rows[i].MemberID,
-			Date:          rows[i].Date,
-			Status:        rows[i].Status,
-			CreatedAt:     rows[i].CreatedAt,
-			SettledAt:     rows[i].SettledAt,
-			WithdrawnBy:   rows[i].WithdrawnBy,
-			WithdrawnAt:   rows[i].WithdrawnAt,
-			IsRecurring:   rows[i].IsRecurring,
-			IsAdminMarked: rows[i].IsAdminMarked,
-			MarkedBy:      rows[i].MarkedBy,
-			MarkedAt:      rows[i].MarkedAt,
-			DenialReason:  rows[i].DenialReason,
-			Origin:        rows[i].Origin,
-		})
+		result[i] = wfhFromSQLC(rows[i])
 	}
 	return result, nil
 }
@@ -621,22 +450,7 @@ func (db *DB) GetPendingForSettlement(ctx context.Context, cutoffDate string) ([
 	}
 	result := make([]WFHRequest, len(rows))
 	for i := range rows {
-		result[i] = wfhFromSQLCFields(wfhFields{
-			ID:            rows[i].ID,
-			MemberID:      rows[i].MemberID,
-			Date:          rows[i].Date,
-			Status:        rows[i].Status,
-			CreatedAt:     rows[i].CreatedAt,
-			SettledAt:     rows[i].SettledAt,
-			WithdrawnBy:   rows[i].WithdrawnBy,
-			WithdrawnAt:   rows[i].WithdrawnAt,
-			IsRecurring:   rows[i].IsRecurring,
-			IsAdminMarked: rows[i].IsAdminMarked,
-			MarkedBy:      rows[i].MarkedBy,
-			MarkedAt:      rows[i].MarkedAt,
-			DenialReason:  rows[i].DenialReason,
-			Origin:        rows[i].Origin,
-		})
+		result[i] = wfhFromSQLC(rows[i])
 	}
 	return result, nil
 }
@@ -649,22 +463,7 @@ func (db *DB) GetAllWFHRequests(ctx context.Context) ([]WFHRequest, error) {
 	}
 	result := make([]WFHRequest, len(rows))
 	for i := range rows {
-		result[i] = wfhFromSQLCFields(wfhFields{
-			ID:            rows[i].ID,
-			MemberID:      rows[i].MemberID,
-			Date:          rows[i].Date,
-			Status:        rows[i].Status,
-			CreatedAt:     rows[i].CreatedAt,
-			SettledAt:     rows[i].SettledAt,
-			WithdrawnBy:   rows[i].WithdrawnBy,
-			WithdrawnAt:   rows[i].WithdrawnAt,
-			IsRecurring:   rows[i].IsRecurring,
-			IsAdminMarked: rows[i].IsAdminMarked,
-			MarkedBy:      rows[i].MarkedBy,
-			MarkedAt:      rows[i].MarkedAt,
-			DenialReason:  rows[i].DenialReason,
-			Origin:        rows[i].Origin,
-		})
+		result[i] = wfhFromSQLC(rows[i])
 	}
 	return result, nil
 }

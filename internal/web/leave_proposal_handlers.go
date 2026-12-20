@@ -48,7 +48,6 @@ var (
 // member_id is coerced to their own member id rather than honored.
 func (h *Handler) handleLeaveProposalCreate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	r.Body = http.MaxBytesReader(w, r.Body, maxLeaveFormBytes)
 
 	// A missing session is a hard 401 — the form body is never read.
 	user, ok := auth.GetUserFromContext(ctx)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/dates"
 	sqlite3 "github.com/ncruces/go-sqlite3"
 )
 
@@ -186,7 +187,7 @@ func (e *Engine) GenerateSchedule(ctx context.Context, startDate, endDate time.T
 // advances when a new original assignment is written".
 func (e *Engine) processDate(ctx context.Context, currentDate time.Time, members []database.TeamMember) error {
 	// Skip weekends
-	if currentDate.Weekday() == time.Saturday || currentDate.Weekday() == time.Sunday {
+	if dates.IsWeekend(currentDate) {
 		return nil
 	}
 
@@ -769,7 +770,7 @@ func (e *Engine) processLeaveDates(ctx context.Context, leave *database.LeaveRec
 // shouldSkipDate checks if a date should be skipped (weekend or holiday).
 func (e *Engine) shouldSkipDate(d time.Time) bool {
 	// Skip weekends
-	if d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
+	if dates.IsWeekend(d) {
 		return true
 	}
 

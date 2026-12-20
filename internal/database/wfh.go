@@ -1,11 +1,11 @@
 package database
 
 import (
-	"database/sql"
 	"errors"
 	"net/http"
 	"strings"
-	"time"
+
+	"github.com/inful/madhatter/internal/database/sqlc"
 )
 
 // WFH sentinel errors.
@@ -72,69 +72,48 @@ func WFHErrorFor(err error) (WFHErrorInfo, bool) {
 	return WFHErrorInfo{}, false
 }
 
-// wfhFields holds the WFH request columns selected by every read query.
-// sqlc v1.31 emits a per-query *Row type, so adapters in this file copy the
-// fields into a wfhFields value before delegating to wfhFromSQLCFields.
+// wfhFromSQLC converts the sqlc model to the domain WFHRequest.
 //
-// Origin is read by every WFH query now that the picker, quota, and
-// calendar layers branch on it (origin='ad_hoc'|'recurring'|'assigned'|'swap').
-// Adding a new column here requires updating every wfhFields adapter
-// below and every read query's SELECT list to include the column —
-// see the migrations table in plans/assigned-wfh-plan.md for the
-// authoritative list.
-type wfhFields struct {
-	ID            string
-	MemberID      string
-	Date          time.Time
-	Status        string
-	CreatedAt     sql.NullTime
-	SettledAt     sql.NullTime
-	WithdrawnBy   sql.NullString
-	WithdrawnAt   sql.NullTime
-	IsRecurring   int64
-	IsAdminMarked int64
-	MarkedBy      sql.NullString
-	MarkedAt      sql.NullTime
-	DenialReason  sql.NullString
-	Origin        string
-}
-
-// wfhFromSQLCFields converts the canonical column set to the domain WFHRequest.
-func wfhFromSQLCFields(f wfhFields) WFHRequest {
+// Every read query selects the columns in the table's order, so sqlc
+// returns the shared WfhRequest model and there is one conversion
+// here instead of one adapter per query. Adding a column to
+// wfh_requests means touching the table, the SELECT lists and this
+// converter — not fourteen copies of it.
+func wfhFromSQLC(r sqlc.WfhRequest) WFHRequest {
 	req := WFHRequest{
-		ID:            f.ID,
-		MemberID:      f.MemberID,
-		Date:          f.Date.Format("2006-01-02"),
-		Status:        f.Status,
-		IsRecurring:   f.IsRecurring == 1,
-		IsAdminMarked: f.IsAdminMarked == 1,
-		Origin:        f.Origin,
+		ID:            r.ID,
+		MemberID:      r.MemberID,
+		Date:          r.Date.Format("2006-01-02"),
+		Status:        r.Status,
+		IsRecurring:   r.IsRecurring == 1,
+		IsAdminMarked: r.IsAdminMarked == 1,
+		Origin:        r.Origin,
 	}
-	if f.CreatedAt.Valid {
-		req.CreatedAt = f.CreatedAt.Time
+	if r.CreatedAt.Valid {
+		req.CreatedAt = r.CreatedAt.Time
 	}
-	if f.SettledAt.Valid {
-		t := f.SettledAt.Time
+	if r.SettledAt.Valid {
+		t := r.SettledAt.Time
 		req.SettledAt = &t
 	}
-	if f.WithdrawnBy.Valid {
-		s := f.WithdrawnBy.String
+	if r.WithdrawnBy.Valid {
+		s := r.WithdrawnBy.String
 		req.WithdrawnBy = &s
 	}
-	if f.WithdrawnAt.Valid {
-		t := f.WithdrawnAt.Time
+	if r.WithdrawnAt.Valid {
+		t := r.WithdrawnAt.Time
 		req.WithdrawnAt = &t
 	}
-	if f.MarkedBy.Valid {
-		s := f.MarkedBy.String
+	if r.MarkedBy.Valid {
+		s := r.MarkedBy.String
 		req.MarkedBy = &s
 	}
-	if f.MarkedAt.Valid {
-		t := f.MarkedAt.Time
+	if r.MarkedAt.Valid {
+		t := r.MarkedAt.Time
 		req.MarkedAt = &t
 	}
-	if f.DenialReason.Valid {
-		s := f.DenialReason.String
+	if r.DenialReason.Valid {
+		s := r.DenialReason.String
 		req.DenialReason = &s
 	}
 	return req

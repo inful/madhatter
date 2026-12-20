@@ -194,35 +194,6 @@ func (q *Queries) GetAssignmentsByDateRange(ctx context.Context, arg GetAssignme
 	return items, nil
 }
 
-const getCoverAssignmentByDate = `-- name: GetCoverAssignmentByDate :one
-SELECT id, date, member_id, is_cover, original_assignment_id, is_swapped
-FROM rota_assignments
-WHERE date = ? AND is_cover = 1
-`
-
-type GetCoverAssignmentByDateRow struct {
-	ID                   string         `json:"id"`
-	Date                 time.Time      `json:"date"`
-	MemberID             string         `json:"member_id"`
-	IsCover              sql.NullInt64  `json:"is_cover"`
-	OriginalAssignmentID sql.NullString `json:"original_assignment_id"`
-	IsSwapped            int64          `json:"is_swapped"`
-}
-
-func (q *Queries) GetCoverAssignmentByDate(ctx context.Context, date time.Time) (GetCoverAssignmentByDateRow, error) {
-	row := q.db.QueryRowContext(ctx, getCoverAssignmentByDate, date)
-	var i GetCoverAssignmentByDateRow
-	err := row.Scan(
-		&i.ID,
-		&i.Date,
-		&i.MemberID,
-		&i.IsCover,
-		&i.OriginalAssignmentID,
-		&i.IsSwapped,
-	)
-	return i, err
-}
-
 const getCoveredOriginalIDsInRange = `-- name: GetCoveredOriginalIDsInRange :many
 SELECT DISTINCT original_assignment_id AS original_id
 FROM rota_assignments
@@ -457,21 +428,5 @@ type UpdateAssignmentMemberParams struct {
 
 func (q *Queries) UpdateAssignmentMember(ctx context.Context, arg UpdateAssignmentMemberParams) error {
 	_, err := q.db.ExecContext(ctx, updateAssignmentMember, arg.MemberID, arg.ID)
-	return err
-}
-
-const updateCoverMember = `-- name: UpdateCoverMember :exec
-UPDATE rota_assignments
-SET member_id = ?
-WHERE date = ? AND is_cover = 1
-`
-
-type UpdateCoverMemberParams struct {
-	MemberID string    `json:"member_id"`
-	Date     time.Time `json:"date"`
-}
-
-func (q *Queries) UpdateCoverMember(ctx context.Context, arg UpdateCoverMemberParams) error {
-	_, err := q.db.ExecContext(ctx, updateCoverMember, arg.MemberID, arg.Date)
 	return err
 }

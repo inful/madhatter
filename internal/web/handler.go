@@ -338,19 +338,6 @@ func NewHandler(db *database.DB, authManager *auth.AuthManager, authMiddleware *
 	return h, nil
 }
 
-// SetWFHService sets the WFH service on the handler.
-func (h *Handler) SetWFHService(svc *wfh.Service) {
-	h.wfhService = svc
-}
-
-// SetNotifier wires the notification dispatcher. Handlers call into
-// it after state changes that should email a user. nil is treated as
-// "no notifier wired" — handlers tolerate this so tests can omit the
-// dependency.
-func (h *Handler) SetNotifier(n notify.Notifier) {
-	h.notifier = n
-}
-
 // notifierOrNil returns the installed notifier, or a no-op when none
 // is wired. The no-op satisfies the notify.Notifier interface but
 // drops every event, so handlers can call it unconditionally.
@@ -359,13 +346,6 @@ func (h *Handler) notifierOrNil() notify.Notifier {
 		return notifyNoop{}
 	}
 	return h.notifier
-}
-
-// SetHolidayLookup wires a holiday lookup that returns the holiday
-// name for a given date. Used by the calendar package's per-day
-// presence snapshot. nil is allowed (every date is non-holiday).
-func (h *Handler) SetHolidayLookup(l calendar.HolidayLookup) {
-	h.holidayLookup = l
 }
 
 // notifyNoop is the no-op notifier used when a handler is constructed

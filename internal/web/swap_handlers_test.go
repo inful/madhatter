@@ -447,7 +447,7 @@ func TestHandleSwaps_Post_ValidSwap_NotifiesTarget(t *testing.T) {
 
 	h := newSwapHandler(t, db)
 	notifier := &fakeNotifier{}
-	h.SetNotifier(notifier)
+	h.notifier = notifier
 	h.handleSwaps(w, req)
 
 	assert.Equal(t, http.StatusSeeOther, w.Code)

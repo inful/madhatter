@@ -237,7 +237,7 @@ func TestNewHandlerConfig_RoundtripsTokenAndURL(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	urlFn := h.UnsubscribeURLFunc()
+	urlFn := h.unsubscribeURLFn
 	require.NotEmpty(t, urlFn("member-1"),
 		"the built URL factory must produce a token URL when both fields are set")
 

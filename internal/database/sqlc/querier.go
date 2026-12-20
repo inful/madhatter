@@ -100,13 +100,10 @@ type Querier interface {
 	DeactivateUser(ctx context.Context, id string) (User, error)
 	DeleteAPIToken(ctx context.Context, id string) (sql.Result, error)
 	DeleteAssignmentsByDateRange(ctx context.Context, arg DeleteAssignmentsByDateRangeParams) error
-	DeleteCalendarSubscription(ctx context.Context, token string) error
 	DeleteExpiredLeaveRecords(ctx context.Context, endDate time.Time) error
 	DeleteExpiredSessions(ctx context.Context) error
 	DeleteHatSwap(ctx context.Context, id string) error
 	DeleteLeaveRecord(ctx context.Context, id string) error
-	DeleteMemberSubscriptions(ctx context.Context, memberID string) error
-	DeleteOAuthToken(ctx context.Context, arg DeleteOAuthTokenParams) error
 	DeleteRotaAssignment(ctx context.Context, id string) error
 	DeleteSession(ctx context.Context, token string) error
 	DeleteStaleSubscriptions(ctx context.Context, arg DeleteStaleSubscriptionsParams) (sql.Result, error)
@@ -114,7 +111,6 @@ type Querier interface {
 	DeleteUser(ctx context.Context, id string) error
 	DeleteUserOAuthTokens(ctx context.Context, userID string) error
 	DeleteUserSessions(ctx context.Context, userID string) error
-	DeleteWFHRequest(ctx context.Context, id string) error
 	DenyWFHRequest(ctx context.Context, arg DenyWFHRequestParams) (sql.Result, error)
 	// INSERT-OR-IGNORE the single row of cover_rotation_state. Used by
 	// the reassign path so its subsequent UPDATE does not fail on a
@@ -142,17 +138,22 @@ type Querier interface {
 	GetActiveMembersWithBirthdates(ctx context.Context) ([]GetActiveMembersWithBirthdatesRow, error)
 	GetActiveTeamMembers(ctx context.Context) ([]TeamMember, error)
 	GetAllSubscriptions(ctx context.Context) ([]CalendarSubscription, error)
-	GetAllWFHRequests(ctx context.Context) ([]GetAllWFHRequestsRow, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetAllWFHRequests(ctx context.Context) ([]WfhRequest, error)
 	// The approved WFH rows for one date, most recently settled first.
 	// The leave approval path uses this order to free the newest grant
 	// first when a day dips below the on-site floor.
 	//
-	GetApprovedWFHRequestsByDateOrderedBySettled(ctx context.Context, arg GetApprovedWFHRequestsByDateOrderedBySettledParams) ([]GetApprovedWFHRequestsByDateOrderedBySettledRow, error)
-	GetApprovedWFHRequestsInRange(ctx context.Context, arg GetApprovedWFHRequestsInRangeParams) ([]GetApprovedWFHRequestsInRangeRow, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetApprovedWFHRequestsByDateOrderedBySettled(ctx context.Context, arg GetApprovedWFHRequestsByDateOrderedBySettledParams) ([]WfhRequest, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetApprovedWFHRequestsInRange(ctx context.Context, arg GetApprovedWFHRequestsInRangeParams) ([]WfhRequest, error)
 	GetAssignmentByID(ctx context.Context, id string) (GetAssignmentByIDRow, error)
 	GetAssignmentsByDate(ctx context.Context, date time.Time) ([]GetAssignmentsByDateRow, error)
 	GetAssignmentsByDateRange(ctx context.Context, arg GetAssignmentsByDateRangeParams) ([]GetAssignmentsByDateRangeRow, error)
-	GetCoverAssignmentByDate(ctx context.Context, date time.Time) (GetCoverAssignmentByDateRow, error)
 	// Returns the single row of the cover_rotation_state table, or
 	// sql.ErrNoRows if no state has been written yet (a fresh database
 	// has no row until the first cover is computed).
@@ -198,7 +199,9 @@ type Querier interface {
 	// the target is the current user and status='pending'. The
 	// idx_wfh_assignment_swaps_target index covers this.
 	GetPendingSwapsForTarget(ctx context.Context, targetMemberID string) ([]WfhAssignmentSwap, error)
-	GetPendingWFHRequestsForSettlement(ctx context.Context, julianday interface{}) ([]GetPendingWFHRequestsForSettlementRow, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetPendingWFHRequestsForSettlement(ctx context.Context, julianday interface{}) ([]WfhRequest, error)
 	// Returns the R1 (original-HAT) rotation state, or sql.ErrNoRows
 	// if no R1 assignment has been written yet. The R1 rotation is
 	// kept in its own table (r1_rotation_state) so its write rules
@@ -215,7 +218,6 @@ type Querier interface {
 	// row has never been written, which signals a fresh database.
 	GetReassignmentAnchor(ctx context.Context) (GetReassignmentAnchorRow, error)
 	GetSessionByToken(ctx context.Context, token string) (GetSessionByTokenRow, error)
-	GetSubscriptionByToken(ctx context.Context, token string) (CalendarSubscription, error)
 	GetSubscriptionsByMemberID(ctx context.Context, memberID string) ([]CalendarSubscription, error)
 	GetSwapByID(ctx context.Context, id string) (WfhAssignmentSwap, error)
 	GetSwapsForMember(ctx context.Context, arg GetSwapsForMemberParams) ([]HatSwap, error)
@@ -232,21 +234,39 @@ type Querier interface {
 	// where the wrap math (Dec 28 + 7 days must include early-
 	// January birthdays) is harder to read and harder to test.
 	GetUpcomingBirthdays(ctx context.Context) ([]GetUpcomingBirthdaysRow, error)
-	GetUpcomingWFHForMember(ctx context.Context, arg GetUpcomingWFHForMemberParams) ([]GetUpcomingWFHForMemberRow, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetUpcomingWFHForMember(ctx context.Context, arg GetUpcomingWFHForMemberParams) ([]WfhRequest, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByID(ctx context.Context, id string) (User, error)
 	GetUserByProvider(ctx context.Context, arg GetUserByProviderParams) (User, error)
-	GetWFHRequestByID(ctx context.Context, id string) (GetWFHRequestByIDRow, error)
-	GetWFHRequestByMemberAndDate(ctx context.Context, arg GetWFHRequestByMemberAndDateParams) (GetWFHRequestByMemberAndDateRow, error)
-	GetWFHRequestsByDate(ctx context.Context, julianday interface{}) ([]GetWFHRequestsByDateRow, error)
-	GetWFHRequestsByDateAndStatus(ctx context.Context, arg GetWFHRequestsByDateAndStatusParams) ([]GetWFHRequestsByDateAndStatusRow, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetWFHRequestByID(ctx context.Context, id string) (WfhRequest, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetWFHRequestByMemberAndDate(ctx context.Context, arg GetWFHRequestByMemberAndDateParams) (WfhRequest, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetWFHRequestsByDate(ctx context.Context, julianday interface{}) ([]WfhRequest, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetWFHRequestsByDateAndStatus(ctx context.Context, arg GetWFHRequestsByDateAndStatusParams) ([]WfhRequest, error)
 	// The requests whose date falls in the range. The dashboard needs the
 	// whole window at once; asking for one date at a time meant two
 	// queries per day of the matrix.
-	GetWFHRequestsByDateRange(ctx context.Context, arg GetWFHRequestsByDateRangeParams) ([]GetWFHRequestsByDateRangeRow, error)
-	GetWFHRequestsByMember(ctx context.Context, memberID string) ([]GetWFHRequestsByMemberRow, error)
-	GetWFHRequestsByMemberAndPeriod(ctx context.Context, arg GetWFHRequestsByMemberAndPeriodParams) ([]GetWFHRequestsByMemberAndPeriodRow, error)
-	GetWFHRequestsVoluntaryInPeriod(ctx context.Context, arg GetWFHRequestsVoluntaryInPeriodParams) ([]GetWFHRequestsVoluntaryInPeriodRow, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetWFHRequestsByDateRange(ctx context.Context, arg GetWFHRequestsByDateRangeParams) ([]WfhRequest, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetWFHRequestsByMember(ctx context.Context, memberID string) ([]WfhRequest, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetWFHRequestsByMemberAndPeriod(ctx context.Context, arg GetWFHRequestsByMemberAndPeriodParams) ([]WfhRequest, error)
+	// The column order matches the table, so sqlc returns the shared
+	// WfhRequest model instead of a row type per query.
+	GetWFHRequestsVoluntaryInPeriod(ctx context.Context, arg GetWFHRequestsVoluntaryInPeriodParams) ([]WfhRequest, error)
 	HasOverlappingLeave(ctx context.Context, arg HasOverlappingLeaveParams) (int64, error)
 	HasOverlappingLeaveProposal(ctx context.Context, arg HasOverlappingLeaveProposalParams) (int64, error)
 	IsAdminMarkedWFH(ctx context.Context, arg IsAdminMarkedWFHParams) (int64, error)
@@ -302,9 +322,7 @@ type Querier interface {
 	TransitionLeaveProposal(ctx context.Context, arg TransitionLeaveProposalParams) (sql.Result, error)
 	UpdateAPITokenLastUsed(ctx context.Context, id string) (sql.Result, error)
 	UpdateAssignmentMember(ctx context.Context, arg UpdateAssignmentMemberParams) error
-	UpdateCoverMember(ctx context.Context, arg UpdateCoverMemberParams) error
 	UpdateHatSwapStatus(ctx context.Context, arg UpdateHatSwapStatusParams) (sql.Result, error)
-	UpdateLeaveCoverMember(ctx context.Context, arg UpdateLeaveCoverMemberParams) error
 	UpdateLeaveRecord(ctx context.Context, arg UpdateLeaveRecordParams) error
 	UpdateLeaveStatus(ctx context.Context, arg UpdateLeaveStatusParams) error
 	UpdateOAuthToken(ctx context.Context, arg UpdateOAuthTokenParams) error
@@ -321,7 +339,6 @@ type Querier interface {
 	UpdateSwapStatus(ctx context.Context, arg UpdateSwapStatusParams) (sql.Result, error)
 	UpdateTeamMember(ctx context.Context, arg UpdateTeamMemberParams) error
 	UpdateUser(ctx context.Context, arg UpdateUserParams) error
-	UpdateUserProvider(ctx context.Context, arg UpdateUserProviderParams) error
 	UpdateWFHRequestStatus(ctx context.Context, arg UpdateWFHRequestStatusParams) (sql.Result, error)
 	UpdateWFHRequestWithdrawn(ctx context.Context, arg UpdateWFHRequestWithdrawnParams) (sql.Result, error)
 	// Inserts the cover rotation state row if it doesn't exist, otherwise

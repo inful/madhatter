@@ -1,49 +1,37 @@
-github.com/inful/madhatter/internal/auth AuthManager.HandleCleanupExpiredTokens
-github.com/inful/madhatter/internal/auth AuthManager.HandleGenerateAPIToken
-github.com/inful/madhatter/internal/auth AuthManager.HandleListAPITokens
-github.com/inful/madhatter/internal/auth AuthManager.HandleRevokeAPIToken
-github.com/inful/madhatter/internal/auth AuthManager.writeTokensResponse
-github.com/inful/madhatter/internal/auth GetDevelopmentLoginHTML
-github.com/inful/madhatter/internal/auth LoadConfig
-github.com/inful/madhatter/internal/auth NewFakeProvider
+# Known dead code.
+#
+# The deadcode gate fails when a function is unreachable from main and
+# is not listed here. This file is a ledger to shrink, not a place to
+# park dead code: every entry below is a deliberate keep, with the
+# reason. Delete the code and the entry when the reason goes away.
+#
+# --- the read side of the encrypted OAuth tokens ---
+# The app stores the upstream provider's tokens encrypted ("in case a
+# future feature needs to call the provider's API on the user's
+# behalf"). Nothing reads them yet, so the reader and the decryptor
+# are unreachable from main — but they are the counterpart of the
+# writer, and the round trip is tested.
 github.com/inful/madhatter/internal/auth TokenEncryptor.Decrypt
 github.com/inful/madhatter/internal/auth UserService.GetOAuthToken
-github.com/inful/madhatter/internal/auth UserService.IsAdmin
-github.com/inful/madhatter/internal/auth validateConfigPath
-github.com/inful/madhatter/internal/calendar GenerateOthersICalForToken
-github.com/inful/madhatter/internal/calendar GenerateTeamCalendar
+#
+# --- the calendar generator's convenience wrappers ---
+# AddLeaveEvent, AddHoliday and AddWFHEvent build the event without a
+# presence snapshot. Production renders every event with a snapshot
+# (the *WithSnapshot variants), so these are only reachable from the
+# calendar package's own tests.
 github.com/inful/madhatter/internal/calendar ICalGenerator.AddHoliday
-github.com/inful/madhatter/internal/calendar ICalGenerator.AddHolidayWithSnapshot
 github.com/inful/madhatter/internal/calendar ICalGenerator.AddLeaveEvent
-github.com/inful/madhatter/internal/calendar ICalGenerator.AddLeaveEventWithSnapshot
 github.com/inful/madhatter/internal/calendar ICalGenerator.AddWFHEvent
-github.com/inful/madhatter/internal/calendar ICalGenerator.resolvedHolidayHTMLTemplate
-github.com/inful/madhatter/internal/calendar ICalGenerator.resolvedHolidayTextTemplate
-github.com/inful/madhatter/internal/calendar ICalGenerator.resolvedLeaveHTMLTemplate
-github.com/inful/madhatter/internal/calendar ICalGenerator.resolvedLeaveTextTemplate
-github.com/inful/madhatter/internal/calendar ICalGenerator.SerializeBytes
-github.com/inful/madhatter/internal/calendar ParseICal
-github.com/inful/madhatter/internal/calendar titleCase
-github.com/inful/madhatter/internal/calendar ValidateICal
-github.com/inful/madhatter/internal/database RollbackMigration
-github.com/inful/madhatter/internal/notify LogNotifier.CoverAssigned
-github.com/inful/madhatter/internal/notify LogNotifier.dispatch
-github.com/inful/madhatter/internal/notify LogNotifier.LeaveApproved
-github.com/inful/madhatter/internal/notify LogNotifier.LeaveDenied
-github.com/inful/madhatter/internal/notify LogNotifier.SwapAccepted
-github.com/inful/madhatter/internal/notify LogNotifier.SwapCancelled
-github.com/inful/madhatter/internal/notify LogNotifier.SwapRejected
-github.com/inful/madhatter/internal/notify LogNotifier.SwapRequested
-github.com/inful/madhatter/internal/notify LogNotifier.UserPendingApproval
-github.com/inful/madhatter/internal/notify LogNotifier.WFHStateChanged
-github.com/inful/madhatter/internal/notify NewLogNotifier
-github.com/inful/madhatter/internal/ratelimit Middleware
+#
+# --- the ad-hoc cover path and the schedule gap helpers ---
+# AssignCoversForLeave assigns the cover for one leave from the
+# persisted rotation anchor. Production assigns covers for the whole
+# active leave set (AssignCoversForActiveLeaves) from a clean cursor,
+# so the ad-hoc path is unreachable from main — but it is the engine's
+# own entry point and its behaviour is pinned by the engine's tests.
+# GetScheduleGap and hasBusinessGap answer "which days are still
+# missing from the rota"; the rota is filled by the rolling window
+# instead, so only the tests ask.
 github.com/inful/madhatter/internal/rota Engine.AssignCoversForLeave
 github.com/inful/madhatter/internal/rota ScheduleMaintenance.GetScheduleGap
 github.com/inful/madhatter/internal/rota ScheduleMaintenance.hasBusinessGap
-github.com/inful/madhatter/internal/web Handler.SetHolidayLookup
-github.com/inful/madhatter/internal/web Handler.SetNotifier
-github.com/inful/madhatter/internal/web Handler.SetPublicBaseURL
-github.com/inful/madhatter/internal/web Handler.SetUnsubscribeSecret
-github.com/inful/madhatter/internal/web Handler.SetWFHService
-github.com/inful/madhatter/internal/web Handler.UnsubscribeURLFunc

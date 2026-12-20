@@ -195,22 +195,6 @@ func (db *DB) PendingMigrationCount() (int, error) {
 	return pending, nil
 }
 
-// RollbackMigration rolls back the last applied migration.
-// This should be used with caution in production environments.
-func RollbackMigration(db *sql.DB) error {
-	m, err := newMigrator(db)
-	if err != nil {
-		return err
-	}
-
-	// Roll back one migration
-	if err := m.Steps(-1); err != nil {
-		return fmt.Errorf("failed to rollback migration: %w", err)
-	}
-
-	return nil
-}
-
 // MigrateToVersion migrates the database to a specific version.
 // Use with caution - this can migrate up or down.
 func MigrateToVersion(db *sql.DB, version uint) error {

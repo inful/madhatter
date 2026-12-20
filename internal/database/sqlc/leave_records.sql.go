@@ -239,22 +239,6 @@ func (q *Queries) HasOverlappingLeave(ctx context.Context, arg HasOverlappingLea
 	return column_1, err
 }
 
-const updateLeaveCoverMember = `-- name: UpdateLeaveCoverMember :exec
-UPDATE leave_records
-SET cover_member_id = ?
-WHERE id = ?
-`
-
-type UpdateLeaveCoverMemberParams struct {
-	CoverMemberID sql.NullString `json:"cover_member_id"`
-	ID            string         `json:"id"`
-}
-
-func (q *Queries) UpdateLeaveCoverMember(ctx context.Context, arg UpdateLeaveCoverMemberParams) error {
-	_, err := q.db.ExecContext(ctx, updateLeaveCoverMember, arg.CoverMemberID, arg.ID)
-	return err
-}
-
 const updateLeaveRecord = `-- name: UpdateLeaveRecord :exec
 UPDATE leave_records
 SET member_id = ?, start_date = ?, end_date = ?, status = ?, leave_type = ?

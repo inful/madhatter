@@ -25,26 +25,6 @@ func (q *Queries) CreateCalendarSubscription(ctx context.Context, arg CreateCale
 	return q.db.ExecContext(ctx, createCalendarSubscription, arg.ID, arg.MemberID, arg.Token)
 }
 
-const deleteCalendarSubscription = `-- name: DeleteCalendarSubscription :exec
-DELETE FROM calendar_subscriptions
-WHERE token = ?
-`
-
-func (q *Queries) DeleteCalendarSubscription(ctx context.Context, token string) error {
-	_, err := q.db.ExecContext(ctx, deleteCalendarSubscription, token)
-	return err
-}
-
-const deleteMemberSubscriptions = `-- name: DeleteMemberSubscriptions :exec
-DELETE FROM calendar_subscriptions
-WHERE member_id = ?
-`
-
-func (q *Queries) DeleteMemberSubscriptions(ctx context.Context, memberID string) error {
-	_, err := q.db.ExecContext(ctx, deleteMemberSubscriptions, memberID)
-	return err
-}
-
 const deleteStaleSubscriptions = `-- name: DeleteStaleSubscriptions :execresult
 DELETE FROM calendar_subscriptions
 WHERE last_used_at < ?
@@ -95,27 +75,6 @@ func (q *Queries) GetAllSubscriptions(ctx context.Context) ([]CalendarSubscripti
 		return nil, err
 	}
 	return items, nil
-}
-
-const getSubscriptionByToken = `-- name: GetSubscriptionByToken :one
-SELECT id, member_id, token, created_at, last_used_at, last_used_rota_at, last_used_meetings_at
-FROM calendar_subscriptions
-WHERE token = ?
-`
-
-func (q *Queries) GetSubscriptionByToken(ctx context.Context, token string) (CalendarSubscription, error) {
-	row := q.db.QueryRowContext(ctx, getSubscriptionByToken, token)
-	var i CalendarSubscription
-	err := row.Scan(
-		&i.ID,
-		&i.MemberID,
-		&i.Token,
-		&i.CreatedAt,
-		&i.LastUsedAt,
-		&i.LastUsedRotaAt,
-		&i.LastUsedMeetingsAt,
-	)
-	return i, err
 }
 
 const getSubscriptionsByMemberID = `-- name: GetSubscriptionsByMemberID :many

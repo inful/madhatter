@@ -15,7 +15,6 @@ import (
 )
 
 const (
-	maxWFHFormBytes  = 1 << 20
 	errNotTeamMember = "You are not registered as a team member."
 )
 
@@ -109,7 +108,6 @@ func (h *Handler) handleWFHRequest(w http.ResponseWriter, r *http.Request) {
 // date format, horizon, quota, and delegates persistence to the DB layer.
 func (h *Handler) handleWFHRequestPost(w http.ResponseWriter, r *http.Request, data map[string]any, memberID string) {
 	ctx := r.Context()
-	r.Body = http.MaxBytesReader(w, r.Body, maxWFHFormBytes)
 
 	if err := r.ParseForm(); err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)

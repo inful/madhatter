@@ -1,0 +1,20 @@
+// Package dates holds the date rules the app shares.
+//
+// The app's day is the UTC day: the WFH service, the calendar feeds
+// and the database's own date('now') all work in UTC, so a server in
+// another timezone would otherwise schedule a different day from the
+// leave rules. The helpers here read the weekday of the time they are
+// given — the callers pass the UTC date they mean.
+package dates
+
+import "time"
+
+// IsWeekend reports whether the date falls on a Saturday or a Sunday.
+//
+// The rule lives in one place so that every part of the app agrees on
+// which days carry no duty: the rota, the WFH rules, the dashboard,
+// the leave guidance and the holiday calendar.
+func IsWeekend(t time.Time) bool {
+	day := t.Weekday()
+	return day == time.Saturday || day == time.Sunday
+}

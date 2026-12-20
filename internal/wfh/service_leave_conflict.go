@@ -2,9 +2,9 @@ package wfh
 
 import (
 	"context"
-	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/dates"
 )
 
 // WithdrawWFHConflictingWithLeave withdraws the WFH days that clash
@@ -47,7 +47,7 @@ func (s *Service) WithdrawWFHConflictingWithLeave(ctx context.Context, leave dat
 		dateStr := d.Format("2006-01-02")
 		// Weekends and public holidays carry no on-site headcount —
 		// the approval guidance skips them, so this must too.
-		if d.Weekday() == time.Saturday || d.Weekday() == time.Sunday || s.IsHoliday(dateStr) {
+		if dates.IsWeekend(d) || s.IsHoliday(dateStr) {
 			continue
 		}
 

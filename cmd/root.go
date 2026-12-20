@@ -165,6 +165,18 @@ func Execute() {
 		os.Exit(1)
 	}
 
+	// The server holds the database lock for its lifetime: a restore
+	// rewrites every table, and it must not do that under a running
+	// server. The lock is taken before the migrations, so two servers
+	// cannot migrate at the same time and leave the schema dirty.
+	if isServeCommand(command) {
+		if serveErr := runServer(ctxBg, dbFile); serveErr != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", serveErr)
+			os.Exit(1)
+		}
+		return
+	}
+
 	// Open the database. Only the server migrates it — every other
 	// command opens the database as it is.
 	db, err := openCommandDatabase(dbFile, command)
@@ -173,25 +185,8 @@ func Execute() {
 		os.Exit(1)
 	}
 
-	// The server holds the database lock for its lifetime: a restore
-	// rewrites every table, and it must not do that under a running
-	// server.
-	if isServeCommand(command) {
-		lock, err := database.AcquireServerLock(dbFile)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
-		}
-		serverLock = lock
-		defer func() {
-			_ = serverLock.Release()
-		}()
-	}
-
 	// Map command to handler
 	handlers := map[string]func(context.Context, *database.DB){
-		"serve":                            serveCommand,
-		"serve <port>":                     serveCommand,
 		"team add <name> <email>":          teamAddCommand,
 		"team list":                        teamListCommand,
 		"leave list":                       leaveListCommand,
@@ -213,6 +208,36 @@ func Execute() {
 		fmt.Fprintf(os.Stderr, "Unknown command: %s\n", command)
 		os.Exit(1)
 	}
+}
+
+// runServer takes the database lock, opens the database (migrating
+// it) and runs the server until it stops.
+//
+// The lock is taken before the migrations, so a second server cannot
+// migrate the same database at the same time and leave the schema
+// dirty for both of them.
+func runServer(ctx context.Context, dbFile string) error {
+	lock, err := database.AcquireServerLock(dbFile)
+	if err != nil {
+		return err
+	}
+	serverLock = lock
+	defer func() {
+		_ = serverLock.Release()
+		serverLock = nil
+	}()
+
+	//nolint:contextcheck // ctx is reserved for the long-running server lifecycle; the database constructor uses its own short-lived contexts
+	db, err := openCommandDatabase(dbFile, "serve")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = db.Close()
+	}()
+
+	serveCommand(ctx, db)
+	return nil
 }
 
 // openCommandDatabase opens the database for a CLI command.

@@ -4,11 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/migrations"
 	_ "github.com/ncruces/go-sqlite3/driver"
 	_ "github.com/ncruces/go-sqlite3/embed"
 )
@@ -45,11 +49,12 @@ func migrateStatusCommand(ctx context.Context) {
 // directly and so tests can assert on its contents without
 // capturing stdout.
 //
-// On disk, the on-disk migration list comes from
-// database.ListMigrationVersions — the same path-resolution logic
-// the migration runner uses. When that directory is missing, the
-// report shows "Latest on disk: 0" rather than failing; the
-// applied-version line is still meaningful on its own.
+// The migration set is the one the server will apply: the files in
+// the migrations/ directory next to the binary when there is one,
+// the set compiled into the binary otherwise. The release tarball
+// ships the binary alone — the migrations travel inside it — so
+// counting only the directory would report "Pending: 0" on a
+// database that is 34 migrations behind.
 func runMigrateStatus(ctx context.Context, dbPath string) (string, error) {
 	sqlDB, err := sql.Open("sqlite3", dbPath)
 	if err != nil {
@@ -64,17 +69,17 @@ func runMigrateStatus(ctx context.Context, dbPath string) (string, error) {
 		return "", fmt.Errorf("read migration status: %w", err)
 	}
 
-	onDisk, err := database.ListMigrationVersions()
+	versions, source, err := migrationVersionSet()
 	if err != nil {
-		return "", fmt.Errorf("list migrations on disk: %w", err)
+		return "", err
 	}
 
-	var latestOnDisk uint
-	if len(onDisk) > 0 {
-		latestOnDisk = onDisk[len(onDisk)-1]
+	var latestKnown uint
+	if len(versions) > 0 {
+		latestKnown = versions[len(versions)-1]
 	}
 	pending := 0
-	for _, v := range onDisk {
+	for _, v := range versions {
 		if v > status.Version {
 			pending++
 		}
@@ -84,8 +89,15 @@ func runMigrateStatus(ctx context.Context, dbPath string) (string, error) {
 	fmt.Fprintf(&b, "Database: %s\n", dbPath)
 	fmt.Fprintf(&b, "  Applied version: %d\n", status.Version)
 	fmt.Fprintf(&b, "  Dirty:           %t\n", status.Dirty)
-	fmt.Fprintf(&b, "  Latest on disk:  %d\n", latestOnDisk)
+	fmt.Fprintf(&b, "  Latest known:    %d\n", latestKnown)
 	fmt.Fprintf(&b, "  Pending:         %d\n", pending)
+	fmt.Fprintf(&b, "  Migration set:   %s\n", source)
+	if source == embeddedMigrationSource {
+		fmt.Fprint(&b, "\n")
+		fmt.Fprint(&b, "The release tarball ships its migrations inside the binary:\n")
+		fmt.Fprint(&b, "there is no migrations/ directory next to the binary, so the\n")
+		fmt.Fprint(&b, "server applies the embedded set.\n")
+	}
 	if status.Dirty {
 		fmt.Fprint(&b, "\n")
 		fmt.Fprint(&b, "WARNING: the database is in a dirty state. golang-migrate\n")
@@ -94,4 +106,56 @@ func runMigrateStatus(ctx context.Context, dbPath string) (string, error) {
 		fmt.Fprint(&b, "  UPDATE schema_migrations SET dirty = 0;\n")
 	}
 	return b.String(), nil
+}
+
+// embeddedMigrationSource names the migration set that lives inside
+// the binary.
+const embeddedMigrationSource = "embedded in the binary"
+
+// migrationVersionSet returns the migration versions the server will
+// apply, and where they came from.
+//
+// The runner prefers a migrations/ directory next to the binary over
+// the embedded copy — the directory wins, so it is the set the
+// server applies. When there is no directory on disk the embedded
+// set is what the server applies, and it is what the status report
+// must count against.
+func migrationVersionSet() ([]uint, string, error) {
+	onDisk, err := database.ListMigrationVersions()
+	if err != nil {
+		return nil, "", fmt.Errorf("list migrations on disk: %w", err)
+	}
+	if len(onDisk) > 0 {
+		return onDisk, "migrations/ directory", nil
+	}
+
+	embedded, err := embeddedMigrationVersions()
+	if err != nil {
+		return nil, "", err
+	}
+	return embedded, embeddedMigrationSource, nil
+}
+
+// embeddedMigrationVersions returns the numeric prefixes of the
+// migration files compiled into the binary, sorted ascending.
+func embeddedMigrationVersions() ([]uint, error) {
+	entries, err := fs.ReadDir(migrations.FS, ".")
+	if err != nil {
+		return nil, fmt.Errorf("read embedded migrations: %w", err)
+	}
+
+	versions := make([]uint, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".up.sql") {
+			continue
+		}
+		prefix, _, _ := strings.Cut(e.Name(), "_")
+		v, parseErr := strconv.ParseUint(prefix, 10, 32)
+		if parseErr != nil {
+			continue
+		}
+		versions = append(versions, uint(v))
+	}
+	slices.Sort(versions)
+	return versions, nil
 }

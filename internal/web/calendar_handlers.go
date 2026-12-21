@@ -20,21 +20,40 @@ import (
 	"github.com/inful/madhatter/internal/significantdates"
 )
 
+// PublicOrigin returns the origin the absolute URLs handed to the
+// client are built from.
+//
+// The operator tells the app which origin the team visits
+// (NOTIFY_PUBLIC_BASE_URL -- the same origin the notification links
+// use). Unset means "the origin the client used", which is what the
+// app answers with otherwise.
+//
+// The subscription URLs carry the member's feed token, so the origin
+// they name is worth being sure about: a host the client chose would
+// point that token at another origin.
+func PublicOrigin(r *http.Request) string {
+	if configured := strings.TrimSuffix(envutil.String("NOTIFY_PUBLIC_BASE_URL", ""), "/"); configured != "" {
+		return configured
+	}
+	return BaseURLFromRequest(r)
+}
+
 // setSubscriptionURLs populates the calendar/meetings URL template data for a given token.
 func setSubscriptionURLs(r *http.Request, token string, data map[string]any) {
+	base := PublicOrigin(r)
 	data["Token"] = token
-	data["CalendarURL"] = BaseURLFromRequest(r) + "/calendar/" + token + "/ics"
-	data["TeamCalendarURL"] = BaseURLFromRequest(r) + "/calendar/" + token + "/team.ics"
-	data["MeetingsCalendarURL"] = BaseURLFromRequest(r) + "/calendar/" + token + "/meetings.ics"
-	data["CalendarWebcalURL"] = webcalSubscriptionURL(r, "/calendar/"+token+"/ics")
-	data["TeamCalendarWebcalURL"] = webcalSubscriptionURL(r, "/calendar/"+token+"/team.ics")
-	data["MeetingsCalendarWebcalURL"] = webcalSubscriptionURL(r, "/calendar/"+token+"/meetings.ics")
-	data["CalendarOutlookURL"] = outlookSubscriptionURL(r, "/calendar/"+token+"/ics", "HAT Days")
-	data["TeamCalendarOutlookURL"] = outlookSubscriptionURL(r, "/calendar/"+token+"/team.ics", "HAT Days (Rest of Team)")
-	data["MeetingsCalendarOutlookURL"] = outlookSubscriptionURL(r, "/calendar/"+token+"/meetings.ics", "Shuffles")
-	data["CalendarGoogleURL"] = googleSubscriptionURL(r, "/calendar/"+token+"/ics")
-	data["TeamCalendarGoogleURL"] = googleSubscriptionURL(r, "/calendar/"+token+"/team.ics")
-	data["MeetingsCalendarGoogleURL"] = googleSubscriptionURL(r, "/calendar/"+token+"/meetings.ics")
+	data["CalendarURL"] = base + "/calendar/" + token + "/ics"
+	data["TeamCalendarURL"] = base + "/calendar/" + token + "/team.ics"
+	data["MeetingsCalendarURL"] = base + "/calendar/" + token + "/meetings.ics"
+	data["CalendarWebcalURL"] = webcalSubscriptionURL(base, "/calendar/"+token+"/ics")
+	data["TeamCalendarWebcalURL"] = webcalSubscriptionURL(base, "/calendar/"+token+"/team.ics")
+	data["MeetingsCalendarWebcalURL"] = webcalSubscriptionURL(base, "/calendar/"+token+"/meetings.ics")
+	data["CalendarOutlookURL"] = outlookSubscriptionURL(base, "/calendar/"+token+"/ics", "HAT Days")
+	data["TeamCalendarOutlookURL"] = outlookSubscriptionURL(base, "/calendar/"+token+"/team.ics", "HAT Days (Rest of Team)")
+	data["MeetingsCalendarOutlookURL"] = outlookSubscriptionURL(base, "/calendar/"+token+"/meetings.ics", "Shuffles")
+	data["CalendarGoogleURL"] = googleSubscriptionURL(base, "/calendar/"+token+"/ics")
+	data["TeamCalendarGoogleURL"] = googleSubscriptionURL(base, "/calendar/"+token+"/team.ics")
+	data["MeetingsCalendarGoogleURL"] = googleSubscriptionURL(base, "/calendar/"+token+"/meetings.ics")
 }
 
 // handleCalendarAdminPost handles the admin-only POST to create a subscription for another member.
@@ -131,17 +150,22 @@ func (h *Handler) handleCalendar(w http.ResponseWriter, r *http.Request) {
 		data["Members"] = members
 	}
 
+	// The page carries the member's feed token, in the subscription
+	// URLs. A cache that stored it would hand the token to the next
+	// reader.
+	w.Header().Set("Cache-Control", "no-store")
+
 	if err := h.tmpl.ExecuteTemplate(w, "calendar.html", data); err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 	}
 }
 
-func webcalSubscriptionURL(r *http.Request, path string) template.URL {
-	webcalBaseURL := webcalBaseURLFromRequest(r)
+func webcalSubscriptionURL(baseURL string, path string) template.URL {
+	webcalBaseURL := webcalBaseURLFromOrigin(baseURL)
 	webcalBase, err := url.Parse(webcalBaseURL)
 	if err != nil || webcalBase.Scheme != "webcal" || webcalBase.Host == "" || webcalBase.User != nil {
 		// Fall back to the normal base URL rather than emitting a broken link.
-		fallbackBase, err := url.Parse(BaseURLFromRequest(r))
+		fallbackBase, err := url.Parse(baseURL)
 		if err != nil {
 			return ""
 		}
@@ -161,8 +185,8 @@ func webcalSubscriptionURL(r *http.Request, path string) template.URL {
 	return template.URL(webcalBase.String())
 }
 
-func outlookSubscriptionURL(r *http.Request, path string, calendarName string) template.URL {
-	base, err := url.Parse(BaseURLFromRequest(r))
+func outlookSubscriptionURL(baseURL string, path string, calendarName string) template.URL {
+	base, err := url.Parse(baseURL)
 	if err != nil || base.Host == "" || base.User != nil {
 		return ""
 	}
@@ -189,11 +213,11 @@ func outlookSubscriptionURL(r *http.Request, path string, calendarName string) t
 	return template.URL(outlookURL.String())
 }
 
-func googleSubscriptionURL(r *http.Request, path string) template.URL {
+func googleSubscriptionURL(baseURL string, path string) template.URL {
 	// Google Calendar's render?cid= endpoint accepts a webcal:// or https:// URL and
 	// opens the "Add calendar" dialog with it prefilled. The /r/settings/addbyurl
 	// page does not support prefilling via query parameter.
-	webcalURL := webcalSubscriptionURL(r, path)
+	webcalURL := webcalSubscriptionURL(baseURL, path)
 	if webcalURL == "" {
 		return ""
 	}
@@ -459,12 +483,20 @@ func (h *Handler) handleTeamCalendarICS(w http.ResponseWriter, r *http.Request) 
 // same request and used to carry its own copy of this logic. One
 // helper, one answer.
 func BaseURLFromRequest(r *http.Request) string {
-	host := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
-	if host == "" {
-		host = r.Host
-	}
-
+	host := r.Host
 	scheme := schemeFromRequestTLS(r)
+
+	// The forwarded host is the proxy's claim about the host the
+	// client used. It is read as before: a proxy that sets only
+	// X-Forwarded-Host has to keep working.
+	//
+	// A client that chooses the host gets a URL pointing at its own
+	// chosen origin -- self-inflicted, and no worse. The URLs that
+	// carry the member's feed token are built from the configured
+	// origin instead: see PublicOrigin.
+	if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); forwarded != "" {
+		host = forwarded
+	}
 
 	// Reverse proxies typically forward the original scheme.
 	if forwarded := strings.TrimSpace(r.Header.Get("Forwarded")); forwarded != "" {
@@ -489,8 +521,7 @@ func BaseURLFromRequest(r *http.Request) string {
 	return scheme + "://" + host
 }
 
-func webcalBaseURLFromRequest(r *http.Request) string {
-	baseURL := BaseURLFromRequest(r)
+func webcalBaseURLFromOrigin(baseURL string) string {
 	u, err := url.Parse(baseURL)
 	if err != nil {
 		return "webcal://" + strings.TrimPrefix(strings.TrimPrefix(baseURL, "https://"), "http://")

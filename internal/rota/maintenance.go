@@ -352,7 +352,7 @@ func (sm *ScheduleMaintenance) deleteRegenerableAssignments(ctx context.Context,
 // the day is staffed, and the leaver gets a cover when the rotation
 // puts them on duty that day.
 func scheduleWindowEnd() time.Time {
-	today := time.Now().UTC().Truncate(hoursPerDay * time.Hour)
+	today := time.Now().UTC().Truncate(dates.HoursPerDay * time.Hour)
 	return today.AddDate(0, 0, scheduleDaysAhead)
 }
 

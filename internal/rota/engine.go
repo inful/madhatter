@@ -18,12 +18,6 @@ import (
 // HolidayChecker is a function that checks if a date should be skipped due to holidays.
 type HolidayChecker func(date time.Time) bool
 
-// hoursPerDay is used to truncate a time.Time to midnight UTC before
-// comparing it to the stored state date. The state stores a DATE (no
-// time component), so any incoming time.Time must be normalized before
-// the equality check.
-const hoursPerDay = 24
-
 // MaxScheduleRangeDays bounds the range the schedule generator may be
 // asked for.
 //
@@ -106,7 +100,7 @@ func (w *coverWalk) indexFor(d time.Time, teamSize int) int {
 		// First cover day of the pass: seed at index 0.
 		return 0
 	}
-	lastDate := w.lastDate.UTC().Truncate(hoursPerDay * time.Hour)
+	lastDate := w.lastDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
 	switch {
 	case d.Equal(lastDate):
 		return modNonNegative(w.lastIndex, teamSize)
@@ -121,7 +115,7 @@ func (w *coverWalk) indexFor(d time.Time, teamSize int) int {
 
 // commit records the slot of the member who covered a day.
 func (w *coverWalk) commit(d time.Time, index int) {
-	w.lastDate = d.UTC().Truncate(hoursPerDay * time.Hour)
+	w.lastDate = d.UTC().Truncate(dates.HoursPerDay * time.Hour)
 	w.lastIndex = index
 }
 
@@ -377,7 +371,7 @@ func (e *Engine) createCoveredDay(
 // first-call from the R2 path is fine — the second writer just
 // overwrites with the same pair.
 func (e *Engine) advanceR1RotationState(ctx context.Context, currentDate time.Time, index int, memberID string) error {
-	truncated := currentDate.UTC().Truncate(hoursPerDay * time.Hour)
+	truncated := currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
 
 	// The anchor is the last day written, in date order. A day filled
 	// in afterwards — a gap in the middle of the schedule, left by a
@@ -387,7 +381,7 @@ func (e *Engine) advanceR1RotationState(ctx context.Context, currentDate time.Ti
 	lastDate, _, _, err := e.db.GetR1RotationState(ctx)
 	switch {
 	case err == nil:
-		if truncated.Before(lastDate.UTC().Truncate(hoursPerDay * time.Hour)) {
+		if truncated.Before(lastDate.UTC().Truncate(dates.HoursPerDay * time.Hour)) {
 			return nil
 		}
 	case errors.Is(err, sql.ErrNoRows):
@@ -678,7 +672,7 @@ func (e *Engine) computeBatchRotationIndex(_ context.Context, currentDate time.T
 	if teamSize <= 0 {
 		return 0, nil
 	}
-	currentDate = currentDate.UTC().Truncate(hoursPerDay * time.Hour)
+	currentDate = currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
 	return e.batchWalk.indexFor(currentDate, teamSize), nil
 }
 
@@ -687,7 +681,7 @@ func (e *Engine) computeBatchRotationIndex(_ context.Context, currentDate time.T
 // state row the schedule generator reads, so the two agree on where
 // the rotation stands.
 func (e *Engine) commitBatchRotationState(ctx context.Context, currentDate time.Time, index int) error {
-	truncated := currentDate.UTC().Truncate(hoursPerDay * time.Hour)
+	truncated := currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
 	e.batchWalk.commit(truncated, index)
 	return e.db.UpsertCoverRotationState(ctx, truncated, index)
 }
@@ -842,7 +836,7 @@ func (e *Engine) computeCoverRotationIndex(ctx context.Context, currentDate time
 	if teamSize <= 0 {
 		return 0, nil
 	}
-	currentDate = currentDate.UTC().Truncate(hoursPerDay * time.Hour)
+	currentDate = currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
 
 	lastDate, lastIndex, err := e.db.GetCoverRotationState(ctx)
 	if err != nil {
@@ -856,7 +850,7 @@ func (e *Engine) computeCoverRotationIndex(ctx context.Context, currentDate time
 		return 0, fmt.Errorf("read cover rotation state: %w", err)
 	}
 
-	lastDate = lastDate.UTC().Truncate(hoursPerDay * time.Hour)
+	lastDate = lastDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
 
 	switch {
 	case currentDate.Equal(lastDate):
@@ -902,7 +896,7 @@ func (e *Engine) computeCoverRotationIndex(ctx context.Context, currentDate time
 // person available" case (every other team member is on leave) is
 // honored naturally: the same person covers repeatedly.
 func (e *Engine) commitCoverRotationState(ctx context.Context, currentDate time.Time, index int) error {
-	truncated := currentDate.UTC().Truncate(hoursPerDay * time.Hour)
+	truncated := currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
 	return e.db.UpsertCoverRotationState(ctx, truncated, index)
 }
 
@@ -929,7 +923,7 @@ func (e *Engine) computeReassignRotationIndex(_ context.Context, currentDate tim
 	if teamSize <= 0 {
 		return 0, nil
 	}
-	currentDate = currentDate.UTC().Truncate(hoursPerDay * time.Hour)
+	currentDate = currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
 	return e.reassignWalk.indexFor(currentDate, teamSize), nil
 }
 
@@ -944,7 +938,7 @@ func (e *Engine) computeReassignRotationIndex(_ context.Context, currentDate tim
 // write window in which a concurrent ad-hoc HandleLeaveChange could
 // be clobbered.
 func (e *Engine) commitReassignRotationState(ctx context.Context, currentDate time.Time, index int) error {
-	truncated := currentDate.UTC().Truncate(hoursPerDay * time.Hour)
+	truncated := currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
 
 	// Update the in-memory cursor first so a subsequent call to
 	// computeReassignRotationIndex within the same reassign run
@@ -982,7 +976,7 @@ func (e *Engine) r1RotationIndex(ctx context.Context, currentDate time.Time, mem
 	if teamSize <= 0 {
 		return 0, nil
 	}
-	currentDate = currentDate.UTC().Truncate(hoursPerDay * time.Hour)
+	currentDate = currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
 
 	lastDate, lastIndex, lastMemberID, err := e.db.GetR1RotationState(ctx)
 	if err != nil {
@@ -996,7 +990,7 @@ func (e *Engine) r1RotationIndex(ctx context.Context, currentDate time.Time, mem
 		return 0, fmt.Errorf("read R1 rotation state: %w", err)
 	}
 
-	lastDate = lastDate.UTC().Truncate(hoursPerDay * time.Hour)
+	lastDate = lastDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
 
 	// The anchor: the slot of the member who was on duty last. The
 	// rotation follows the member, not the slot number — the member

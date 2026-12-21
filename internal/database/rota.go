@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/inful/madhatter/internal/database/sqlc"
+	"github.com/inful/madhatter/internal/dates"
 )
 
 const maxDateLength = 10
@@ -305,7 +306,7 @@ func (db *DB) PruneAssignmentsBefore(ctx context.Context, cutoff string) error {
 // leave records use: the rota is a rolling window, so the older rows
 // are history the app no longer reads.
 func (db *DB) PruneOldAssignments(ctx context.Context) error {
-	cutoff := time.Now().UTC().Truncate(hoursPerDay*time.Hour).AddDate(0, 0, -leaveRetentionDays)
+	cutoff := time.Now().UTC().Truncate(dates.HoursPerDay*time.Hour).AddDate(0, 0, -leaveRetentionDays)
 	return db.PruneAssignmentsBefore(ctx, cutoff.Format("2006-01-02"))
 }
 

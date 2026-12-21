@@ -9,6 +9,14 @@ package dates
 
 import "time"
 
+// HoursPerDay is how many hours a day has.
+//
+// It lives here because the app's day is the UTC day and several
+// places need to round a time to the day: truncating to midnight,
+// converting a Julian day number back into a time, counting the days
+// between two dates. The constant was declared in seven packages.
+const HoursPerDay = 24
+
 // IsWeekend reports whether the date falls on a Saturday or a Sunday.
 //
 // The rule lives in one place so that every part of the app agrees on

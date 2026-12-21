@@ -56,6 +56,17 @@ func RequestScheme(r *http.Request) string {
 // hasProxyMarker reports whether the request carries a header only a
 // proxy in front of the server would add.
 func hasProxyMarker(r *http.Request) bool {
+	return HasProxyMarker(r)
+}
+
+// HasProxyMarker reports whether the request carries a header only a
+// proxy in front of the server would add.
+//
+// Exported because the web layer asks the same question when it
+// builds an absolute URL: a forwarded host is a claim, and a claim
+// is only worth reading when something in front of the server wrote
+// it.
+func HasProxyMarker(r *http.Request) bool {
 	return r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Forwarded") != ""
 }
 

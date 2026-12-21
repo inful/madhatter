@@ -22,6 +22,7 @@ import (
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/database/sqlc"
+	"github.com/inful/madhatter/internal/dates"
 	"github.com/inful/madhatter/internal/errreport"
 	"github.com/inful/madhatter/internal/holiday"
 	"github.com/inful/madhatter/internal/notify"
@@ -48,9 +49,6 @@ const (
 	// the request that produced it goes at the same time, so the two
 	// histories agree about what "past" means.
 	leaveProposalRetentionDays = 90
-
-	// hoursPerDay is the number of hours in a day.
-	hoursPerDay = 24
 
 	defaultTokenRatePerIP   = 30   // token bucket capacity per IP for /api/v1/tokens/*
 	defaultTokenRateRefillS = 60.0 // seconds over which a full bucket refills
@@ -403,7 +401,7 @@ func (s *Server) runDailyCleanup() {
 
 	// The decided leave requests that have outlived the absence they
 	// produced. The request history used to be kept for ever.
-	proposalCutoff := time.Now().UTC().Truncate(hoursPerDay*time.Hour).AddDate(0, 0, -leaveProposalRetentionDays)
+	proposalCutoff := time.Now().UTC().Truncate(dates.HoursPerDay*time.Hour).AddDate(0, 0, -leaveProposalRetentionDays)
 	if err := s.db.DeleteOldDecidedLeaveProposals(s.cleanupCtx, proposalCutoff); err != nil {
 		slog.Error("leave proposal cleanup error", "error", err)
 		errreport.Capture(s.cleanupCtx, fmt.Errorf("leave proposal cleanup: %w", err))

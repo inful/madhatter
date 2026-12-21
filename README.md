@@ -302,7 +302,7 @@ for the full reference (what fires when, the unsubscribe flow, the
 | `NOTIFY_SMTP_IDENTITY` | _(empty)_ | `smtp.PlainAuth` identity, passed **verbatim** — there is no fallback to `NOTIFY_SMTP_USER` (the fallback broke Brevo with `535 5.7.8`). Set it only if your provider asks for one. |
 | `NOTIFY_SMTP_FROM` | `MadHatter Rota <noreply@example.com>` | The `From:` address (display name + email). |
 | `NOTIFY_BASE_URL` | `http://localhost:8080` | Used in templates for "view in dashboard" links. |
-| `NOTIFY_PUBLIC_BASE_URL` | _falls back to `NOTIFY_BASE_URL`_ | Externally-visible origin for absolute URLs in emails (one-click unsubscribe links). Should be the public HTTPS host users actually visit. |
+| `NOTIFY_PUBLIC_BASE_URL` | _falls back to `NOTIFY_BASE_URL`_ | Externally-visible origin: the absolute URLs in emails (one-click unsubscribe links) and the calendar subscription URLs the page hands out. Should be the public HTTPS host users actually visit. |
 | `NOTIFY_OUTBOX_POLL_INTERVAL` | `30s` | How often the outbox worker checks for due rows. |
 | `NOTIFY_OUTBOX_MAX_ATTEMPTS` | `7` | After this many failures an outbox row is marked `dead`. With the default backoff that is about 31 minutes of retries. |
 | `NOTIFY_OUTBOX_BACKOFF_BASE` | `30s` | First retry delay. Subsequent retries double, capped at 1h. |

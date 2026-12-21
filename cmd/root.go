@@ -14,6 +14,7 @@ import (
 	"github.com/inful/madhatter/internal/api"
 	"github.com/inful/madhatter/internal/calendar"
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/dates"
 	"github.com/inful/madhatter/internal/errreport"
 	"github.com/inful/madhatter/internal/holiday"
 	"github.com/inful/madhatter/internal/notify"
@@ -145,9 +146,6 @@ var CLI struct {
 		Apply bool   `help:"Apply the restore to the live database. Without this flag the command validates the file and reports the outcome without mutating."`
 	} `cmd:"" help:"Restore the support-rota database from a backup <path> (validates by default; --apply to commit)"`
 }
-
-// hoursPerDay is the number of hours in a day.
-const hoursPerDay = 24
 
 // dispatchEarlyCommand runs the commands that must not open the
 // database, and reports whether it ran one.
@@ -904,7 +902,7 @@ func wfhPurgeWithOverride(ctx context.Context, db *database.DB, svc *wfh.Service
 		if err != nil {
 			return "", 0, fmt.Errorf("invalid --before date (expected YYYY-MM-DD): %s", override)
 		}
-		today := time.Now().UTC().Truncate(hoursPerDay * time.Hour)
+		today := time.Now().UTC().Truncate(dates.HoursPerDay * time.Hour)
 		if !cutoff.Before(today) {
 			return "", 0, fmt.Errorf(
 				"refusing to purge from %s: the cutoff must be before today (%s)",

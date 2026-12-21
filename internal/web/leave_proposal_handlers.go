@@ -14,6 +14,7 @@ import (
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/database/sqlc"
+	"github.com/inful/madhatter/internal/dates"
 	"github.com/inful/madhatter/internal/envutil"
 	"github.com/inful/madhatter/internal/errreport"
 	"github.com/inful/madhatter/internal/notify"
@@ -553,10 +554,6 @@ func (h *Handler) writeProposalError(w http.ResponseWriter, r *http.Request, err
 	}
 }
 
-// hoursPerDay is the divisor that turns a duration in hours into a
-// number of days.
-const hoursPerDay = 24
-
 // daysUntil is how many days from today until the given date.
 func daysUntil(date string) int {
 	target, err := time.Parse("2006-01-02", date)
@@ -565,7 +562,7 @@ func daysUntil(date string) int {
 	}
 	now := time.Now().UTC()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	return int(target.Sub(today).Hours() / hoursPerDay)
+	return int(target.Sub(today).Hours() / dates.HoursPerDay)
 }
 
 // applyProposalFlash writes the decision outcome into the template

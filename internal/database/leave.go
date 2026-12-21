@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/inful/madhatter/internal/database/sqlc"
+	"github.com/inful/madhatter/internal/dates"
 )
 
 // ErrLeaveNotFound is returned when the leave record a caller named
@@ -335,7 +336,7 @@ func (db *DB) UpdateLeaveRecord(ctx context.Context, leaveID, memberID, startDat
 // uncovered with nobody to say so. An edit that leaves the leave in
 // the past keeps it completed.
 func reopenStatusIfFuture(status string, endTime time.Time) string {
-	today := time.Now().UTC().Truncate(hoursPerDay * time.Hour)
+	today := time.Now().UTC().Truncate(dates.HoursPerDay * time.Hour)
 	if status == LeaveStatusCompleted && !endTime.Before(today) {
 		return LeaveStatusPending
 	}
@@ -349,9 +350,6 @@ func (db *DB) DeleteLeaveRecord(ctx context.Context, leaveID string) error {
 
 	return db.queries.DeleteLeaveRecord(ctx, leaveID)
 }
-
-// hoursPerDay is the number of hours in a day.
-const hoursPerDay = 24
 
 // leaveRetentionDays is how long a finished leave record is kept.
 //
@@ -381,7 +379,7 @@ const LeaveStatusPending = "pending"
 // the status changes, so the engine stops treating a finished
 // absence as one that still needs a cover.
 func (db *DB) CompleteEndedLeaveRecords(ctx context.Context) error {
-	today := time.Now().UTC().Truncate(hoursPerDay * time.Hour)
+	today := time.Now().UTC().Truncate(dates.HoursPerDay * time.Hour)
 	return db.queries.CompleteEndedLeaveRecords(ctx, sqlc.CompleteEndedLeaveRecordsParams{
 		Status:  LeaveStatusCompleted,
 		EndDate: today,
@@ -394,6 +392,6 @@ func (db *DB) CompleteEndedLeaveRecords(ctx context.Context) error {
 // The rows are kept until then, not deleted: the dashboard shows who
 // was away, and the calendar feed still carries the absence.
 func (db *DB) DeleteExpiredLeaveRecords(ctx context.Context) error {
-	cutoff := time.Now().UTC().Truncate(hoursPerDay*time.Hour).AddDate(0, 0, -leaveRetentionDays)
+	cutoff := time.Now().UTC().Truncate(dates.HoursPerDay*time.Hour).AddDate(0, 0, -leaveRetentionDays)
 	return db.queries.DeleteExpiredLeaveRecords(ctx, cutoff)
 }

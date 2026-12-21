@@ -137,12 +137,6 @@ func TestApproveLeaveProposal_FarFutureLeaveCreatesNoCoverRows(t *testing.T) {
 		// the test no longer depends on the day it happens to run on.
 		testutil.PinClock(t, time.Date(2026, 3, 2, 9, 0, 0, 0, time.Local))
 
-		// Skipped: this encodes the intended behavior — a leave outside the
-		// rota's 14-day window must not write rota rows, and must not move
-		// the R1 rotation anchor. The rota writes both today; see issue #179.
-		// Remove this skip when that is fixed.
-		t.Skip("the rota fills the leave's whole range and moves the rotation anchor — issue #179")
-
 		// Arrange — leave six months out: no rota exists that far ahead,
 		// so no cover can be assigned yet.
 		ctx := context.Background()

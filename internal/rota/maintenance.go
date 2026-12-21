@@ -337,6 +337,39 @@ func (sm *ScheduleMaintenance) deleteRegenerableAssignments(ctx context.Context,
 	return nil
 }
 
+// scheduleWindowEnd returns the last day the rota's rolling window
+// reaches: today plus scheduleDaysAhead.
+//
+// The leave path may only fill inside that window. Filling beyond it
+// writes a row with a gap between it and the last filled day, and the
+// R1 rotation anchor moves to that row: every day generated after
+// that is then derived by walking backwards from the far-future
+// anchor, so the member order stops being a continuation of the days
+// already on the board.
+//
+// A leave outside the window is applied when the window reaches it,
+// which is what the ordinary fill does. The end state is the same —
+// the day is staffed, and the leaver gets a cover when the rotation
+// puts them on duty that day.
+func scheduleWindowEnd() time.Time {
+	today := time.Now().UTC().Truncate(hoursPerDay * time.Hour)
+	return today.AddDate(0, 0, scheduleDaysAhead)
+}
+
+// clampFillToWindow clamps the range the leave path may fill to the
+// window the rota owns. The start is left alone: the reconciler can
+// empty a day in the past (the member was deleted and their row went
+// with it), and that day needs filling again. The end is clamped,
+// because a day beyond the window is not the rota's to fill yet.
+//
+// A range that lies entirely outside the window comes back empty.
+func clampFillToWindow(start, end time.Time) (time.Time, time.Time) {
+	if windowEnd := scheduleWindowEnd(); end.After(windowEnd) {
+		end = windowEnd
+	}
+	return start, end
+}
+
 // HandleLeaveChange processes leave changes and updates cover assignments.
 // This reconciles covers for the specific leave and assigns new ones as needed.
 func (sm *ScheduleMaintenance) HandleLeaveChange(ctx context.Context, leaveID string) error {
@@ -356,7 +389,12 @@ func (sm *ScheduleMaintenance) HandleLeaveChange(ctx context.Context, leaveID st
 	// no rows left is a day nobody is on duty for. The cover pass
 	// cannot fill it: the engine looks for the leaver's own
 	// assignment and finds none.
-	if _, err := sm.GenerateMissingDays(ctx, leave.StartDate, leave.EndDate); err != nil {
+	//
+	// The refill stops at the rota's window: a day beyond it is not
+	// the rota's to fill yet, and filling it would move the R1
+	// rotation anchor past the days in between.
+	fillStart, fillEnd := clampFillToWindow(leave.StartDate, leave.EndDate)
+	if _, err := sm.GenerateMissingDays(ctx, fillStart, fillEnd); err != nil {
 		return fmt.Errorf("failed to refill the leave window: %w", err)
 	}
 
@@ -408,8 +446,10 @@ func (sm *ScheduleMaintenance) HandleLeaveEdit(ctx context.Context, leaveID, old
 
 	// Refill any day the stale cover left empty. The refill works on
 	// the same span as the reconciler: the days the leave moved to
-	// need somebody on duty too.
-	if _, err := sm.GenerateMissingDays(ctx, start, end); err != nil {
+	// need somebody on duty too. It stops at the rota's window, for
+	// the same reason as in HandleLeaveChange.
+	fillStart, fillEnd := clampFillToWindow(start, end)
+	if _, err := sm.GenerateMissingDays(ctx, fillStart, fillEnd); err != nil {
 		return fmt.Errorf("failed to refill the leave window: %w", err)
 	}
 
@@ -442,7 +482,9 @@ func (sm *ScheduleMaintenance) HandleLeaveDelete(ctx context.Context, leaveID st
 	}
 
 	// Refill any now-empty slots in the leave window with the correct assignments.
-	if _, err := sm.GenerateMissingDays(ctx, startDate, endDate); err != nil {
+	// It stops at the rota's window, for the same reason as in HandleLeaveChange.
+	fillStart, fillEnd := clampFillToWindow(startDate, endDate)
+	if _, err := sm.GenerateMissingDays(ctx, fillStart, fillEnd); err != nil {
 		return fmt.Errorf("failed to regenerate assignments after leave deletion: %w", err)
 	}
 

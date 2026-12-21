@@ -1055,7 +1055,7 @@ func (s *Service) AdminReassignWFH(ctx context.Context, originalRowID, replaceme
 	}
 
 	s.adminReassignNotify(ctx, originalRowID, original, replacementMemberID, original.Date, actorName)
-	return s.adminReassignResultID(ctx, replacementMemberID, original.Date)
+	return s.adminReassignResultID(ctx, replacementMemberID, original.Date), nil
 }
 
 // adminReassignTargetOK returns true when replacementMemberID
@@ -1109,13 +1109,14 @@ func (s *Service) adminReassignNotify(ctx context.Context, originalRowID string,
 }
 
 // adminReassignResultID returns the just-inserted replacement
-// row ID, or "" if the lookup failed. Best-effort.
-func (s *Service) adminReassignResultID(ctx context.Context, replacementMemberID, date string) (string, error) {
+// row ID, or "" if the lookup failed. Best-effort: the reassign
+// itself already happened, and the ID is only for the caller.
+func (s *Service) adminReassignResultID(ctx context.Context, replacementMemberID, date string) string {
 	replacementReq, _ := s.db.GetWFHRequestByMemberAndDate(ctx, replacementMemberID, date)
 	if replacementReq == nil {
-		return "", nil
+		return ""
 	}
-	return replacementReq.ID, nil
+	return replacementReq.ID
 }
 
 // maxAdminRangeDays is the longest span an admin may set in one go.

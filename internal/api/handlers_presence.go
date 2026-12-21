@@ -23,7 +23,12 @@ type GetPresenceTodayOutput struct {
 
 func (s *Server) handleGetPresenceToday(ctx context.Context, input *struct{}) (*GetPresenceTodayOutput, error) {
 	_ = input
-	todayDate := time.Now()
+	// UTC: the app's day is the UTC day -- the dashboard, the calendar
+	// feeds, the rota engine and the WFH service all work in UTC. On a
+	// server in another timezone the local date and the UTC date differ
+	// for part of every day, and this endpoint would then answer about
+	// a day the rest of the app is not on.
+	todayDate := time.Now().UTC()
 
 	// Check authentication.
 	if s.authMiddleware == nil {

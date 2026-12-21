@@ -116,7 +116,7 @@ func TestLoadCurrentUserPresenceStatus_SetsHatDayAndLeave(t *testing.T) {
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	tomorrow := testutil.NextBusinessDay(time.Now().AddDate(0, 0, 1)).Format("2006-01-02")
 	_, err = db.CreateRotaAssignment(ctx, today, aliceID, false, nil)
 	require.NoError(t, err)
@@ -198,7 +198,7 @@ func TestLoadCurrentUserPresenceStatus_CoverDutyToday_ShowsHATBadge(t *testing.T
 	require.NoError(t, err)
 
 	// Bob's primary HAT day is today; Alice is the cover for Bob today.
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	bobAssignmentID, err := db.CreateRotaAssignment(ctx, today, bobID, false, nil)
 	require.NoError(t, err)
 	_, err = db.CreateRotaAssignment(ctx, today, aliceID, true, &bobAssignmentID)
@@ -229,7 +229,7 @@ func TestLoadCurrentUserPresenceStatus_CoverDutyToday_OnLeave_StillHidesBadge(t 
 	// and Alice is also on leave today. The cover assignment is stale
 	// data in this case - the user cannot actually cover if they are on
 	// leave - so the HAT badge is hidden and the status is "On leave".
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	bobAssignmentID, err := db.CreateRotaAssignment(ctx, today, bobID, false, nil)
 	require.NoError(t, err)
 	_, err = db.CreateRotaAssignment(ctx, today, aliceID, true, &bobAssignmentID)
@@ -421,7 +421,7 @@ func TestLoadCurrentUserPresenceStatus_RecurringWFH(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, aliceID))
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	_, err = db.CreateRotaAssignment(ctx, today, aliceID, false, nil)
 	require.NoError(t, err)
 
@@ -451,7 +451,7 @@ func TestLoadCurrentUserPresenceStatus_ConferenceLeaveShowsAtConference(t *testi
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	_, err = db.CreateLeaveRecord(ctx, aliceID, today, today, database.LeaveTypeConference)
 	require.NoError(t, err)
 
@@ -476,7 +476,7 @@ func TestLoadCurrentUserPresenceStatus_PlainLeaveStaysOnLeave(t *testing.T) {
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	_, err = db.CreateLeaveRecord(ctx, aliceID, today, today, database.LeaveTypeLeave)
 	require.NoError(t, err)
 
@@ -566,7 +566,7 @@ func TestLoadCurrentUserPresenceStatus_WithdrawnRecurringWFH_ShowsOnSite(t *test
 	// regardless of which weekday the test runs on.
 	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, aliceID))
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	// The materializer would normally insert this row; we seed it
 	// directly so the test doesn't depend on the wfh service.
 	require.NoError(t, db.CreateApprovedRecurringWFHRequest(ctx, aliceID, today, time.Now().UTC()))

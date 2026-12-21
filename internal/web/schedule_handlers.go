@@ -104,7 +104,9 @@ func (h *Handler) handleScheduleGenerateGet(w http.ResponseWriter, r *http.Reque
 		data["IsAdmin"] = auth.IsAdminSession(user)
 	}
 
-	now := time.Now()
+	// UTC: the app's day is the UTC day, and the generator works in
+	// UTC.
+	now := time.Now().UTC()
 	data["DefaultStart"] = now.Format("2006-01-02")
 	data["DefaultEnd"] = now.AddDate(0, 1, 0).Format("2006-01-02")
 

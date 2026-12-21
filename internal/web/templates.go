@@ -215,7 +215,8 @@ func xmasThemeForTemplate(enabled bool) func(day string) bool {
 		}
 		t, err := time.Parse(time.DateOnly, day)
 		if err != nil {
-			t = time.Now()
+			// UTC: the app's day is the UTC day.
+			t = time.Now().UTC()
 		}
 		return isChristmasSeason(t)
 	}

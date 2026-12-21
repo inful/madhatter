@@ -18,7 +18,7 @@ func TestCreateRotaAssignment_Success(t *testing.T) {
 	require.NoError(t, err)
 
 	// Use dynamic date
-	testDate := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
+	testDate := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
 
 	// Act
 	assignmentID, err := db.CreateRotaAssignment(ctx, testDate, memberID, false, nil)
@@ -45,7 +45,7 @@ func TestCreateRotaAssignment_CoverAssignment(t *testing.T) {
 	memberID, _ := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 
 	// Use dynamic date
-	testDate := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
+	testDate := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
 
 	// First create original assignment
 	originalAssignmentID, _ := db.CreateRotaAssignment(ctx, testDate, memberID, false, nil)
@@ -74,7 +74,7 @@ func TestCreateRotaAssignment_InvalidMember(t *testing.T) {
 	ctx := context.Background()
 
 	// Use dynamic date
-	testDate := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
+	testDate := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
 
 	// Act
 	_, err := db.CreateRotaAssignment(ctx, testDate, "nonexistent", false, nil)
@@ -93,7 +93,7 @@ func TestGetAssignmentsByDate_MultipleAssignments(t *testing.T) {
 	member2, _ := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 
 	// Use dynamic date
-	testDate := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
+	testDate := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
 
 	// Create original assignment and cover assignment (different is_cover values)
 	originalID, _ := db.CreateRotaAssignment(ctx, testDate, member1, false, nil)
@@ -115,7 +115,7 @@ func TestGetAssignmentsByDate_Empty(t *testing.T) {
 	ctx := context.Background()
 
 	// Use dynamic date
-	testDate := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
+	testDate := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
 
 	// Act
 	assignments, err := db.GetAssignmentsByDate(ctx, testDate)
@@ -158,9 +158,9 @@ func TestGetUpcomingAssignments(t *testing.T) {
 	memberID, _ := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 
 	// Get current date and create assignments relative to it
-	tomorrow := time.Now().AddDate(0, 0, 1).Format("2006-01-02")
-	fourDaysAway := time.Now().AddDate(0, 0, 4).Format("2006-01-02")
-	fourteenDaysAway := time.Now().AddDate(0, 0, 14).Format("2006-01-02")
+	tomorrow := time.Now().UTC().AddDate(0, 0, 1).Format("2006-01-02")
+	fourDaysAway := time.Now().UTC().AddDate(0, 0, 4).Format("2006-01-02")
+	fourteenDaysAway := time.Now().UTC().AddDate(0, 0, 14).Format("2006-01-02")
 
 	_, _ = db.CreateRotaAssignment(ctx, tomorrow, memberID, false, nil)         // Tomorrow (1 day away)
 	_, _ = db.CreateRotaAssignment(ctx, fourDaysAway, memberID, false, nil)     // 4 days away

@@ -136,7 +136,7 @@ func TestGetUpcomingAssignments_WithCovers(t *testing.T) {
 	coverMemberID, _ := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 
 	// Create original assignment (tomorrow)
-	tomorrow := time.Now().AddDate(0, 0, 1).Format("2006-01-02")
+	tomorrow := time.Now().UTC().AddDate(0, 0, 1).Format("2006-01-02")
 	originalID, _ := db.CreateRotaAssignment(ctx, tomorrow, memberID, false, nil)
 
 	// Create cover assignment (same day)
@@ -161,7 +161,7 @@ func TestGetUpcomingAssignments_BeyondRange(t *testing.T) {
 	memberID, _ := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 
 	// Create assignment 15 days in future
-	fifteenDaysAway := time.Now().AddDate(0, 0, 15).Format("2006-01-02")
+	fifteenDaysAway := time.Now().UTC().AddDate(0, 0, 15).Format("2006-01-02")
 	_, _ = db.CreateRotaAssignment(ctx, fifteenDaysAway, memberID, false, nil)
 
 	// Act - Get only 10 days ahead
@@ -214,8 +214,8 @@ func TestGetCoveredOriginalIDsInRange(t *testing.T) {
 	uncoveredID, err := db.CreateRotaAssignment(ctx, uncoveredDate, aliceID, false, nil)
 	require.NoError(t, err)
 
-	start := time.Now().Format("2006-01-02")
-	end := time.Now().AddDate(0, 0, 30).Format("2006-01-02")
+	start := time.Now().UTC().Format("2006-01-02")
+	end := time.Now().UTC().AddDate(0, 0, 30).Format("2006-01-02")
 
 	got, err := db.GetCoveredOriginalIDsInRange(ctx, start, end)
 	require.NoError(t, err)
@@ -246,7 +246,7 @@ func TestGetCoveredOriginalIDsInRange_OutsideRange(t *testing.T) {
 
 	// Cover sits 60 days out; the query window is the next 30
 	// days.
-	farDate := time.Now().AddDate(0, 0, 60).Format("2006-01-02")
+	farDate := time.Now().UTC().AddDate(0, 0, 60).Format("2006-01-02")
 	for {
 		parsed, _ := time.Parse("2006-01-02", farDate)
 		if parsed.Weekday() != time.Saturday && parsed.Weekday() != time.Sunday {
@@ -259,8 +259,8 @@ func TestGetCoveredOriginalIDsInRange_OutsideRange(t *testing.T) {
 	_, err = db.CreateRotaAssignment(ctx, farDate, bobID, true, &originalID)
 	require.NoError(t, err)
 
-	start := time.Now().Format("2006-01-02")
-	end := time.Now().AddDate(0, 0, 30).Format("2006-01-02")
+	start := time.Now().UTC().Format("2006-01-02")
+	end := time.Now().UTC().AddDate(0, 0, 30).Format("2006-01-02")
 
 	got, err := db.GetCoveredOriginalIDsInRange(ctx, start, end)
 	require.NoError(t, err)

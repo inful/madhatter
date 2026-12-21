@@ -459,7 +459,8 @@ func (h *Handler) getUpcomingPresenceFrom(ctx context.Context, start time.Time) 
 			return away[i].Member.Name < away[j].Member.Name
 		})
 
-		now := time.Now()
+		// UTC: the app's day is the UTC day.
+		now := time.Now().UTC()
 		isToday := current.Year() == now.Year() && current.YearDay() == now.YearDay()
 
 		presence = append(presence, presenceDay{

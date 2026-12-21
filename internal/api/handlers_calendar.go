@@ -7,12 +7,14 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/calendar"
 	"github.com/inful/madhatter/internal/envutil"
+	"github.com/inful/madhatter/internal/significantdates"
 	"github.com/inful/madhatter/internal/web"
 )
 
@@ -96,7 +98,7 @@ func (s *Server) handleCalendarICS(w http.ResponseWriter, r *http.Request) {
 		s.db,
 		token,
 		calendarDaysLookahead,
-		s.buildSupportCalendarOptions(r.Context()),
+		s.buildSupportCalendarOptions(r.Context(), calendarDaysLookahead),
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -130,7 +132,11 @@ func (s *Server) handleCalendarICS(w http.ResponseWriter, r *http.Request) {
 // for the same token are the same calendar: the same templates, the
 // same alarms, the same holidays and the same per-day presence
 // snapshot.
-func (s *Server) buildSupportCalendarOptions(ctx context.Context) calendar.SupportCalendarOptions {
+//
+// lookaheadDays is the window of the feed these options are built
+// for: the significant dates are asked for in this feed's own window,
+// so the generator's window and the handler's never disagree.
+func (s *Server) buildSupportCalendarOptions(ctx context.Context, lookaheadDays int) calendar.SupportCalendarOptions {
 	opts := calendar.SupportCalendarOptions{
 		SupportDayLinks:                   calendar.ParseMeetingLinks(os.Getenv("SUPPORT_DAY_LINKS")),
 		WithAlarm:                         true,
@@ -161,5 +167,25 @@ func (s *Server) buildSupportCalendarOptions(ctx context.Context) calendar.Suppo
 			opts.Birthdays = bdays
 		}
 	}
+	s.addSignificantDatesToOptions(ctx, &opts, lookaheadDays)
 	return opts
+}
+
+// addSignificantDatesToOptions fills the options with the
+// significant dates inside the feed's window: the deadlines and other
+// workplace dates people must not miss.
+//
+// The probe is best-effort: a failure drops the significant-date
+// VEVENTs and nothing else.
+func (s *Server) addSignificantDatesToOptions(ctx context.Context, opts *calendar.SupportCalendarOptions, lookaheadDays int) {
+	if s.significantDates == nil {
+		return
+	}
+	now := time.Now().UTC()
+	occurrences, err := s.significantDates.OccurrencesInRange(ctx, now, now.AddDate(0, 0, lookaheadDays))
+	if err != nil {
+		slog.WarnContext(ctx, "significant dates probe failed; calendar feed will omit significant dates", "error", err)
+		return
+	}
+	opts.SignificantDates = significantdates.CalendarDates(occurrences)
 }

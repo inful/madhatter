@@ -240,6 +240,13 @@ func (h *Handler) registerRoutes() {
 		r.Post("/calendar/subscriptions/cleanup", h.handleCalendarSubscriptionsCleanup)
 		r.Post("/swaps/{id}/delete", h.handleSwapAdminDelete)
 		r.Get("/admin/wfh", h.handleWFHAdminPage)
+		// The workplace dates people must not miss: the deadline for
+		// proposing leave, the day the office closes. The admin adds,
+		// edits and removes them at runtime.
+		r.Get("/admin/dates", h.handleSignificantDatesPage)
+		r.Post("/admin/dates", h.handleSignificantDatesCreate)
+		r.Post("/admin/dates/{id}", h.handleSignificantDatesUpdate)
+		r.Post("/admin/dates/{id}/delete", h.handleSignificantDatesDelete)
 		// The leave approval queue: pending leave requests with the
 		// on-site guidance needed to decide them.
 		r.Get("/admin/leave/queue", h.handleLeaveProposalQueue)

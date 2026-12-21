@@ -704,6 +704,11 @@ func (h *Handler) loadDashboardData(ctx context.Context, data map[string]any) {
 	// loader leaves the data map untouched and the template
 	// suppresses the row.
 	h.loadChairsData(ctx, data, today)
+
+	// The significant dates that are due soon: the block the
+	// dashboard, the leave-proposal form and the leave requests list
+	// share.
+	h.loadSignificantDates(ctx, data)
 }
 
 // loadCurrentHAT populates the HAT banner data — who is actually on

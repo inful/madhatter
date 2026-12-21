@@ -109,6 +109,12 @@ type ICalGenerator struct {
 	wfhHTMLTemplate               *template.Template
 	birthdayTextTemplate          *texttemplate.Template
 	birthdayHTMLTemplate          *template.Template
+
+	// significantDateSeq numbers the significant-date events so two
+	// dates that fall on the same day get distinct UIDs — a calendar
+	// client keeps one event per UID, so a shared one would lose one
+	// of them.
+	significantDateSeq int
 }
 
 type SupportCalendarOptions struct {
@@ -157,6 +163,22 @@ type SupportCalendarOptions struct {
 	// becomes an "Office Closed" VEVENT. The generator functions fill
 	// it from the HolidayLookup; the web layer leaves it empty.
 	Holidays []CalendarHoliday
+
+	// SignificantDates carries the significant dates that fall inside
+	// the feed's window. Each one becomes an all-day VEVENT. The
+	// handler that fills this slice asks the significant-dates
+	// service for the occurrences in its own window, so the
+	// generator's window and the handler's never disagree.
+	SignificantDates []CalendarSignificantDate
+}
+
+// CalendarSignificantDate is one significant date inside a feed's
+// window: the title and description the operator wrote, and the day
+// it falls on.
+type CalendarSignificantDate struct {
+	Title       string
+	Description string
+	Date        string // "2006-01-02"
 }
 
 // CalendarHoliday is one holiday in a feed's window: the name the
@@ -812,6 +834,52 @@ func (g *ICalGenerator) AddHolidayWithSnapshot(name string, date time.Time, snap
 	return nil
 }
 
+// AddSignificantDate adds a significant date — a workplace date
+// people must not miss, like the deadline for proposing leave — as an
+// all-day VEVENT.
+//
+// The title and the description are operator-authored, so there is no
+// template override for this event kind: the generator renders the
+// text itself. Both strings are sanitized like every other string
+// that reaches the feed, so a CRLF in the operator's text cannot
+// forge a new ICS line.
+//
+// The event is confirmed but transparent: the day is real, and it
+// does not make the day busy.
+func (g *ICalGenerator) AddSignificantDate(title, description string, date time.Time) error {
+	g.significantDateSeq++
+	event := g.calendar.AddEvent(fmt.Sprintf("significant-%d-%d", date.Unix(), g.significantDateSeq))
+
+	// All-day event on the day the date falls on. End date is
+	// exclusive in iCalendar, so add 24h.
+	event.SetAllDayStartAt(date)
+	event.SetAllDayEndAt(date.Add(hoursPerDay * time.Hour))
+
+	event.SetSummary(sanitizeICalText(title))
+	event.SetDescription(sanitizeICalText(description))
+
+	event.SetStatus(ics.ObjectStatusConfirmed)
+	event.SetTimeTransparency(ics.TransparencyTransparent)
+
+	return nil
+}
+
+// addSignificantDateEvents renders the significant dates of the feed's
+// window as all-day VEVENTs. An empty slice = no-op, which is the
+// same code path the operator takes when the feature is off.
+func addSignificantDateEvents(g *ICalGenerator, dates []CalendarSignificantDate) error {
+	for i := range dates {
+		date, err := time.Parse("2006-01-02", dates[i].Date)
+		if err != nil {
+			return fmt.Errorf("parse significant date %q: %w", dates[i].Date, err)
+		}
+		if err := g.AddSignificantDate(dates[i].Title, dates[i].Description, date); err != nil {
+			return fmt.Errorf("failed to add significant date: %w", err)
+		}
+	}
+	return nil
+}
+
 // Serialize returns the iCalendar content as a string.
 func (g *ICalGenerator) Serialize() (string, error) {
 	return g.calendar.Serialize(), nil
@@ -924,6 +992,14 @@ func GenerateICalForTokenWithOptions(ctx context.Context, db *database.DB, token
 	// active member whose birthdate is set. Extracted into a
 	// helper so the orchestrator stays under the cyclop cap.
 	if addErr := addBirthdayEventsIfPresent(generator, opts.Birthdays); addErr != nil {
+		return "", addErr
+	}
+
+	// The significant dates inside the feed's window: the deadlines
+	// and other workplace dates people must not miss. The handler
+	// filled the slice with the occurrences in this feed's own
+	// window.
+	if addErr := addSignificantDateEvents(generator, opts.SignificantDates); addErr != nil {
 		return "", addErr
 	}
 
@@ -1441,6 +1517,12 @@ func GenerateTeamCalendarWithOptions(ctx context.Context, db *database.DB, assig
 	// no birthday events, which is the same code path the
 	// operator gate (CALENDAR_BIRTHDAYS_ENABLED=false) takes.
 	if addErr := AddBirthdayEventsFromMembers(generator, opts.Birthdays); addErr != nil {
+		return "", addErr
+	}
+
+	// The significant dates inside the feed's window: the deadlines
+	// and other workplace dates people must not miss.
+	if addErr := addSignificantDateEvents(generator, opts.SignificantDates); addErr != nil {
 		return "", addErr
 	}
 

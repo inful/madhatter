@@ -58,6 +58,10 @@ func (h *Handler) renderLeaveReportForm(w http.ResponseWriter, r *http.Request, 
 
 	data["Members"] = members
 
+	// The significant dates that are due soon — the leave deadline
+	// above all. The form is where a colleague acts on one.
+	h.loadSignificantDates(ctx, data)
+
 	if errMsg != "" {
 		data["Error"] = errMsg
 		data["SelectedMemberID"] = memberID

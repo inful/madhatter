@@ -10,6 +10,7 @@ A comprehensive support duty management system with automatic scheduling, leave 
 - **Leave requests with admin approval** ([`docs/LEAVE_PROPOSALS.md`](docs/LEAVE_PROPOSALS.md)): Employees file leave requests for dates up to `LEAVE_PLANNING_MONTHS` ahead (default 12 months); an admin approves or declines each one in `/admin/leave/queue`, with the on-site headcount of every requested day shown as advisory guidance. Every request ever made — waiting for a decision, approved, declined or withdrawn — is listed at once on `/leave/requests`, with a Gantt chart over the planning horizon: one lane per team member, one column per day, week, month or quarter on the days the team works, chosen by the reader; a two-line header whose top line names the period above each column and whose labels link to another level where there is one, changing the resolution and keeping the reader's place; the on-site headcount in each column's header and the requests as bars to click. Approving a request creates the leave and assigns its covers; if the request would leave the team below the on-site floor, the conflicting WFH days are withdrawn automatically — except the WFH days of a member who never comes on site, which are never withdrawn: they are not in the office to begin with, so their day frees no seat.
 - **Assigned WFH (seat cap)**: System-allocated WFH rows when on-site headcount would exceed `WFH_SEAT_CAP`. See [`docs/ASSIGNED_WFH.md`](docs/ASSIGNED_WFH.md) for the picker logic, exempt flag, swap mechanic, and dashboard ass/chair ratio.
 - **Automatic cover assignment**: Covers assigned automatically when a team member goes on leave, using an independent R2 rotation for fairness.
+- **Significant dates** ([`docs/SIGNIFICANT_DATES.md`](docs/SIGNIFICANT_DATES.md)): The workplace dates people must not miss — the deadline for proposing leave for a given period, the day the office closes for maintenance. An admin adds, edits and removes them at runtime on `/admin/dates`, with no release and no redeploy. A date becomes visible a configurable number of days before it falls due (default 7, `SIGNIFICANT_DATES_AHEAD_DAYS`) and disappears once it has passed; a yearly date comes back on the same day every year without being entered again. The dates that are due soon show on the dashboard, on the leave-request form, on the leave requests list, and in the calendar feed.
 - **Calendar subscriptions**: Personal ICS feeds per member with HAT, leave, approved WFH, holiday, and birthday VEVENTs (the last with `RRULE:FREQ=YEARLY`). Templated descriptions are overridable per event kind — see [Calendar template overrides](#calendar-template-overrides) below. HAT days covered by a swap suppress the per-member feed; the cover renders with `(COVER)`. Birthdays surface on every subscriber's feed; gate with `CALENDAR_BIRTHDAYS_ENABLED=false`.
 - **Holiday support**: Holidays fetched from iCal URLs (`HOLIDAY_URLS`); scheduling skips them automatically.
 - **Weekend/holiday awareness on the dashboard**: Status card header reads "Weekend" or "Holiday: <name>" with an Off tag; WFH override buttons hide with a "Next business day" note; schedule matrix shows "No support today" with the next business day.
@@ -260,6 +261,17 @@ At least one provider must be configured for production authentication.
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `LEAVE_PLANNING_MONTHS` | `12` | How far ahead leave may be requested, in months. A request for a later date is refused with a 400 in the API and an error in the web form. Admins may still file a request for a date that has already passed (backfilling an absence). |
+
+#### Significant Dates
+
+The significant dates are the workplace dates people must not miss — the deadline
+for proposing leave for a given period, the day the office closes for maintenance.
+An admin manages them at runtime on `/admin/dates`; see
+[`docs/SIGNIFICANT_DATES.md`](docs/SIGNIFICANT_DATES.md).
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `SIGNIFICANT_DATES_AHEAD_DAYS` | `7` | How many days before a significant date it becomes visible on the dashboard, the leave-request form and the leave requests list. An item's own lead time overrides it. The comparison is on UTC dates, so a deadline stays visible through the end of its due day. |
 
 #### Holidays and database
 
@@ -569,6 +581,7 @@ The full route table is in [`internal/web/routes.go`](internal/web/routes.go) �
 - `/admin/database/backup`, `/admin/database/restore` - database backup and restore
 - `/calendar/subscriptions`, `/calendar/subscriptions/cleanup` - manage all subscriptions
 - `/admin/wfh`, `/admin/wfh/{id}/reassign`, `/admin/wfh/{set,clear,settle,purge}` - WFH admin and lifecycle
+- `/admin/dates`, `/admin/dates/{id}`, `/admin/dates/{id}/delete` - the significant dates: the workplace dates people must not miss, added and edited at runtime
 - `/swaps/{id}/delete` - admin-delete a swap
 
 ### Features

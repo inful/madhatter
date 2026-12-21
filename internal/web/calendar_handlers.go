@@ -15,6 +15,7 @@ import (
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/calendar"
 	"github.com/inful/madhatter/internal/envutil"
+	"github.com/inful/madhatter/internal/significantdates"
 )
 
 // setSubscriptionURLs populates the calendar/meetings URL template data for a given token.
@@ -210,7 +211,7 @@ func (h *Handler) handleCalendarICS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	opts := h.buildSupportCalendarOptions(r.Context())
+	opts := h.buildSupportCalendarOptions(r.Context(), defaultCalendarLookaheadDays)
 
 	// Generate ICS content using new calendar library.
 	icsContent, err := calendar.GenerateICalForTokenWithOptions(
@@ -253,7 +254,11 @@ func (h *Handler) handleCalendarICS(w http.ResponseWriter, r *http.Request) {
 // can flip the gate; an empty Birthdays slice is the same code
 // path as the gate being disabled — the generator emits no
 // birthday VEVENTs.
-func (h *Handler) buildSupportCalendarOptions(ctx context.Context) calendar.SupportCalendarOptions {
+//
+// lookaheadDays is the window of the feed these options are built
+// for: the significant dates are asked for in this feed's own window,
+// so the generator's window and the handler's never disagree.
+func (h *Handler) buildSupportCalendarOptions(ctx context.Context, lookaheadDays int) calendar.SupportCalendarOptions {
 	opts := calendar.SupportCalendarOptions{
 		SupportDayLinks:                   calendar.ParseMeetingLinks(os.Getenv("SUPPORT_DAY_LINKS")),
 		WithAlarm:                         true,
@@ -280,7 +285,30 @@ func (h *Handler) buildSupportCalendarOptions(ctx context.Context) calendar.Supp
 			opts.Birthdays = bdays
 		}
 	}
+	h.addSignificantDatesToOptions(ctx, &opts, lookaheadDays)
 	return opts
+}
+
+// addSignificantDatesToOptions fills the options with the
+// significant dates inside the feed's window: the deadlines and other
+// workplace dates people must not miss.
+//
+// A calendar is a forward-looking surface, so an occurrence belongs in
+// it whether or not its banner has appeared yet — which is why the
+// feed asks for its own window rather than for the visible ones.
+// The probe is best-effort: a failure drops the significant-date
+// VEVENTs and nothing else.
+func (h *Handler) addSignificantDatesToOptions(ctx context.Context, opts *calendar.SupportCalendarOptions, lookaheadDays int) {
+	if h.significantDates == nil {
+		return
+	}
+	now := time.Now().UTC()
+	occurrences, err := h.significantDates.OccurrencesInRange(ctx, now, now.AddDate(0, 0, lookaheadDays))
+	if err != nil {
+		slog.WarnContext(ctx, "significant dates probe failed; calendar feed will omit significant dates", "error", err)
+		return
+	}
+	opts.SignificantDates = significantdates.CalendarDates(occurrences)
 }
 
 // buildMeetingsOptions assembles the MeetingsOptions from the
@@ -395,7 +423,7 @@ func (h *Handler) handleTeamCalendarICS(w http.ResponseWriter, r *http.Request) 
 		h.db,
 		token,
 		defaultCalendarLookaheadDays,
-		h.buildSupportCalendarOptions(r.Context()),
+		h.buildSupportCalendarOptions(r.Context(), defaultCalendarLookaheadDays),
 	)
 	if err != nil {
 		httpError(w, r, http.StatusNotFound, "Not found.", err)

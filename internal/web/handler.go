@@ -12,6 +12,7 @@ import (
 	"github.com/inful/madhatter/internal/notify"
 	"github.com/inful/madhatter/internal/ratelimit"
 	"github.com/inful/madhatter/internal/rota"
+	"github.com/inful/madhatter/internal/significantdates"
 	"github.com/inful/madhatter/internal/wfh"
 )
 
@@ -47,6 +48,11 @@ type Handler struct {
 	development    bool
 	wfhService     *wfh.Service
 	notifier       notify.Notifier
+
+	// significantDates owns the workplace dates people must not miss.
+	// nil = there are none: the pages render without the block and
+	// the calendar feed without the events.
+	significantDates *significantdates.Service
 
 	// Per-IP rate limiter used by the OAuth login route. Defaults
 	// to 10 requests per minute per IP; tests can swap a smaller
@@ -198,6 +204,12 @@ type HandlerConfig struct {
 	// approve). nil = the WFH routes return 503 / unsupported.
 	WFHService *wfh.Service
 
+	// SignificantDatesService powers the significant dates: the
+	// workplace dates people must not miss, shown on the dashboard,
+	// the leave form, the leave requests list and the calendar feed.
+	// nil = there are no significant dates.
+	SignificantDatesService *significantdates.Service
+
 	// Maintenance is the rota engine the server already holds. The
 	// web UI and the API must share one: the engine keeps the cover
 	// rotation's cursor, and two engines would let a web approval
@@ -264,6 +276,9 @@ func NewHandlerConfig(cfg HandlerConfig) (*Handler, error) {
 	h.applyConfig(cfg)
 	if cfg.WFHService != nil {
 		h.wfhService = cfg.WFHService
+	}
+	if cfg.SignificantDatesService != nil {
+		h.significantDates = cfg.SignificantDatesService
 	}
 	if cfg.LeavePlanningMonths > 0 {
 		h.leavePlanningMonths = cfg.LeavePlanningMonths

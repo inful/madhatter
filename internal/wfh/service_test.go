@@ -222,10 +222,14 @@ func TestCheckQuota_UsesCurrentPeriodLimit(t *testing.T) {
 	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
+	// Three business days in the same period: the data layer refuses a
+	// weekend request, and a period is fourteen days long, so three
+	// consecutive business days always share one.
 	today := testutil.NextBusinessDay(time.Now().UTC())
-	date1 := today.Format("2006-01-02")
-	date2 := today.AddDate(0, 0, 1).Format("2006-01-02")
-	date3 := today.AddDate(0, 0, 2).Format("2006-01-02")
+	quotaDays := testutil.NextBusinessDays(today, 3)
+	date1 := quotaDays[0].Format("2006-01-02")
+	date2 := quotaDays[1].Format("2006-01-02")
+	date3 := quotaDays[2].Format("2006-01-02")
 
 	_, err = db.CreateWFHRequest(ctx, memberID, date1)
 	require.NoError(t, err)
@@ -1166,9 +1170,12 @@ func TestReportToday_QuotaExhausted(t *testing.T) {
 	// today's period. Today is the third (date3) which ReportToday
 	// will see as its target — both dates must land in the period
 	// containing date3 for the quota check to count them.
+	//
+	// Business days: the data layer refuses a weekend request.
 	today := testutil.NextBusinessDay(time.Now().UTC())
-	date1 := today.AddDate(0, 0, 1).Format("2006-01-02")
-	date2 := today.AddDate(0, 0, 2).Format("2006-01-02")
+	quotaDays := testutil.NextBusinessDays(today, 2)
+	date1 := quotaDays[0].Format("2006-01-02")
+	date2 := quotaDays[1].Format("2006-01-02")
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
@@ -1732,15 +1739,18 @@ func TestGetQuotaStatusForDate_MirrorsCheckQuotaAcrossPeriods(t *testing.T) {
 	assert.True(t, hasQuota, "fresh member must have quota today")
 
 	// (2) Fill the current period to the max so current Remaining=0.
-	// Pick the last two days of the current period so the rows are
-	// in the future and CreateWFHRequest's date guard accepts them.
-	_, currentEnd, err := svc.ComputePeriodBounds(today)
+	// The two rows must land in the current period — the anchor is
+	// today, so the period runs from today to today+6 — and they must
+	// be business days: the data layer refuses a weekend request.
+	// NextBusinessDays hands out two distinct weekdays, and the first
+	// two business days after today always fall inside a seven-day
+	// period that starts today, whichever weekday today is.
+	quotaDays := testutil.NextBusinessDays(today, 2)
+	_, err = db.CreateWFHRequest(ctx, memberID,
+		quotaDays[0].Format("2006-01-02"))
 	require.NoError(t, err)
 	_, err = db.CreateWFHRequest(ctx, memberID,
-		currentEnd.AddDate(0, 0, -2).Format("2006-01-02"))
-	require.NoError(t, err)
-	_, err = db.CreateWFHRequest(ctx, memberID,
-		currentEnd.AddDate(0, 0, -1).Format("2006-01-02"))
+		quotaDays[1].Format("2006-01-02"))
 	require.NoError(t, err)
 
 	// (2a) Today: Remaining=0, CheckQuota refuses.

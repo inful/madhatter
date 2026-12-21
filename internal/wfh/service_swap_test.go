@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -137,7 +138,7 @@ func TestService_AdminReassignWFH_RejectsVoluntary(t *testing.T) {
 	require.NoError(t, err)
 	adminID := seedAdminUser(t, ctx, db, "admin-reassign-2", "Admin", "admin-reassign-2@example.com")
 
-	date := time.Now().UTC().AddDate(0, 0, 5).Format("2006-01-02")
+	date := testutil.NextBusinessDay(time.Now().UTC().AddDate(0, 0, 5)).Format("2006-01-02")
 	voluntary, err := db.CreateWFHRequest(ctx, aliceID, date)
 	require.NoError(t, err)
 

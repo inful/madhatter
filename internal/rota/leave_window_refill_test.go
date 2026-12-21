@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/testutil"
 	"github.com/stretchr/testify/require"
 )
 
@@ -120,8 +121,9 @@ func TestHandleLeaveEdit_RefillsTheWholeSpan(t *testing.T) {
 	}
 	require.NotEmpty(t, aliceDay, "Alice must be on duty on one of the generated days")
 
-	// The day the leave moves to has no rota rows at all yet.
-	newDay := start.AddDate(0, 0, 10).Format("2006-01-02")
+	// The day the leave moves to has no rota rows at all yet. It must
+	// be a business day: nobody is on duty at the weekend.
+	newDay := testutil.NextBusinessDay(start.AddDate(0, 0, 10)).Format("2006-01-02")
 
 	leaveID, err := db.CreateLeaveRecord(ctx, aliceID, aliceDay, aliceDay, database.LeaveTypeLeave)
 	require.NoError(t, err)

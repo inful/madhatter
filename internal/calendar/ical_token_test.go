@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -134,8 +135,9 @@ func TestGenerateICalForTokenWithOptions_IncludesUpcomingWFHEvents(t *testing.T)
 	// Two WFH days: a future self-requested day and today's
 	// admin-marked day. Both must surface as VEVENTs in the feed.
 	today := time.Now().UTC()
-	wfhDate1 := today.AddDate(0, 0, 2).Format("2006-01-02")
-	row1, err := db.CreateWFHRequest(ctx, memberID, wfhDate1)
+	// A business day: the data layer refuses a weekend request.
+	wfhDate1 := testutil.NextBusinessDay(today.AddDate(0, 0, 2))
+	row1, err := db.CreateWFHRequest(ctx, memberID, wfhDate1.Format("2006-01-02"))
 	require.NoError(t, err)
 	require.NoError(t, db.UpdateWFHRequestStatus(ctx, row1.ID, database.WFHStatusApproved))
 	// MarkAdminWFH needs a real user row to satisfy the marked_by
@@ -158,7 +160,7 @@ func TestGenerateICalForTokenWithOptions_IncludesUpcomingWFHEvents(t *testing.T)
 	// Both WFH days surface as VEVENTs.
 	assert.Contains(t, icsStr, "SUMMARY:Alice - WFH",
 		"per-member WFH events should carry the member-name WFH summary")
-	date1Compact := today.AddDate(0, 0, 2).Format("20060102")
+	date1Compact := wfhDate1.Format("20060102")
 	date2Compact := today.Format("20060102")
 	assert.Contains(t, icsStr, "DTSTART;VALUE=DATE:"+date1Compact,
 		"the future self-requested WFH day should be a VEVENT")
@@ -189,7 +191,9 @@ func TestGenerateICalForTokenWithOptions_ExcludesPendingWFH(t *testing.T) {
 	require.NoError(t, err)
 
 	today := time.Now().UTC()
-	pendingDate := today.AddDate(0, 0, 3).Format("2006-01-02")
+	// A business day: the data layer refuses a weekend request.
+	pendingDay := testutil.NextBusinessDay(today.AddDate(0, 0, 3))
+	pendingDate := pendingDay.Format("2006-01-02")
 	pending, err := db.CreateWFHRequest(ctx, memberID, pendingDate)
 	require.NoError(t, err)
 	require.Equal(t, database.WFHStatusPending, pending.Status)
@@ -200,7 +204,7 @@ func TestGenerateICalForTokenWithOptions_ExcludesPendingWFH(t *testing.T) {
 	icsStr, err := GenerateICalForTokenWithOptions(ctx, db, token, 14, SupportCalendarOptions{})
 	require.NoError(t, err)
 
-	pendingCompact := today.AddDate(0, 0, 3).Format("20060102")
+	pendingCompact := pendingDay.Format("20060102")
 	assert.NotContains(t, icsStr, "DTSTART;VALUE=DATE:"+pendingCompact,
 		"pending WFH rows must not surface as VEVENTs on the calendar")
 	assert.NotContains(t, icsStr, "WFH: Alice",

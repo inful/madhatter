@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/inful/madhatter/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -67,7 +68,8 @@ func TestHasWFHRequestOnDate(t *testing.T) {
 	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	future := time.Now().UTC().AddDate(0, 0, 10).Format("2006-01-02")
+	// A business day: the data layer refuses a weekend request.
+	future := testutil.NextBusinessDay(time.Now().UTC().AddDate(0, 0, 10)).Format("2006-01-02")
 
 	t.Run("no row returns false", func(t *testing.T) {
 		exists, err := db.HasWFHRequestOnDate(ctx, memberID, future)
@@ -120,8 +122,13 @@ func TestGetWFHRequestsVoluntaryInPeriod_ExcludesAssigned(t *testing.T) {
 	require.NoError(t, err)
 
 	// 2 voluntary WFHs in the same period.
-	d1 := time.Now().UTC().AddDate(0, 0, 10).Format("2006-01-02")
-	d2 := time.Now().UTC().AddDate(0, 0, 11).Format("2006-01-02")
+	//
+	// The four rows the period must hold are four distinct business
+	// days: the data layer refuses a weekend request, and the period
+	// window below spans exactly those four days.
+	days := testutil.NextBusinessDays(time.Now().UTC(), 4)
+	d1 := days[0].Format("2006-01-02")
+	d2 := days[1].Format("2006-01-02")
 	_, err = db.CreateWFHRequest(ctx, memberID, d1)
 	require.NoError(t, err)
 	_, err = db.CreateWFHRequest(ctx, memberID, d2)
@@ -129,13 +136,13 @@ func TestGetWFHRequestsVoluntaryInPeriod_ExcludesAssigned(t *testing.T) {
 
 	// 1 admin-marked WFH on d3. Admin marks use origin='ad_hoc' (the
 	// default); only the seat-cap picker inserts origin='assigned'.
-	d3 := time.Now().UTC().AddDate(0, 0, 12).Format("2006-01-02")
+	d3 := days[2].Format("2006-01-02")
 	require.NoError(t, db.MarkAdminWFH(ctx, "ignored-row-id", memberID, d3, ""))
 
 	// 1 system-assigned WFH on d4. The picker (step 6) inserts these;
 	// for the test we insert directly via ExecContext because no
 	// public method exists yet. origin='assigned' is the marker.
-	d4 := time.Now().UTC().AddDate(0, 0, 13).Format("2006-01-02")
+	d4 := days[3].Format("2006-01-02")
 	assignedID := "test-assigned-" + t.Name()
 	_, err = db.ExecContext(ctx,
 		`INSERT INTO wfh_requests (id, member_id, date, status, origin)
@@ -143,8 +150,8 @@ func TestGetWFHRequestsVoluntaryInPeriod_ExcludesAssigned(t *testing.T) {
 		assignedID, memberID, d4)
 	require.NoError(t, err)
 
-	periodStart := time.Now().UTC().AddDate(0, 0, 9).Format("2006-01-02")
-	periodEnd := time.Now().UTC().AddDate(0, 0, 14).Format("2006-01-02")
+	periodStart := d1
+	periodEnd := d4
 
 	// The original query counts everything (voluntary + admin-marked
 	// + assigned): 4 rows. Admin-marked is 'ad_hoc' so it's counted.
@@ -266,7 +273,7 @@ func TestWithdrawVoluntaryWFH_Succeeds(t *testing.T) {
 	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	future := time.Now().UTC().AddDate(0, 0, 5).Format("2006-01-02")
+	future := testutil.NextBusinessDay(time.Now().UTC().AddDate(0, 0, 5)).Format("2006-01-02")
 	created, err := db.CreateWFHRequest(ctx, memberID, future)
 	require.NoError(t, err)
 

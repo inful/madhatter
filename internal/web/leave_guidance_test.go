@@ -192,7 +192,15 @@ func TestBuildGuidance_SameMemberTwoPendingProposalsCountOnce(t *testing.T) {
 	_, err := db.CreateLeaveRecord(ctx, bob, guidanceDay, guidanceDay, database.LeaveTypeLeave)
 	require.NoError(t, err)
 
-	for _, end := range []string{guidanceDay, "2026-12-22"} {
+	// The second proposal runs a day past the first, so the two overlap
+	// and Carol is absent once. The day is derived from guidanceDay:
+	// a fixed date would start failing the build as the calendar moves
+	// on.
+	guidanceStart, err := time.Parse("2006-01-02", guidanceDay)
+	require.NoError(t, err)
+	secondEnd := guidanceStart.AddDate(0, 0, 1).Format("2006-01-02")
+
+	for _, end := range []string{guidanceDay, secondEnd} {
 		_, err = db.CreateLeaveProposal(ctx, database.LeaveProposal{
 			MemberID:  carol,
 			StartDate: guidanceDay,

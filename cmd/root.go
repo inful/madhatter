@@ -146,28 +146,41 @@ var CLI struct {
 	} `cmd:"" help:"Restore the support-rota database from a backup <path> (validates by default; --apply to commit)"`
 }
 
+// hoursPerDay is the number of hours in a day.
+const hoursPerDay = 24
+
+// dispatchEarlyCommand runs the commands that must not open the
+// database, and reports whether it ran one.
+//
+// migrate-status is the only command that must NOT auto-apply
+// pending migrations before inspecting the database — a dirty schema
+// would refuse to open via database.New, taking the inspection
+// command down with the very thing it's diagnosing.
+//
+// The version command reads no state. It is dispatched before the
+// database is opened so it cannot create an empty support_rota.db in
+// the working directory just to answer "which build is this?" — the
+// CI runs it as the proof that the artifact it built actually starts.
+func dispatchEarlyCommand(command string) bool {
+	switch command {
+	case "migrate status":
+		migrateStatusCommand(context.Background())
+		return true
+	case "version":
+		versionCommand()
+		return true
+	}
+	return false
+}
+
 func Execute() {
 	ctx := kong.Parse(&CLI)
 	command := ctx.Command()
 	ctxBg := context.Background()
 
-	// migrate-status is the only command that must NOT auto-apply
-	// pending migrations before inspecting the database — a dirty
-	// schema would refuse to open via database.New, taking the
-	// inspection command down with the very thing it's diagnosing.
-	// Route through the migrate-status path before the New() call.
-	if command == "migrate status" {
-		migrateStatusCommand(ctxBg)
-		return
-	}
-
-	// The version command reads no state. It is dispatched before
-	// the database is opened so it cannot create an empty
-	// support_rota.db in the working directory just to answer
-	// "which build is this?" — the CI runs it as the proof that
-	// the artifact it built actually starts.
-	if command == "version" {
-		versionCommand()
+	// The commands that must not open the database are dispatched
+	// before it is opened.
+	if dispatchEarlyCommand(command) {
 		return
 	}
 
@@ -190,6 +203,25 @@ func Execute() {
 			os.Exit(1)
 		}
 		return
+	}
+
+	// The write-capable commands must not run under a live server.
+	//
+	// Each of them builds its own rota engine — its own rotation
+	// cursor and its own lock — so the lock that serializes the
+	// cover passes inside one process cannot reach across two. A
+	// nightly `reassign-covers` cron that overlapped an admin
+	// approval would have two passes over the same leave set, and
+	// the reconciler in each deletes the cover rows it judges stale
+	// before re-creating them: the day can transiently have no
+	// cover at all, and the cover the server emailed can be
+	// re-pointed at somebody else.
+	//
+	// The restore already refuses under a running server (see
+	// cmd/restore.go); these commands are the same shape of write.
+	if refuseErr := refuseUnderRunningServer(dbFile, command); refuseErr != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", refuseErr)
+		os.Exit(1)
 	}
 
 	// Open the database. Only the server migrates it — every other
@@ -260,6 +292,36 @@ func runServer(ctx context.Context, dbFile string) error {
 	}()
 
 	serveCommand(ctx, db)
+	return nil
+}
+
+// writeCapableCommands are the commands that write to the rota: the
+// cover assignment, the rota itself and the WFH requests. They must
+// not run while a server holds the same database.
+//
+// The read-only commands (team list, leave list, schedule view,
+// calendar export, migrate status) are unaffected: they only read.
+var writeCapableCommands = map[string]bool{
+	"reassign-covers":                 true,
+	"schedule generate <start> <end>": true,
+	"wfh purge":                       true,
+	"swap reconcile":                  true,
+}
+
+// refuseUnderRunningServer returns an error when a write-capable
+// command is about to run against a database a server holds.
+//
+// The server's lock file is the claim on the database, and the
+// restore already refuses under a running server for the same
+// reason: the restore rewrites every table, and these commands
+// write the tables the server's own background jobs are writing.
+func refuseUnderRunningServer(dbFile, command string) error {
+	if !writeCapableCommands[command] {
+		return nil
+	}
+	if err := database.CheckServerLock(dbFile); err != nil {
+		return fmt.Errorf("%s refused: %w", command, err)
+	}
 	return nil
 }
 
@@ -806,16 +868,7 @@ func wfhPurgeCommand(ctx context.Context, db *database.DB) {
 	}
 
 	override := CLI.WFH.Purge.Before
-	if override != "" {
-		// Validate the override before counting so an obviously bad
-		// --before surfaces as an input error, not a silent zero.
-		if _, err := time.Parse("2006-01-02", override); err != nil {
-			fmt.Fprintf(os.Stderr, "Invalid --before date (expected YYYY-MM-DD): %s\n", override)
-			os.Exit(1)
-		}
-	}
-
-	cutoff, affected, err := runWFHPurge(ctx, db, svc, override, CLI.WFH.Purge.Apply)
+	cutoff, affected, err := wfhPurgeWithOverride(ctx, db, svc, override, CLI.WFH.Purge.Apply)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "WFH purge failed: %v\n", err)
 		os.Exit(1)
@@ -827,6 +880,39 @@ func wfhPurgeCommand(ctx context.Context, db *database.DB) {
 	}
 	log.Printf("WFH past-period purge (dry-run): %d rows would be deleted with date < %s\n", affected, cutoff)
 	log.Printf("Re-run with --apply to commit.\n")
+}
+
+// wfhPurgeWithOverride runs the purge, with the --before override
+// validated first.
+//
+// The override must be a date in the past. The DELETE removes every
+// WFH row dated before the cutoff, so a cutoff in the future — a
+// typo, or a year written where a day was meant — would delete every
+// row in the table: today's approved WFH days, the next settlement
+// window's pending requests, the admin-marked corrections, and the
+// recurring rows the materializer will not re-create (it only
+// materializes future dates, and the deleted rows block re-creation
+// through the unique constraint on member and date).
+//
+// The command is not reversible, so the guard is the only thing
+// standing between a mistyped date and an empty table.
+func wfhPurgeWithOverride(ctx context.Context, db *database.DB, svc *wfh.Service, override string, apply bool) (string, int64, error) {
+	if override != "" {
+		// Validate the override before counting so an obviously bad
+		// --before surfaces as an input error, not a silent zero.
+		cutoff, err := time.Parse("2006-01-02", override)
+		if err != nil {
+			return "", 0, fmt.Errorf("invalid --before date (expected YYYY-MM-DD): %s", override)
+		}
+		today := time.Now().UTC().Truncate(hoursPerDay * time.Hour)
+		if !cutoff.Before(today) {
+			return "", 0, fmt.Errorf(
+				"refusing to purge from %s: the cutoff must be before today (%s)",
+				override, today.Format("2006-01-02"),
+			)
+		}
+	}
+	return runWFHPurge(ctx, db, svc, override, apply)
 }
 
 // runWFHPurge routes the (override, apply) matrix to the right DB or

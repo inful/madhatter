@@ -27,17 +27,18 @@ func (q *Queries) CountLeaveProposalsByStatus(ctx context.Context, status string
 }
 
 const createLeaveProposal = `-- name: CreateLeaveProposal :execresult
-INSERT INTO leave_proposals (id, member_id, start_date, end_date, leave_type, status)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO leave_proposals (id, member_id, start_date, end_date, leave_type, status, created_by)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateLeaveProposalParams struct {
-	ID        string    `json:"id"`
-	MemberID  string    `json:"member_id"`
-	StartDate time.Time `json:"start_date"`
-	EndDate   time.Time `json:"end_date"`
-	LeaveType string    `json:"leave_type"`
-	Status    string    `json:"status"`
+	ID        string         `json:"id"`
+	MemberID  string         `json:"member_id"`
+	StartDate time.Time      `json:"start_date"`
+	EndDate   time.Time      `json:"end_date"`
+	LeaveType string         `json:"leave_type"`
+	Status    string         `json:"status"`
+	CreatedBy sql.NullString `json:"created_by"`
 }
 
 func (q *Queries) CreateLeaveProposal(ctx context.Context, arg CreateLeaveProposalParams) (sql.Result, error) {
@@ -48,12 +49,40 @@ func (q *Queries) CreateLeaveProposal(ctx context.Context, arg CreateLeavePropos
 		arg.EndDate,
 		arg.LeaveType,
 		arg.Status,
+		arg.CreatedBy,
 	)
+}
+
+const deleteOldDecidedLeaveProposals = `-- name: DeleteOldDecidedLeaveProposals :execresult
+DELETE FROM leave_proposals
+WHERE status != 'proposed'
+  AND leave_proposals.start_date < ?
+  AND leave_proposals.id NOT IN (
+      SELECT source_proposal_id FROM leave_records
+      WHERE source_proposal_id IS NOT NULL
+  )
+`
+
+// The decided requests that have outlived the absence they produced.
+//
+// The request history used to be kept for ever: at twenty people
+// filing two requests a year that is forty rows a year, never
+// removed, and the table grew without bound. The absence a request
+// produced is deleted 90 days after it ends, so the request outlived
+// the absence it produced and the two histories disagreed about what
+// "past" meant.
+//
+// A request whose leave is still on file is kept: the leave row
+// points at it (source_proposal_id), and deleting the request would
+// leave the absence without its author. A request still waiting for
+// a decision is kept whatever its date -- it is not decided.
+func (q *Queries) DeleteOldDecidedLeaveProposals(ctx context.Context, startDate time.Time) (sql.Result, error) {
+	return q.db.ExecContext(ctx, deleteOldDecidedLeaveProposals, startDate)
 }
 
 const getLeaveProposal = `-- name: GetLeaveProposal :one
 SELECT id, member_id, start_date, end_date, leave_type, status,
-       decided_by, decided_at, denial_reason, created_at
+       created_by, decided_by, decided_at, denial_reason, created_at
 FROM leave_proposals
 WHERE id = ?
 `
@@ -68,12 +97,28 @@ func (q *Queries) GetLeaveProposal(ctx context.Context, id string) (LeaveProposa
 		&i.EndDate,
 		&i.LeaveType,
 		&i.Status,
+		&i.CreatedBy,
 		&i.DecidedBy,
 		&i.DecidedAt,
 		&i.DenialReason,
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const hasAnyLeaveProposal = `-- name: HasAnyLeaveProposal :one
+SELECT EXISTS(SELECT 1 FROM leave_proposals)
+`
+
+// Whether any request exists at all. The dashboard's "has the team
+// got going yet" check only needs to know whether there is one, and
+// loading every proposal to find out was a full scan of a table that
+// is never purged.
+func (q *Queries) HasAnyLeaveProposal(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, hasAnyLeaveProposal)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const hasOverlappingLeaveProposal = `-- name: HasOverlappingLeaveProposal :one
@@ -100,7 +145,7 @@ func (q *Queries) HasOverlappingLeaveProposal(ctx context.Context, arg HasOverla
 
 const listLeaveProposals = `-- name: ListLeaveProposals :many
 SELECT id, member_id, start_date, end_date, leave_type, status,
-       decided_by, decided_at, denial_reason, created_at
+       created_by, decided_by, decided_at, denial_reason, created_at
 FROM leave_proposals
 ORDER BY start_date DESC, created_at DESC
 `
@@ -123,6 +168,7 @@ func (q *Queries) ListLeaveProposals(ctx context.Context) ([]LeaveProposal, erro
 			&i.EndDate,
 			&i.LeaveType,
 			&i.Status,
+			&i.CreatedBy,
 			&i.DecidedBy,
 			&i.DecidedAt,
 			&i.DenialReason,
@@ -143,7 +189,7 @@ func (q *Queries) ListLeaveProposals(ctx context.Context) ([]LeaveProposal, erro
 
 const listLeaveProposalsByStatus = `-- name: ListLeaveProposalsByStatus :many
 SELECT id, member_id, start_date, end_date, leave_type, status,
-       decided_by, decided_at, denial_reason, created_at
+       created_by, decided_by, decided_at, denial_reason, created_at
 FROM leave_proposals
 WHERE status = ?
 ORDER BY start_date, created_at
@@ -165,6 +211,7 @@ func (q *Queries) ListLeaveProposalsByStatus(ctx context.Context, status string)
 			&i.EndDate,
 			&i.LeaveType,
 			&i.Status,
+			&i.CreatedBy,
 			&i.DecidedBy,
 			&i.DecidedAt,
 			&i.DenialReason,
@@ -185,7 +232,7 @@ func (q *Queries) ListLeaveProposalsByStatus(ctx context.Context, status string)
 
 const listLeaveProposalsInRange = `-- name: ListLeaveProposalsInRange :many
 SELECT id, member_id, start_date, end_date, leave_type, status,
-       decided_by, decided_at, denial_reason, created_at
+       created_by, decided_by, decided_at, denial_reason, created_at
 FROM leave_proposals
 WHERE start_date <= ? AND end_date >= ?
   AND status = ?
@@ -217,6 +264,7 @@ func (q *Queries) ListLeaveProposalsInRange(ctx context.Context, arg ListLeavePr
 			&i.EndDate,
 			&i.LeaveType,
 			&i.Status,
+			&i.CreatedBy,
 			&i.DecidedBy,
 			&i.DecidedAt,
 			&i.DenialReason,
@@ -237,7 +285,7 @@ func (q *Queries) ListLeaveProposalsInRange(ctx context.Context, arg ListLeavePr
 
 const listLeaveProposalsSince = `-- name: ListLeaveProposalsSince :many
 SELECT id, member_id, start_date, end_date, leave_type, status,
-       decided_by, decided_at, denial_reason, created_at
+       created_by, decided_by, decided_at, denial_reason, created_at
 FROM leave_proposals
 WHERE start_date >= ?1
 ORDER BY start_date DESC, created_at DESC
@@ -263,6 +311,7 @@ func (q *Queries) ListLeaveProposalsSince(ctx context.Context, since time.Time) 
 			&i.EndDate,
 			&i.LeaveType,
 			&i.Status,
+			&i.CreatedBy,
 			&i.DecidedBy,
 			&i.DecidedAt,
 			&i.DenialReason,

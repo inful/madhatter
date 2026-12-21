@@ -305,6 +305,20 @@ func (db *DB) CreateBackupTo(ctx context.Context, backupPath string) error {
 	return nil
 }
 
+// ErrMemberNotFound is returned when a team member the caller named
+// is not on file.
+//
+// A sentinel, so the surfaces that show a message can map it: the raw
+// error text is not something to put on a page.
+var ErrMemberNotFound = errors.New("member not found")
+
+// ErrTeamMemberExists is returned when the email is already on file.
+//
+// The email is the member's identity: it is what a session is matched
+// to, and it is unique. A second member with the same email is a
+// mistake the caller can see and correct, not a server fault.
+var ErrTeamMemberExists = errors.New("a team member with that email already exists")
+
 func (db *DB) AddTeamMember(ctx context.Context, name, email string, birthdate *time.Time) (string, error) {
 	if name == "" || email == "" {
 		return "", errors.New("name and email cannot be empty")
@@ -323,6 +337,9 @@ func (db *DB) AddTeamMember(ctx context.Context, name, email string, birthdate *
 	}
 
 	_, err := db.queries.AddTeamMember(ctx, params)
+	if err != nil && isUniqueConstraintError(err) {
+		return "", ErrTeamMemberExists
+	}
 	return id, err
 }
 
@@ -527,7 +544,11 @@ func (db *DB) UpdateTeamMember(ctx context.Context, id, name, email string, birt
 		Birthdate: bday,
 	}
 
-	return db.queries.UpdateTeamMember(ctx, params)
+	err := db.queries.UpdateTeamMember(ctx, params)
+	if err != nil && isUniqueConstraintError(err) {
+		return ErrTeamMemberExists
+	}
+	return err
 }
 
 func (db *DB) DeleteTeamMember(ctx context.Context, id string) error {
@@ -611,7 +632,7 @@ func (db *DB) CreateCalendarSubscription(ctx context.Context, memberID string) (
 	// Verify member exists
 	_, err := db.queries.GetMemberByID(ctx, memberID)
 	if err != nil {
-		return "", errors.New("member not found")
+		return "", ErrMemberNotFound
 	}
 
 	token := uuid.New().String()

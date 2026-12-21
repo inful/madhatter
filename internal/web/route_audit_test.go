@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,6 +123,39 @@ func TestUserApproveRoute_GETRejected(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(0), pending.IsActive.Int64,
 		"GET must not approve the user; is_active must remain 0")
+}
+
+// TestCalendarSubscriptionsRoute_POSTRejected pins that the
+// subscriptions page is a GET. The POST route answered 200 and did
+// nothing, so a form that pointed at it would look like it had
+// worked; the cleanup has its own route.
+func TestCalendarSubscriptionsRoute_POSTRejected(t *testing.T) {
+	db, cleanup := setupRouteAuditDB(t)
+	defer cleanup()
+	h, sessionManager := newRouteAuditHandler(t, db)
+	adminSession, _ := seedAdminAndPendingUser(t, db, sessionManager)
+
+	// The POST needs a CSRF token: the check runs before the router,
+	// so without one the request is refused before the route table
+	// is consulted.
+	csrfToken, err := newCSRFToken()
+	require.NoError(t, err)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(
+		t.Context(),
+		http.MethodPost, "/calendar/subscriptions",
+		strings.NewReader(csrfFormField+"="+csrfToken),
+	)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	//nolint:gosec // G124 false positive: test fixture cookie; Secure is not relevant
+	req.AddCookie(&http.Cookie{Name: "session_token", Value: adminSession})
+	//nolint:gosec // G124 false positive: test fixture cookie; Secure is not relevant
+	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
+	h.Router().ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusMethodNotAllowed, rec.Code,
+		"POST against the subscriptions page must be rejected with 405, got %d", rec.Code)
 }
 
 // TestUserDenyRoute_GETRejected is the parallel test for the

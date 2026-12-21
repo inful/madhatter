@@ -38,6 +38,10 @@ func (h *Handler) handleWFHList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	data := h.wfhBaseData(r, "wfh_list")
 
+	// The outcome of the last action on this page: a WFH request was
+	// filed, and the reader is told so.
+	applyOutcomeFlash(r, data)
+
 	user := mustGetUser(ctx)
 	memberID := h.resolveMemberID(ctx, user.Email)
 	if memberID == "" {
@@ -168,6 +172,7 @@ func (h *Handler) handleWFHRequestPost(w http.ResponseWriter, r *http.Request, d
 		Kind:      FlashKindReportWFHRequested,
 		Status:    "approved",
 		StartDate: date,
+		Reason:    "WFH request submitted for " + date + ".",
 	})
 }
 
@@ -511,7 +516,16 @@ func swappableOrigin(origin string) bool {
 // handleWFHAdminPage shows the admin WFH management page.
 func (h *Handler) handleWFHAdminPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+
+	if !h.requireAdminSession(w, r) {
+		return
+	}
+
 	data := h.wfhBaseData(r, "wfh_manage")
+
+	// The outcome of the last action on this page: a day was
+	// reassigned, or the request to reassign one was refused.
+	applyOutcomeFlash(r, data)
 	applyPurgeFlash(data, r)
 	applyMarkFlash(data, r)
 	data["Requests"] = h.loadAdminWFHWindow(ctx)
@@ -613,6 +627,10 @@ func enrichWithMemberName(ctx context.Context, db *database.DB, req *database.WF
 
 // handleWFHAdminSettle triggers a manual settlement run.
 func (h *Handler) handleWFHAdminSettle(w http.ResponseWriter, r *http.Request) {
+	if !h.requireAdminSession(w, r) {
+		return
+	}
+
 	ctx := r.Context()
 
 	if h.wfhService == nil {
@@ -861,6 +879,10 @@ func adminWFHRangeSkipped(from, to string, set []string) []string {
 // addressable but the button hidden, which matches how the CLI errors
 // out and the scheduler skips the purge.
 func (h *Handler) handleWFHPurge(w http.ResponseWriter, r *http.Request) {
+	if !h.requireAdminSession(w, r) {
+		return
+	}
+
 	ctx := r.Context()
 	data := h.wfhBaseData(r, "wfh_purge")
 

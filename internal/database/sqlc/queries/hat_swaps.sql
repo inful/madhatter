@@ -80,6 +80,23 @@ FROM hat_swaps
 WHERE status = 'accepted'
 ORDER BY created_at ASC;
 
+-- The accepted swaps touching the given assignments, in one query.
+--
+-- The dashboard asks for the swap behind an assignment on every
+-- swapped day of its window, and each ask was three queries: the
+-- swap, then the member names, then the assignment dates. The
+-- assignments of the window are known before the walk, so one query
+-- answers it for all of them.
+--
+-- name: GetAcceptedSwapsForAssignments :many
+SELECT id, requester_assignment_id, target_assignment_id,
+       requester_member_id, target_member_id, status, created_at, updated_at
+FROM hat_swaps
+WHERE status = 'accepted'
+  AND (requester_assignment_id IN (sqlc.slice('requester_ids'))
+       OR target_assignment_id IN (sqlc.slice('target_ids')))
+ORDER BY updated_at DESC, created_at DESC;
+
 -- name: GetAcceptedSwapsForAssignment :many
 -- Every OTHER accepted swap that references the given assignment.
 -- The reconcile command uses it to spot a side that a newer swap

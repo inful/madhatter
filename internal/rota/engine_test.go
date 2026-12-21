@@ -670,7 +670,9 @@ func TestEngine_ensureOriginalAssignment_Existing(t *testing.T) {
 	leave := &database.LeaveRecord{MemberID: aliceID}
 
 	// Should find existing
-	foundID, err := engine.ensureOriginalAssignment(ctx, "2024-01-15", leave)
+	dayAssignments, err := db.GetAssignmentsByDate(ctx, "2024-01-15")
+	require.NoError(t, err)
+	foundID, err := engine.ensureOriginalAssignment(dayAssignments, leave)
 	require.NoError(t, err)
 	require.Equal(t, originalID, foundID)
 
@@ -693,7 +695,9 @@ func TestEngine_ensureOriginalAssignment_NotScheduled(t *testing.T) {
 
 	leave := &database.LeaveRecord{MemberID: aliceID}
 
-	assignmentID, err := engine.ensureOriginalAssignment(ctx, "2024-01-15", leave)
+	dayAssignments, err := db.GetAssignmentsByDate(ctx, "2024-01-15")
+	require.NoError(t, err)
+	assignmentID, err := engine.ensureOriginalAssignment(dayAssignments, leave)
 	require.ErrorIs(t, err, errMemberNotScheduled)
 	require.Empty(t, assignmentID)
 

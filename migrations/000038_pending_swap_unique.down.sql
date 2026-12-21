@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS idx_wfh_assignment_swaps_one_pending;

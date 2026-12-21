@@ -226,7 +226,7 @@ func generateRandomLeaves(rng *rand.Rand, db leaveCreator, memberID string, year
 // leaveCreator is the minimal subset of *database.DB that
 // generateRandomLeaves needs.
 type leaveCreator interface {
-	CreateLeaveRecord(ctx context.Context, memberID, startDate, endDate, leaveType string) (string, error)
+	CreateLeaveRecord(ctx context.Context, memberID, startDate, endDate, leaveType string, filedBy ...string) (string, error)
 }
 
 // pickChunkStart tries up to 50 times to find a random business day

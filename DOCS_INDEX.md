@@ -2,7 +2,7 @@
 
 A navigable map of every Markdown file in this repository, with one-line descriptions and the audience each one is written for. Use this when you don't know where to look; AGENTS.md's *Documentation Triggers* table is what to read when you DO know which file you need to update.
 
-Status legend: **Current** — verified against the code on 2026-09-28 · **Historical** — kept for context but no longer authoritative · **Live** — kept current with shipped drift.
+Status legend: **Current** — kept in step with the code · **Historical** — kept for context but no longer authoritative · **Live** — kept current with shipped drift.
 
 ## Where to look
 
@@ -29,23 +29,23 @@ Status legend: **Current** — verified against the code on 2026-09-28 · **Hist
 
 | File | Audience | Lines | Last touched | Status |
 | --- | --- | --- | --- | --- |
-| [README.md](README.md) | Operators + new contributors | 827 | 2026-09-28 | Current |
-| [AGENTS.md](AGENTS.md) | Developers (humans + AI) | 695 | 2026-09-28 | Current |
-| [CONSOLIDATED_REFERENCE.md](CONSOLIDATED_REFERENCE.md) | Mixed | 525 | 2026-09-28 | Current (focused reference) |
-| [AUTH_SETUP.md](AUTH_SETUP.md) | Operators | 378 | 2026-09-28 | Current |
-| [API_AUTH_IMPLEMENTATION.md](API_AUTH_IMPLEMENTATION.md) | API users + reviewers | 386 | 2026-09-28 | Current |
-| [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md) | Operators + devs | 257 | 2026-09-28 | Current |
-| [docs/ASSIGNED_WFH.md](docs/ASSIGNED_WFH.md) | Users + admins | 175 | 2026-09-04 | Current |
-| [docs/LEAVE_PROPOSALS.md](docs/LEAVE_PROPOSALS.md) | Users + admins + ops | 156 | 2026-12-14 | Current |
+| [README.md](README.md) | Operators + new contributors | 1030 | 2026-12-21 | Current |
+| [AGENTS.md](AGENTS.md) | Developers (humans + AI) | 753 | 2026-12-21 | Current |
+| [CONSOLIDATED_REFERENCE.md](CONSOLIDATED_REFERENCE.md) | Mixed | 584 | 2026-12-21 | Current (focused reference) |
+| [AUTH_SETUP.md](AUTH_SETUP.md) | Operators | 379 | 2026-12-21 | Current |
+| [API_AUTH_IMPLEMENTATION.md](API_AUTH_IMPLEMENTATION.md) | API users + reviewers | 387 | 2026-09-28 | Current |
+| [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md) | Operators + devs | 312 | 2026-12-21 | Current |
+| [docs/ASSIGNED_WFH.md](docs/ASSIGNED_WFH.md) | Users + admins | 204 | 2026-12-21 | Current |
+| [docs/LEAVE_PROPOSALS.md](docs/LEAVE_PROPOSALS.md) | Users + admins + ops | 215 | 2026-12-21 | Current |
 | [docs/SIGNIFICANT_DATES.md](docs/SIGNIFICANT_DATES.md) | Users + admins + ops | 122 | 2026-12-21 | Current |
-| [docs/ROTATION_FAIRNESS.md](docs/ROTATION_FAIRNESS.md) | Operators + devs | 860 | 2026-12-19 | Current |
+| [docs/ROTATION_FAIRNESS.md](docs/ROTATION_FAIRNESS.md) | Operators + devs | 887 | 2026-12-19 | Current |
 | [docs/INTERFACE_REVIEW.md](docs/INTERFACE_REVIEW.md) | Operators + devs | 153 | 2026-12-19 | Current |
 | [plans/assigned-wfh-plan.md](plans/assigned-wfh-plan.md) | Mixed | 700 | 2026-09-03 | Live (status-tracked plan) |
-| [internal/database/sqlc/queries/USAGE.md](internal/database/sqlc/queries/USAGE.md) | Developers | 60 | 2025-09-05 | Current |
-| [HOLIDAY_IMPLEMENTATION.md](HOLIDAY_IMPLEMENTATION.md) | Developers + ops | 278 | 2026-09-28 | Current (see "Notes" below) |
-| [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) | — | 349 | 2026-09-28 | **Historical** (all phases shipped; engine API renamed) |
-| [SQLC_MIGRATION_GUIDE.md](SQLC_MIGRATION_GUIDE.md) | — | 387 | 2026-09-28 | **Historical** (migration complete; superseded by USAGE.md) |
-| [plans/oauth2-auth-spec.md](plans/oauth2-auth-spec.md) | — | 299 | 2026-09-28 | **Historical** (env vars renamed: per-provider FORGEJO_*/GITLAB_*) |
+| [internal/database/sqlc/queries/USAGE.md](internal/database/sqlc/queries/USAGE.md) | Developers | 60 | 2026-09-05 | Current |
+| [HOLIDAY_IMPLEMENTATION.md](HOLIDAY_IMPLEMENTATION.md) | Developers + ops | 305 | 2026-12-20 | Current (see "Notes" below) |
+| [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) | — | 350 | 2026-09-28 | **Historical** (all phases shipped; engine API renamed) |
+| [SQLC_MIGRATION_GUIDE.md](SQLC_MIGRATION_GUIDE.md) | — | 388 | 2026-09-28 | **Historical** (migration complete; superseded by USAGE.md) |
+| [plans/oauth2-auth-spec.md](plans/oauth2-auth-spec.md) | — | 300 | 2026-09-28 | **Historical** (env vars renamed: per-provider FORGEJO_*/GITLAB_*) |
 
 ## Documenting for this repo
 

@@ -44,6 +44,10 @@ const csrfFormField = "csrf_token"
 // sibling POST /unsubscribe/resume is a state change (it re-enables the
 // notifications) and keeps its protection.
 //
+// The GET on /unsubscribe renders the confirmation page and changes
+// nothing — only the POST writes — so the exemption covers a POST
+// that a mail client makes on its own.
+//
 // /errreport is the endpoint the browser posts its failures to.
 //
 // The browser reports a failure with sendBeacon, which cannot carry a

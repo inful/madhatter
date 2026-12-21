@@ -10,7 +10,36 @@ import (
 	"github.com/inful/madhatter/internal/database/sqlc"
 )
 
-func (db *DB) CreateLeaveRecord(ctx context.Context, memberID, startDate, endDate, leaveType string) (string, error) {
+// ErrLeaveNotFound is returned when the leave record a caller named
+// does not exist.
+//
+// A missing row is not a server fault: the caller asked for a record
+// that is not there, and the web surface answers 404 instead of 500.
+var ErrLeaveNotFound = errors.New("leave record not found")
+
+// firstNonEmpty returns the first non-empty string, or "" when there
+// is none. The variadic filedBy argument carries an optional value.
+func firstNonEmpty(values []string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// CreateLeaveRecord writes a leave record. filedBy is the user id of
+// the session member who filed it, or "" when the record was written
+// by the rota itself rather than by a person.
+//
+// The sick-leave path can file an absence for any member, so the
+// record has to say who filed it: without it, neither the member nor
+// the admin can tell that a colleague claimed the absence.
+//
+// The filedBy argument is variadic so the callers that file on the
+// rota's behalf — the rota engine, the tests, the fixtures — keep
+// their shape.
+func (db *DB) CreateLeaveRecord(ctx context.Context, memberID, startDate, endDate, leaveType string, filedBy ...string) (string, error) {
 	if memberID == "" || startDate == "" || endDate == "" {
 		return "", errors.New("memberID, startDate, and endDate are required")
 	}
@@ -26,7 +55,7 @@ func (db *DB) CreateLeaveRecord(ctx context.Context, memberID, startDate, endDat
 	// Verify member exists
 	_, err := db.queries.GetMemberByID(ctx, memberID)
 	if err != nil {
-		return "", errors.New("member not found")
+		return "", ErrMemberNotFound
 	}
 
 	id := uuid.New().String()
@@ -43,6 +72,7 @@ func (db *DB) CreateLeaveRecord(ctx context.Context, memberID, startDate, endDat
 		EndDate:          endTime,
 		LeaveType:        leaveType,
 		SourceProposalID: sql.NullString{},
+		FiledBy:          nullableString(firstNonEmpty(filedBy)),
 	}
 
 	_, err = db.queries.CreateLeaveRecord(ctx, params)
@@ -103,6 +133,9 @@ func (db *DB) UpdateLeaveStatus(ctx context.Context, leaveID, status string) err
 func (db *DB) GetLeaveByID(ctx context.Context, leaveID string) (*LeaveRecord, error) {
 	leave, err := db.queries.GetLeaveByID(ctx, leaveID)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrLeaveNotFound
+		}
 		return nil, err
 	}
 
@@ -154,6 +187,46 @@ func (db *DB) GetLeaveRecords(ctx context.Context, statusFilter ...string) ([]Le
 			Status:        l.Status,
 			LeaveType:     l.LeaveType,
 			CreatedAt:     l.CreatedAt.Time,
+		}
+	}
+	return result, nil
+}
+
+// GetLeaveRecordsByMember returns one member's leave records.
+//
+// The member-scoped pages read the whole table and kept one member's
+// rows in Go, which cost a full scan on every page load.
+func (db *DB) GetLeaveRecordsByMember(ctx context.Context, memberID string) ([]LeaveRecord, error) {
+	rows, err := db.queries.GetLeaveRecordsByMember(ctx, memberID)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]LeaveRecord, len(rows))
+	for i := range rows {
+		l := &rows[i]
+		coverMemberID := ""
+		if l.CoverMemberID.Valid {
+			coverMemberID = l.CoverMemberID.String
+		}
+		sourceProposalID := ""
+		if l.SourceProposalID.Valid {
+			sourceProposalID = l.SourceProposalID.String
+		}
+		filedBy := ""
+		if l.FiledBy.Valid {
+			filedBy = l.FiledBy.String
+		}
+		result[i] = LeaveRecord{
+			ID:               l.ID,
+			MemberID:         l.MemberID,
+			StartDate:        l.StartDate,
+			EndDate:          l.EndDate,
+			CoverMemberID:    coverMemberID,
+			Status:           l.Status,
+			LeaveType:        l.LeaveType,
+			SourceProposalID: sourceProposalID,
+			FiledBy:          filedBy,
+			CreatedAt:        l.CreatedAt.Time,
 		}
 	}
 	return result, nil
@@ -230,7 +303,7 @@ func (db *DB) UpdateLeaveRecord(ctx context.Context, leaveID, memberID, startDat
 	// Verify member exists
 	_, err := db.queries.GetMemberByID(ctx, memberID)
 	if err != nil {
-		return errors.New("member not found")
+		return ErrMemberNotFound
 	}
 
 	// Parse and validate dates

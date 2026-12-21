@@ -625,8 +625,8 @@ func TestAddTeamMember_DuplicateEmail(t *testing.T) {
 	_, err = db.AddTeamMember(ctx, "Alice 2", "alice@example.com", nil)
 
 	// Assert
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "UNIQUE")
+	require.ErrorIs(t, err, ErrTeamMemberExists,
+		"a duplicate email is the caller's mistake, and the sentinel says so")
 }
 
 func TestAddTeamMember_EmptyName(t *testing.T) {

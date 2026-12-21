@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -10,6 +11,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/database/sqlc"
+	"github.com/inful/madhatter/internal/rota"
 )
 
 // enrichedLeave is the per-row payload the leave_management template
@@ -80,7 +83,13 @@ func (h *Handler) renderLeaveReportForm(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
-// validateLeaveDates validates leave date strings and their ordering.
+// validateLeaveDates validates leave date strings, their ordering and
+// their length.
+//
+// The length bound is the one the schedule generator uses: an absence
+// that runs for years is not an absence, and the engine would assign a
+// cover for every business day of it -- a request for a year of leave
+// is 260 covers, and a request for leave until 2099 is 73,000.
 func validateLeaveDates(startDate, endDate string) error {
 	const dateLayout = "2006-01-02"
 
@@ -96,6 +105,10 @@ func validateLeaveDates(startDate, endDate string) error {
 
 	if endTime.Before(startTime) {
 		return errors.New("end_date must be on or after start_date")
+	}
+
+	if endTime.Sub(startTime) > rota.MaxScheduleRangeDays*24*time.Hour {
+		return fmt.Errorf("the leave is too long — at most %d days", rota.MaxScheduleRangeDays)
 	}
 
 	return nil
@@ -211,17 +224,10 @@ func (h *Handler) loadLeaveRowsForScope(ctx context.Context, scopeMemberID strin
 	if scopeMemberID == "" {
 		return h.db.GetLeaveRecords(ctx)
 	}
-	all, err := h.db.GetLeaveRecords(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := all[:0:0]
-	for i := range all {
-		if all[i].MemberID == scopeMemberID {
-			out = append(out, all[i])
-		}
-	}
-	return out, nil
+	// The query is scoped, not filtered in Go: the page loaded every
+	// leave row in the table and dropped the ones that were not the
+	// caller's, so a member's own page read the whole history.
+	return h.db.GetLeaveRecordsByMember(ctx, scopeMemberID)
 }
 
 // enrichLeavesWithNames joins the leave rows with their member
@@ -254,29 +260,15 @@ func (h *Handler) handleLeaveEdit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Authorize FIRST: only the leave's owner or an admin may edit.
-	// Loading the existing row here means the ownership check
-	// happens before any form parsing or DB write, so a non-admin
-	// poking at the URL never touches a row they don't own.
-	//
-	// A missing session is a hard 401: the safeRequireAuth
-	// middleware guarantees a user in production; this is defense in
-	// depth against middleware bypass or future refactors.
-	user, ok := auth.GetUserFromContext(ctx)
-	if !ok || user == nil {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	// The ownership check happens on the loaded row, before any form
+	// parsing or DB write, so a non-admin poking at the URL never
+	// touches a row they don't own.
+	existing, user, ok := h.loadLeaveForMutation(w, r, leaveID, "edit")
+	if !ok {
 		return
 	}
 	isAdmin := auth.IsAdminSession(user)
 	selfMemberID := h.resolveMemberID(ctx, user.Email)
-	existing, err := h.db.GetLeaveByID(ctx, leaveID)
-	if err != nil {
-		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
-		return
-	}
-	if !canMutateLeave(selfMemberID, existing.MemberID, isAdmin) {
-		http.Error(w, "you can only edit your own leave records", http.StatusForbidden)
-		return
-	}
 
 	// Parse and validate the form body.
 	memberID, startDate, endDate, leaveType, ok := parseLeaveEditForm(w, r, isAdmin, selfMemberID, existing.LeaveType)
@@ -393,23 +385,7 @@ func (h *Handler) handleLeaveDelete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Authorize FIRST: only the leave's owner or an admin may delete.
-	// A missing session is a hard 401: the safeRequireAuth
-	// middleware guarantees a user in production; this is defense in
-	// depth against middleware bypass or future refactors.
-	user, ok := auth.GetUserFromContext(ctx)
-	if !ok || user == nil {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	isAdmin := auth.IsAdminSession(user)
-	selfMemberID := h.resolveMemberID(ctx, user.Email)
-	existing, err := h.db.GetLeaveByID(ctx, leaveID)
-	if err != nil {
-		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
-		return
-	}
-	if !canMutateLeave(selfMemberID, existing.MemberID, isAdmin) {
-		http.Error(w, "you can only delete your own leave records", http.StatusForbidden)
+	if _, _, ok := h.loadLeaveForMutation(w, r, leaveID, "delete"); !ok {
 		return
 	}
 
@@ -419,6 +395,45 @@ func (h *Handler) handleLeaveDelete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	http.Redirect(w, r, "/leave/manage", http.StatusSeeOther)
+}
+
+// loadLeaveForMutation loads the leave row and checks that the
+// session may change it.
+//
+// The ownership check happens on the loaded row, before any form
+// parsing or DB write, so a non-admin poking at the URL never touches
+// a row they don't own. A missing session is a hard 401 (the
+// safeRequireAuth middleware guarantees a user in production; this is
+// defense in depth against middleware bypass or future refactors), a
+// leave that is not there is a 404, and someone else's row is a 403.
+//
+// The action names the verb in the refusal message, so the reader
+// knows which action was refused.
+func (h *Handler) loadLeaveForMutation(w http.ResponseWriter, r *http.Request, leaveID, action string) (*database.LeaveRecord, *sqlc.GetSessionByTokenRow, bool) {
+	ctx := r.Context()
+	user, ok := auth.GetUserFromContext(ctx)
+	if !ok || user == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return nil, nil, false
+	}
+
+	existing, err := h.db.GetLeaveByID(ctx, leaveID)
+	if err != nil {
+		// A leave that is not there is a 404, not a server fault.
+		if errors.Is(err, database.ErrLeaveNotFound) {
+			http.Error(w, "leave record not found", http.StatusNotFound)
+			return nil, nil, false
+		}
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+		return nil, nil, false
+	}
+
+	selfMemberID := h.resolveMemberID(ctx, user.Email)
+	if !canMutateLeave(selfMemberID, existing.MemberID, auth.IsAdminSession(user)) {
+		http.Error(w, "you can only "+action+" your own leave records", http.StatusForbidden)
+		return nil, nil, false
+	}
+	return existing, user, true
 }
 
 // canMutateLeave reports whether the session member (sessionMemberID)
@@ -511,10 +526,10 @@ func (h *Handler) handleLeaveReportSickPost(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	leaveID, err := h.db.CreateLeaveRecord(ctx, memberID, today, today, database.LeaveTypeLeave)
+	leaveID, err := h.db.CreateLeaveRecord(ctx, memberID, today, today, database.LeaveTypeLeave, user.UserID)
 	if err != nil {
 		h.renderLeaveReportSickForm(w, r, data, sickLeaveFormValues{
-			ErrMsg:   err.Error(),
+			ErrMsg:   sickLeaveMessage(err),
 			MemberID: memberID,
 			Today:    today,
 		})
@@ -527,6 +542,20 @@ func (h *Handler) handleLeaveReportSickPost(w http.ResponseWriter, r *http.Reque
 	}
 
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// sickLeaveMessage maps the failure of the sick-leave write onto the
+// message the form shows.
+//
+// The raw error would put the database's own words on the page, which
+// tells the reader the schema and nothing about what to do next.
+func sickLeaveMessage(err error) string {
+	switch {
+	case errors.Is(err, database.ErrMemberNotFound):
+		return "The team member is not on file."
+	default:
+		return "The absence could not be recorded — please try again."
+	}
 }
 
 // ensureSickLeaveWritable validates a sick-leave POST body end-to-end
@@ -564,7 +593,7 @@ func (h *Handler) ensureSickLeaveWritable(w http.ResponseWriter, r *http.Request
 	dup, err := h.hasSickLeaveDuplicate(ctx, memberID, today)
 	if err != nil {
 		h.renderLeaveReportSickForm(w, r, data, sickLeaveFormValues{
-			ErrMsg: err.Error(), MemberID: memberID, Today: today,
+			ErrMsg: sickLeaveMessage(err), MemberID: memberID, Today: today,
 		})
 		return false
 	}

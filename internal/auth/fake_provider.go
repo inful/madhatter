@@ -166,10 +166,12 @@ func (h *FakeCallbackHandler) HandleLogin(w http.ResponseWriter, r *http.Request
 	// proxy gets the same protection as a real OAuth initiation.
 	secure := IsSecureRequest(r)
 
-	// Set state cookie (required for callback validation)
+	// Set state cookie (required for callback validation). The value
+	// carries the provider next to the token, exactly as the
+	// production login does — the callback compares the two.
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124 false positive: cookie has all required security attributes (HttpOnly, Secure, SameSite); gosec source analysis cannot see through AddCookie call site
 		Name:     "oauth_state",
-		Value:    randomState,
+		Value:    oauthStateCookieValue("fake", randomState),
 		Path:     "/auth/callback",
 		MaxAge:   oAuthStateCookieMaxAge,
 		HttpOnly: true,

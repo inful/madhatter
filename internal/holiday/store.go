@@ -131,7 +131,14 @@ func (s *Store) GetUpcomingHolidays(daysAhead int) []Holiday {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	now := time.Now()
+	// The app's day is the UTC day: the holiday dates are stored as
+	// plain dates against UTC midnights, and the rota, the WFH
+	// service and the database's own date('now') all work in UTC. The
+	// local clock made today's holiday fail the comparison below: the
+	// date parses to midnight UTC, which is before any "now" on the
+	// same day, so the holiday the team is currently on was never
+	// listed as upcoming.
+	now := time.Now().UTC()
 	endDate := now.AddDate(0, 0, daysAhead)
 
 	var result []Holiday

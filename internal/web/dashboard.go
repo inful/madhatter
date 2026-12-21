@@ -23,8 +23,30 @@ import (
 //  4. loadPendingSwapCount, canReportWFHToday — small banners.
 func (h *Handler) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+
+	// The dashboard is the roster, the rota, the leave list and the
+	// presence snapshot. It is served to a signed-in member only.
+	//
+	// A deployment with no OAuth provider configured still runs — the
+	// read-only pages stay reachable — but it must not publish the
+	// team to an anonymous visitor. The sibling case (a provider
+	// configured but broken) refuses to start for exactly this
+	// reason: "the alternative is serving the rota, the team names
+	// and the birthdays to an anonymous visitor".
+	if _, ok := auth.GetUserFromContext(ctx); !ok {
+		httpError(w, r, http.StatusServiceUnavailable,
+			"Authentication is not configured on this server, so the rota is not published. "+
+				"See AUTH_SETUP.md to set up an OAuth provider.", nil)
+		return
+	}
+
 	data := map[string]any{
-		"Today":    time.Now().Format("Monday, Jan 2, 2006"),
+		// The app's day is the UTC day: every date on this page —
+		// the rota columns, the leave dates, the matrix — is a UTC
+		// date, and the heading was the one place that read the
+		// server's local clock. On a server in another timezone the
+		// heading named a day the rota column did not.
+		"Today":    time.Now().UTC().Format("Monday, Jan 2, 2006"),
 		"Template": "dashboard",
 	}
 
@@ -136,14 +158,13 @@ func (h *Handler) applyDashboardFlashKind(data map[string]any, f *Flash) {
 		applySwapRequestedFlash(data, f)
 	case FlashKindReportWFHRequested:
 		applyWFHRequestedFlash(data, f)
-	case FlashKindPurgeWFHPeriods, FlashKindMarkAdminWFH:
-		// Admin-only surfaces; the /admin/wfh page consumes these
-		// directly via applyPurgeFlash / applyMarkFlash, so the
-		// dashboard doesn't need to surface them.
-	case FlashKindLeaveProposalApproved, FlashKindLeaveProposalDenied, FlashKindLeaveProposalCancelled:
-		// The leave pages consume these directly: the outcome of a
-		// decision lands on /admin/leave/queue, and a withdrawal on
-		// /leave/manage.
+	case FlashKindPurgeWFHPeriods, FlashKindMarkAdminWFH,
+		FlashKindLeaveProposalApproved, FlashKindLeaveProposalDenied, FlashKindLeaveProposalCancelled,
+		FlashKindWFHReassign, FlashKindWFHSwap:
+		// The kinds other pages consume: the purge and the admin WFH
+		// actions on /admin/wfh, the leave decisions on
+		// /admin/leave/queue, the withdrawal on /leave/manage, and
+		// the WFH swap outcomes on /wfh and /wfh/swap/inbox.
 	}
 }
 

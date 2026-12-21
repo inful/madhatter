@@ -22,6 +22,10 @@ import (
 // safeRequireAdmin middleware on the route group guards the
 // endpoint; the handler itself assumes the caller is admin.
 func (h *Handler) handleWFHAdminReassign(w http.ResponseWriter, r *http.Request) {
+	if !h.requireAdminSession(w, r) {
+		return
+	}
+
 	ctx := r.Context()
 	id := chi.URLParam(r, "id")
 
@@ -31,7 +35,11 @@ func (h *Handler) handleWFHAdminReassign(w http.ResponseWriter, r *http.Request)
 	}
 	replacementID := r.FormValue("replacement_member_id")
 	if replacementID == "" {
-		http.Redirect(w, r, "/admin/wfh?flash=reassign_missing", http.StatusSeeOther)
+		SetFlash(w, r, "/admin/wfh", Flash{
+			Kind:   FlashKindWFHReassign,
+			Status: "missing",
+			Reason: "Pick the member who takes the day.",
+		})
 		return
 	}
 
@@ -40,7 +48,11 @@ func (h *Handler) handleWFHAdminReassign(w http.ResponseWriter, r *http.Request)
 	newID, err := h.wfhService.AdminReassignWFH(ctx, id, replacementID, user.UserID, user.Name)
 	if err != nil {
 		slog.ErrorContext(ctx, "admin reassign failed", "id", id, "replacement", replacementID, "error", err)
-		http.Redirect(w, r, "/admin/wfh?flash=reassign_error", http.StatusSeeOther)
+		SetFlash(w, r, "/admin/wfh", Flash{
+			Kind:   FlashKindWFHReassign,
+			Status: "error",
+			Reason: "The day could not be reassigned.",
+		})
 		return
 	}
 	_ = newID // currently unused at the handler level — the notifier fires inside the service
@@ -61,7 +73,11 @@ func (h *Handler) handleWFHAdminReassign(w http.ResponseWriter, r *http.Request)
 		ActorName:  user.Name + " (reassign)",
 	})
 
-	http.Redirect(w, r, "/admin/wfh?flash=reassigned", http.StatusSeeOther)
+	SetFlash(w, r, "/admin/wfh", Flash{
+		Kind:   FlashKindWFHReassign,
+		Status: "ok",
+		Reason: "The day was reassigned.",
+	})
 }
 
 // handleWFHSwapForm serves the swap-request form for an
@@ -180,7 +196,11 @@ func (h *Handler) handleWFHSwapCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if existing, _ := h.db.GetPendingWFHSwapForRequesterRow(ctx, id); existing != nil {
-		http.Redirect(w, r, "/wfh?flash=swap_exists", http.StatusSeeOther)
+		SetFlash(w, r, "/wfh", Flash{
+			Kind:   FlashKindWFHSwap,
+			Status: "exists",
+			Reason: "This request already has a pending swap.",
+		})
 		return
 	}
 
@@ -197,8 +217,7 @@ func (h *Handler) handleWFHSwapCreate(w http.ResponseWriter, r *http.Request) {
 
 	swapID, err := h.db.CreateWFHAssignmentSwap(ctx, id, targetID, wfh.Date)
 	if err != nil {
-		slog.ErrorContext(ctx, "create swap failed", "error", err)
-		http.Error(w, "Failed to create swap", http.StatusInternalServerError)
+		writeSwapCreateError(w, r, err)
 		return
 	}
 
@@ -220,7 +239,31 @@ func (h *Handler) handleWFHSwapCreate(w http.ResponseWriter, r *http.Request) {
 		ActorName:         user.Name,
 	})
 
-	http.Redirect(w, r, "/wfh?flash=swap_requested", http.StatusSeeOther)
+	SetFlash(w, r, "/wfh", Flash{
+		Kind:   FlashKindWFHSwap,
+		Status: "requested",
+		Reason: "Your swap request was sent.",
+	})
+}
+
+// writeSwapCreateError maps the failure of the swap insert onto the
+// response.
+//
+// A second swap for the same request is refused by the unique index
+// on the pending swaps: the check above and the insert are not one
+// step, so two requests that arrive together can both pass the check.
+// The loser is told the same thing the check would have told it.
+func writeSwapCreateError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, database.ErrWFHSwapExists) {
+		SetFlash(w, r, "/wfh", Flash{
+			Kind:   FlashKindWFHSwap,
+			Status: "exists",
+			Reason: "This request already has a pending swap.",
+		})
+		return
+	}
+	slog.ErrorContext(r.Context(), "create swap failed", "error", err)
+	http.Error(w, "Failed to create swap", http.StatusInternalServerError)
 }
 
 // writeSwapCreateValidationError maps the sentinel errors
@@ -319,6 +362,10 @@ func (h *Handler) handleWFHSwapInbox(w http.ResponseWriter, r *http.Request) {
 	data := h.wfhBaseData(r, "wfh_swap_inbox")
 	data["PendingSwaps"] = enriched
 
+	// The outcome of the last action on this page: a swap was
+	// accepted or rejected.
+	applyOutcomeFlash(r, data)
+
 	if err := h.tmpl.ExecuteTemplate(w, "wfh_swap_inbox.html", data); err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 	}
@@ -335,14 +382,14 @@ func (h *Handler) handleWFHSwapInbox(w http.ResponseWriter, r *http.Request) {
 // gave away, the target got nothing, and the dashboard showed a
 // member away on a day somebody else believed they had.
 func (h *Handler) handleWFHSwapAccept(w http.ResponseWriter, r *http.Request) {
-	h.transitionWFHSwap(w, r, "accepted", "/wfh/swap/inbox?flash=swap_accepted")
+	h.transitionWFHSwap(w, r, "accepted", "/wfh/swap/inbox")
 }
 
 // handleWFHSwapReject is the target's reject button.
 // POST /wfh/swap/{swapId}/reject. Just flips the status; no
 // WFH mutations.
 func (h *Handler) handleWFHSwapReject(w http.ResponseWriter, r *http.Request) {
-	h.transitionWFHSwap(w, r, "rejected", "/wfh/swap/inbox?flash=swap_rejected")
+	h.transitionWFHSwap(w, r, "rejected", "/wfh/swap/inbox")
 }
 
 // handleWFHSwapCancel is the requester's cancel button (also
@@ -412,7 +459,11 @@ func (h *Handler) handleWFHSwapCancel(w http.ResponseWriter, r *http.Request) {
 		ActorName:         user.Name,
 	})
 
-	http.Redirect(w, r, "/wfh?flash=swap_cancelled", http.StatusSeeOther)
+	SetFlash(w, r, "/wfh", Flash{
+		Kind:   FlashKindWFHSwap,
+		Status: "cancelled",
+		Reason: "The swap request was withdrawn.",
+	})
 }
 
 // transitionWFHSwap is the shared handler for accept / reject.
@@ -468,7 +519,26 @@ func (h *Handler) transitionWFHSwap(w http.ResponseWriter, r *http.Request, newS
 
 	fireSwapTransitionEvent(ctx, h, swap, newStatus, user.Name)
 
-	http.Redirect(w, r, redirectOnSuccess, http.StatusSeeOther)
+	SetFlash(w, r, redirectOnSuccess, Flash{
+		Kind:   FlashKindWFHSwap,
+		Status: string(newStatus),
+		Reason: wfhSwapOutcomeMessage(newStatus),
+	})
+}
+
+// wfhSwapOutcomeMessage is the message the page shows after a swap
+// was decided.
+func wfhSwapOutcomeMessage(status database.WFHSwapStatus) string {
+	switch status {
+	case database.WFHSwapStatusAccepted:
+		return "The swap was accepted."
+	case database.WFHSwapStatusRejected:
+		return "The swap was rejected."
+	case database.WFHSwapStatusPending, database.WFHSwapStatusCancelled:
+		return "The swap was updated."
+	default:
+		return "The swap was updated."
+	}
 }
 
 // writeSwapAcceptError maps the failures of a swap acceptance to

@@ -311,6 +311,42 @@ func TestApproveLeaveProposal_WithdrawsConflictingWFH(t *testing.T) {
 		"the conflicting WFH day must be withdrawn so the floor holds")
 }
 
+// TestDenyLeaveProposal_RefusesAnOverlongReason pins the length
+// bound on a denial reason.
+//
+// The reason goes into the database and into the email the proposer
+// reads: a megabyte of text in an email is not a reason, it is a way
+// to fill the outbox.
+func TestDenyLeaveProposal_RefusesAnOverlongReason(t *testing.T) {
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	proposalID := createTestProposal(t, db, aliceID, start, start)
+
+	form := url.Values{}
+	form.Set("denial_reason", strings.Repeat("x", maxDenialReasonLength+1))
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/leave/proposals/"+proposalID+"/deny", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req = withChiParam(req, proposalID)
+	req = withUser(req, "admin@example.com", "Admin", true)
+	rr := httptest.NewRecorder()
+	h.handleLeaveProposalDeny(rr, req)
+
+	require.Equal(t, http.StatusBadRequest, rr.Code, "body=%s", rr.Body.String())
+
+	// The request is still waiting for a decision.
+	proposal, err := db.GetLeaveProposal(ctx, proposalID)
+	require.NoError(t, err)
+	require.Equal(t, database.LeaveProposalStatusProposed, proposal.Status)
+	require.Empty(t, proposal.DenialReason)
+}
+
 func TestDenyLeaveProposal_StoresReason(t *testing.T) {
 	// Arrange
 	ctx := context.Background()

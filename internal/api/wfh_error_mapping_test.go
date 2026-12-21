@@ -67,7 +67,7 @@ func TestWFHDomainToHumaError_KnownSentinels(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			out := wfhDomainToHumaError(tc.err)
+			out := wfhDomainToHumaError(t.Context(), tc.err)
 
 			assert.Equal(t, tc.wantStatus, statusOf(t, out), "status for %s", tc.name)
 			assert.Contains(t, out.Error(), tc.wantMsg, "message for %s", tc.name)
@@ -84,20 +84,22 @@ func TestWFHDomainToHumaError_WrappedSentinel(t *testing.T) {
 
 	wrapped := fmt.Errorf("updateWFHRequest: %w", database.ErrWFHNotOwner)
 
-	out := wfhDomainToHumaError(wrapped)
+	out := wfhDomainToHumaError(t.Context(), wrapped)
 	assert.Equal(t, 403, statusOf(t, out), "wrapped sentinel must unwrap to its mapped status")
 	assert.Contains(t, out.Error(), "You can only modify your own WFH requests.")
 }
 
 // TestWFHDomainToHumaError_UnknownError ensures non-WFH errors return a
 // generic 500. The api must not leak database/sql/transport-level detail
-// into the top-level message; the wrapped err is preserved in huma's
-// Errors array so structured logs still surface the cause.
+// into the top-level message — and, since the F3 hardening, not into the
+// body either: huma puts a variadic error into the Errors array, so the
+// raw cause was reaching every caller. The cause is logged server-side
+// instead, and the body carries the message alone.
 func TestWFHDomainToHumaError_UnknownError(t *testing.T) {
 	t.Parallel()
 
 	raw := errors.New("connection refused")
-	out := wfhDomainToHumaError(raw)
+	out := wfhDomainToHumaError(t.Context(), raw)
 
 	assert.Equal(t, 500, statusOf(t, out), "unknown error must map to a 500")
 	assert.Contains(t, out.Error(), "An unexpected error occurred")
@@ -107,8 +109,8 @@ func TestWFHDomainToHumaError_UnknownError(t *testing.T) {
 	// a plain error fails this test instead of silently dropping the
 	// cause.
 	model := modelOf(t, out)
-	require.NotEmpty(t, model.Errors, "the wrapped err must be retained for structured logs")
-	assert.Contains(t, model.Errors[0].Message, "connection refused")
+	require.Empty(t, model.Errors,
+		"the raw error must not reach the response body")
 }
 
 // TestWFHDomainToHumaError_Nil confirms nil input doesn't panic and
@@ -117,6 +119,6 @@ func TestWFHDomainToHumaError_UnknownError(t *testing.T) {
 func TestWFHDomainToHumaError_Nil(t *testing.T) {
 	t.Parallel()
 
-	out := wfhDomainToHumaError(nil)
+	out := wfhDomainToHumaError(t.Context(), nil)
 	assert.Equal(t, 500, statusOf(t, out), "nil must take the 500 branch")
 }

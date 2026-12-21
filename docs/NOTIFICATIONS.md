@@ -62,9 +62,14 @@ Key properties:
   `NOTIFY_OUTBOX_MAX_ATTEMPTS` times, then marked `dead`.
 - **One row per (event, recipient, channel).** Per-channel retry
   semantics stay clean and partial fan-out failures don't lose work.
-- **A delivered message is never sent twice.** When the row cannot be
-  marked as sent (a locked database is the usual cause), the worker
-  remembers the delivery and retries only the bookkeeping.
+- **A delivered message is not sent twice within one run of the
+  server.** When the row cannot be marked as sent (a locked database
+  is the usual cause), the worker remembers the delivery and retries
+  only the bookkeeping. The memory of that delivery lives in the
+  worker's memory, so it does not survive a restart: if the process
+  dies between the SMTP accept and the bookkeeping, the row is due
+  again when its lease expires and the message goes out a second
+  time. The lease delays the duplicate; it does not prevent it.
 
 ## Configuration
 
@@ -117,12 +122,20 @@ The flow:
    only auth there and there is no session to forge.
    `/unsubscribe/resume` is a state change (it re-enables the
    notifications) and keeps its CSRF protection.
-3. The `/unsubscribe` handler verifies the HMAC, sets
-   `notification_preferences.email_enabled = 0`, and renders a
-   small confirmation page. Invalid tokens, missing tokens, and
-   tokens for deleted members all show the same
-   "link no longer valid" page so attackers can't tell signatures
-   from typos.
+3. The `/unsubscribe` handler verifies the HMAC. A GET renders a
+   confirmation page and changes nothing; the write happens on the
+   POST, which sets `notification_preferences.email_enabled = 0`
+   and renders the "you have been unsubscribed" page. The GET/POST
+   split matters: Outlook Safe Links and Gmail's scanner fetch every
+   URL in a message before the user clicks it, so a GET that wrote
+   unsubscribed the member with no click and no notice — and anyone
+   who could read the mail (a shared mailbox, a forwarded message,
+   an archive) could do the same.
+   The confirmation page's button POSTs to the same path, so the
+   member stays in control of the one click.
+   Invalid tokens, missing tokens, and tokens for deleted members
+   all show the same "link no longer valid" page so attackers can't
+   tell signatures from typos.
 4. `ChannelNotifier` consults `notification_preferences` on every
    dispatch. A disabled member is silently skipped (no outbox
    row written, no channel call). A transient DB blip on the

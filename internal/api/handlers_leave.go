@@ -96,7 +96,7 @@ func (s *Server) handleReportLeave(ctx context.Context, input *ReportLeaveInput)
 		Status:    database.LeaveProposalStatusProposed,
 	})
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to create the leave request", err)
+		return nil, internalError(ctx, "Failed to create the leave request", err)
 	}
 
 	resp := &ReportLeaveOutput{}
@@ -113,7 +113,7 @@ func (s *Server) handleReportLeave(ctx context.Context, input *ReportLeaveInput)
 func (s *Server) checkLeaveProposalOverlap(ctx context.Context, memberID, startDate, endDate string) error {
 	overlap, err := s.db.HasOverlappingLeave(ctx, memberID, startDate, endDate)
 	if err != nil {
-		return huma.Error500InternalServerError("Failed to check for overlapping leave", err)
+		return internalError(ctx, "Failed to check for overlapping leave", err)
 	}
 	if overlap {
 		return huma.Error409Conflict("These dates overlap existing leave")
@@ -121,7 +121,7 @@ func (s *Server) checkLeaveProposalOverlap(ctx context.Context, memberID, startD
 
 	overlap, err = s.db.HasOverlappingLeaveProposal(ctx, memberID, startDate, endDate)
 	if err != nil {
-		return huma.Error500InternalServerError("Failed to check for overlapping requests", err)
+		return internalError(ctx, "Failed to check for overlapping requests", err)
 	}
 	if overlap {
 		return huma.Error409Conflict("These dates overlap a leave request that is already open")
@@ -190,7 +190,7 @@ func (s *Server) handleListLeave(ctx context.Context, input *struct{}) (*ListLea
 	// would need to filter by member_id or team membership.
 	leaveRecords, err := s.db.GetLeaveRecords(ctx)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to get leave records", err)
+		return nil, internalError(ctx, "Failed to get leave records", err)
 	}
 
 	resp := &ListLeaveOutput{}
@@ -234,7 +234,11 @@ func (s *Server) handleUpdateLeave(ctx context.Context, input *UpdateLeaveInput)
 	// Preserve the existing status — it is managed by the scheduling engine.
 	existing, err := s.db.GetLeaveByID(ctx, input.ID)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to fetch leave record", err)
+		// A leave that is not there is a 404, not a server fault.
+		if errors.Is(err, database.ErrLeaveNotFound) {
+			return nil, huma.Error404NotFound("Leave record not found")
+		}
+		return nil, internalError(ctx, "Failed to fetch leave record", err)
 	}
 
 	// The dates the leave has now, before the edit moves it: the
@@ -247,20 +251,20 @@ func (s *Server) handleUpdateLeave(ctx context.Context, input *UpdateLeaveInput)
 	// overlaps itself.
 	overlap, err := s.db.HasOverlappingLeaveExcluding(ctx, input.Body.MemberID, input.Body.StartDate, input.Body.EndDate, input.ID)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to check for overlapping leave", err)
+		return nil, internalError(ctx, "Failed to check for overlapping leave", err)
 	}
 	if overlap {
 		return nil, huma.Error409Conflict("These dates overlap existing leave")
 	}
 
 	if err := s.db.UpdateLeaveRecord(ctx, input.ID, input.Body.MemberID, input.Body.StartDate, input.Body.EndDate, existing.Status, normalizeLeaveType(input.Body.LeaveType)); err != nil {
-		return nil, huma.Error500InternalServerError("Failed to update leave record", err)
+		return nil, internalError(ctx, "Failed to update leave record", err)
 	}
 
 	// Update schedule after modification
 	maintenance := s.newScheduleMaintenance()
 	if err := maintenance.HandleLeaveEdit(ctx, input.ID, oldStartDate, oldEndDate); err != nil {
-		return nil, huma.Error500InternalServerError("Failed to update schedule", err)
+		return nil, internalError(ctx, "Failed to update schedule", err)
 	}
 
 	resp := &UpdateLeaveOutput{}
@@ -297,7 +301,7 @@ func (s *Server) handleDeleteLeave(ctx context.Context, input *DeleteLeaveInput)
 
 	maintenance := s.newScheduleMaintenance()
 	if err := maintenance.HandleLeaveDelete(ctx, input.ID); err != nil {
-		return nil, huma.Error500InternalServerError("Failed to delete leave record", err)
+		return nil, internalError(ctx, "Failed to delete leave record", err)
 	}
 
 	resp := &DeleteLeaveOutput{}

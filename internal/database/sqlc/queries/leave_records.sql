@@ -1,9 +1,9 @@
 -- name: CreateLeaveRecord :execresult
-INSERT INTO leave_records (id, member_id, start_date, end_date, status, leave_type, source_proposal_id)
-VALUES (?, ?, ?, ?, 'pending', ?, ?);
+INSERT INTO leave_records (id, member_id, start_date, end_date, status, leave_type, source_proposal_id, filed_by)
+VALUES (?, ?, ?, ?, 'pending', ?, ?, ?);
 
 -- name: GetLeaveByDate :many
-SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, filed_by, created_at
 FROM leave_records
 WHERE ? >= start_date AND ? <= end_date AND status != 'completed';
 
@@ -13,14 +13,24 @@ SET status = ?
 WHERE id = ?;
 
 -- name: GetLeaveByID :one
-SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, filed_by, created_at
 FROM leave_records
 WHERE id = ?;
 
 -- name: GetLeaveRecords :many
-SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, filed_by, created_at
 FROM leave_records
 WHERE (status = ? OR ? = '')
+ORDER BY start_date DESC;
+
+-- One member's leave records. The member-scoped pages read the whole
+-- table and filtered it in Go, which cost a full scan on every page
+-- load.
+--
+-- name: GetLeaveRecordsByMember :many
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, filed_by, created_at
+FROM leave_records
+WHERE member_id = ?
 ORDER BY start_date DESC;
 
 -- name: UpdateLeaveRecord :exec
@@ -41,7 +51,7 @@ WHERE end_date < ?;
 -- appear, which silently swaps "range start" and "range end".
 --
 -- name: GetLeaveRecordsInRange :many
-SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, filed_by, created_at
 FROM leave_records
 WHERE start_date <= @end_date AND end_date >= @start_date
   AND status != 'completed'
@@ -54,7 +64,7 @@ ORDER BY start_date;
 -- reconciler asks whether the original member was away on the day of
 -- a cover, and an index without the finished absences judged that
 -- cover stale and deleted it.
-SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, filed_by, created_at
 FROM leave_records
 WHERE start_date <= @end_date AND end_date >= @start_date
 ORDER BY start_date;

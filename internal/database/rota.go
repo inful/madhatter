@@ -21,7 +21,7 @@ func (db *DB) CreateRotaAssignment(ctx context.Context, date, memberID string, i
 	// Verify member exists
 	_, err := db.queries.GetMemberByID(ctx, memberID)
 	if err != nil {
-		return "", errors.New("member not found")
+		return "", ErrMemberNotFound
 	}
 
 	id := uuid.New().String()
@@ -259,6 +259,36 @@ func (db *DB) DeleteAssignmentsInRange(ctx context.Context, startDate, endDate s
 	}
 
 	return db.queries.DeleteAssignmentsByDateRange(ctx, params)
+}
+
+// PruneAssignmentsBefore deletes the assignments dated before the
+// cutoff.
+//
+// The rota table grows by two rows per business day — the original
+// and its cover — and nothing removed them, so a long-lived
+// installation grew without bound. The cutoff is the same horizon the
+// leave records use (leaveRetentionDays): the rota is a rolling
+// window, so the older rows are history the app no longer reads.
+//
+// The delete goes through DeleteAssignmentsInRange, which deletes
+// covers and originals together: a cover and the original it covers
+// share a date, so one range removes both, and the self-reference
+// (ON DELETE SET NULL) never fires on a row that survives.
+func (db *DB) PruneAssignmentsBefore(ctx context.Context, cutoff string) error {
+	return db.DeleteAssignmentsInRange(ctx, "1970-01-01", cutoff)
+}
+
+// PruneOldAssignments removes the assignments older than the leave
+// retention window.
+//
+// The rota table grows by two rows per business day — the original
+// and its cover — and nothing removed them, so a long-lived
+// installation grew without bound. The cutoff is the same horizon the
+// leave records use: the rota is a rolling window, so the older rows
+// are history the app no longer reads.
+func (db *DB) PruneOldAssignments(ctx context.Context) error {
+	cutoff := time.Now().UTC().Truncate(hoursPerDay*time.Hour).AddDate(0, 0, -leaveRetentionDays)
+	return db.PruneAssignmentsBefore(ctx, cutoff.Format("2006-01-02"))
 }
 
 // GetAssignmentByID returns a single RotaAssignment by its ID.

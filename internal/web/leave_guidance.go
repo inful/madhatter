@@ -2,12 +2,37 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/dates"
 )
+
+// errGuidanceRangeOutOfBounds is returned when the requested range
+// falls outside the window the guidance may walk.
+//
+// The range arrives in a query string on a GET, so it is untrusted
+// input: /leave/impact?start_date=0001-01-01&end_date=9999-12-31 is
+// two and a half million business days, and the walk rebuilds the
+// team's presence for every one of them. The error is an ordinary
+// error, not a crash: the caller shows nothing and carries on.
+var errGuidanceRangeOutOfBounds = errors.New("the requested date range is outside the planning window")
+
+// guidanceDaysCapacity is how many days the guidance slice is sized
+// for: a request covers a fortnight of working days at most, and the
+// slice grows anyway.
+const guidanceDaysCapacity = 16
+
+// guidanceHistoryMonths is how far back the guidance may reach.
+//
+// The bound is a performance guard, not a business rule: the walk
+// covers the range day by day, so a start date in the distant past
+// turns one request into thousands of state rebuilds. A proposal
+// itself is bounded much more tightly (see leaveBackdateMonths), so
+// this bound only ever catches a hand-crafted range.
+const guidanceHistoryMonths = 60
 
 // The verdicts a day can carry. The guidance never blocks a decision —
 // it tells the admin what approving a proposal would do to the day.
@@ -70,40 +95,176 @@ func (h *Handler) buildGuidance(ctx context.Context, in GuidanceInput) ([]DayGui
 		return nil, err
 	}
 
+	// The range is clamped before anything is loaded or walked. The
+	// walk is a per-day rebuild of the team's presence, so an
+	// unbounded range is a denial of service on the server.
+	if boundsErr := h.guidanceRangeWithinBounds(start, end); boundsErr != nil {
+		return nil, boundsErr
+	}
+
+	g, err := h.newGuidanceContext(ctx, start, end)
+	if err != nil {
+		return nil, err
+	}
+	return h.guidanceFor(g, in.MemberID, start, end), nil
+}
+
+// guidanceContext holds the team's presence for a range of days and
+// the per-day states it produced.
+//
+// The approval queue asks for the guidance of every pending request.
+// Computing each request on its own meant reloading the presence and
+// rebuilding every day for every request: a queue of ten requests
+// cost ten times the work for the same days. The days are the same
+// days, so they are built once and shared.
+type guidanceContext struct {
+	members   []database.TeamMember
+	leaves    []database.LeaveRecord
+	wfh       []database.WFHRequest
+	proposals []database.LeaveProposal
+	floor     int
+	states    map[string]leaveDayStates
+}
+
+// newGuidanceContext loads the team's presence for a range of days.
+func (h *Handler) newGuidanceContext(ctx context.Context, start, end time.Time) (*guidanceContext, error) {
+	startStr := start.Format("2006-01-02")
+	endStr := end.Format("2006-01-02")
+
 	members, err := h.db.GetActiveTeamMembers(ctx)
 	if err != nil {
 		return nil, err
 	}
-	leaves, err := h.db.GetLeaveRecordsInRange(ctx, in.StartDate, in.EndDate)
+	leaves, err := h.db.GetLeaveRecordsInRange(ctx, startStr, endStr)
 	if err != nil {
 		return nil, err
 	}
-	wfhRows, err := h.db.GetApprovedWFHRequestsInRange(ctx, in.StartDate, in.EndDate)
+	wfhRows, err := h.db.GetApprovedWFHRequestsInRange(ctx, startStr, endStr)
 	if err != nil {
 		return nil, err
 	}
-	proposals, err := h.db.ListLeaveProposalsInRange(ctx, database.LeaveProposalStatusProposed, in.StartDate, in.EndDate)
+	proposals, err := h.db.ListLeaveProposalsInRange(ctx, database.LeaveProposalStatusProposed, startStr, endStr)
 	if err != nil {
 		return nil, err
 	}
 
-	floor := h.minOnsiteCount(len(members))
-	day := guidanceDayData{
-		members:     members,
-		leaves:      leaves,
-		wfh:         wfhRows,
-		proposals:   proposals,
-		evaluatedID: in.MemberID,
-	}
+	return &guidanceContext{
+		members:   members,
+		leaves:    leaves,
+		wfh:       wfhRows,
+		proposals: proposals,
+		floor:     h.minOnsiteCount(len(members)),
+		states:    make(map[string]leaveDayStates),
+	}, nil
+}
 
-	days := make([]DayGuidance, 0, len(members))
+// dayStates returns the states of one day, building them the first
+// time the day is asked for.
+func (g *guidanceContext) dayStates(dateStr string) leaveDayStates {
+	if s, ok := g.states[dateStr]; ok {
+		return s
+	}
+	s := buildLeaveDayStates(g.members, g.leaves, g.wfh, g.proposals, dateStr)
+	g.states[dateStr] = s
+	return s
+}
+
+// newQueueGuidance loads the presence for the span the queue's
+// requests cover.
+//
+// The span is the earliest start and the latest end among them: the
+// requests share their days, so one load answers for all of them.
+func (h *Handler) newQueueGuidance(ctx context.Context, proposals []database.LeaveProposal) (*guidanceContext, error) {
+	start, end, ok := queueGuidanceRange(proposals)
+	if !ok {
+		return &guidanceContext{states: make(map[string]leaveDayStates)}, nil
+	}
+	return h.newGuidanceContext(ctx, start, end)
+}
+
+// queueGuidanceRange returns the span the queue's requests cover: the
+// earliest start and the latest end among the ones that carry a
+// readable date.
+func queueGuidanceRange(proposals []database.LeaveProposal) (time.Time, time.Time, bool) {
+	var start, end time.Time
+	for i := range proposals {
+		s, err := time.Parse("2006-01-02", proposals[i].StartDate)
+		if err != nil {
+			continue
+		}
+		e, err := time.Parse("2006-01-02", proposals[i].EndDate)
+		if err != nil {
+			continue
+		}
+		if start.IsZero() || s.Before(start) {
+			start = s
+		}
+		if end.IsZero() || e.After(end) {
+			end = e
+		}
+	}
+	if start.IsZero() {
+		return time.Time{}, time.Time{}, false
+	}
+	return start, end, true
+}
+
+// guidanceForProposal computes the guidance for one request of the
+// queue.
+//
+// A request whose range falls outside the window the guidance may walk
+// gets no guidance: the guidance is advisory, so it never blocks a
+// decision, and one impossible request must not break the page.
+func (h *Handler) guidanceForProposal(g *guidanceContext, p *database.LeaveProposal) []DayGuidance {
+	start, end, err := parseGuidanceRange(p.StartDate, p.EndDate)
+	if err != nil {
+		return nil
+	}
+	if err := h.guidanceRangeWithinBounds(start, end); err != nil {
+		return nil
+	}
+	return h.guidanceFor(g, p.MemberID, start, end)
+}
+
+// guidanceFor computes the guidance for one request over its range,
+// against the shared day states.
+//
+// The request under evaluation is not one of the other pending
+// requests, so the member's own pending row is subtracted from the
+// count of the contested days.
+func (h *Handler) guidanceFor(g *guidanceContext, evaluatedID string, start, end time.Time) []DayGuidance {
+	days := make([]DayGuidance, 0, guidanceDaysCapacity)
 	for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
 		if h.isNonBusinessDay(d) {
 			continue
 		}
-		days = append(days, day.guidanceFor(d, floor))
+		days = append(days, g.guidanceFor(d, evaluatedID, g.floor))
 	}
-	return days, nil
+	return days
+}
+
+// guidanceRangeWithinBounds refuses a range that falls outside the
+// window the guidance may walk.
+//
+// The range arrives in a query string, so it is untrusted input. The
+// walk rebuilds the team's presence for every business day of it, so
+// /leave/impact?start_date=0001-01-01&end_date=9999-12-31 is two and
+// a half million rebuilds on one request. The bounds are the ones the
+// app already uses: a request may not be filed further back than the
+// history window and not further ahead than the planning horizon.
+//
+// The error is an ordinary error, not a crash: the caller shows
+// nothing and carries on.
+func (h *Handler) guidanceRangeWithinBounds(start, end time.Time) error {
+	now := time.Now().UTC()
+
+	earliest := now.AddDate(0, -guidanceHistoryMonths, 0)
+	latest := now.AddDate(0, h.leavePlanningHorizonMonths()+1, 0)
+
+	if start.Before(earliest) || end.After(latest) {
+		return errGuidanceRangeOutOfBounds
+	}
+	return nil
 }
 
 // minOnsiteCount returns the minimum on-site headcount the team keeps.
@@ -129,33 +290,23 @@ func (h *Handler) isNonBusinessDay(d time.Time) bool {
 	return isHoliday
 }
 
-// guidanceDayData holds the loaded state the per-day guidance is
-// computed from.
-type guidanceDayData struct {
-	members     []database.TeamMember
-	leaves      []database.LeaveRecord
-	wfh         []database.WFHRequest
-	proposals   []database.LeaveProposal
-	evaluatedID string
-}
-
 // guidanceFor computes the guidance for one day.
 //
 // The day states are the same ones the planning board draws, so the
 // numbers the admin decides on and the numbers the team sees agree.
-func (g guidanceDayData) guidanceFor(d time.Time, floor int) DayGuidance {
+func (g *guidanceContext) guidanceFor(d time.Time, evaluatedID string, floor int) DayGuidance {
 	dateStr := d.Format("2006-01-02")
-	day := buildLeaveDayStates(g.members, g.leaves, g.wfh, g.proposals, dateStr)
+	day := g.dayStates(dateStr)
 
 	after := day.onSite
-	if day.onSiteState(g.evaluatedID) {
+	if day.onSiteState(evaluatedID) {
 		after--
 	}
 
 	// The request under evaluation is not one of the other pending
 	// requests.
 	pendingOthers := len(day.pending)
-	if _, isPending := day.pending[g.evaluatedID]; isPending {
+	if _, isPending := day.pending[evaluatedID]; isPending {
 		pendingOthers--
 	}
 

@@ -92,8 +92,9 @@ The floor comes from the WFH configuration (`WFH_MIN_ONSITE_PERCENTAGE`,
 | `start_date`, `end_date` | the requested range, inclusive |
 | `leave_type` | `leave` or `conference` |
 | `status` | `proposed` → `approved` / `denied` / `cancelled` |
+| `created_by` | the user who filed the request (an admin can file one for another member) |
 | `decided_by`, `decided_at` | who decided it and when |
-| `denial_reason` | the admin's explanation on a decline |
+| `denial_reason` | the admin's explanation on a decline (at most 500 characters) |
 
 `leave_records.source_proposal_id` points back at the request that created the leave, so
 the audit trail survives the request being decided.
@@ -106,6 +107,11 @@ the audit trail survives the request being decided.
 
 The on-site floor is the WFH one: `WFH_MIN_ONSITE_PERCENTAGE` (default 50) and
 `WFH_MIN_ONSITE_ABSOLUTE` (default 1).
+
+A request may not run for longer than a year (`rota.MaxScheduleRangeDays`, the same bound
+the schedule generator uses). The engine assigns a cover for every working day of an
+absence, so a request that runs until 2099 is 73,000 covers: the bound is what keeps one
+form submission from becoming a year of rota work.
 
 ## Routes
 
@@ -124,8 +130,13 @@ The on-site floor is the WFH one: `WFH_MIN_ONSITE_PERCENTAGE` (default 50) and
 
 ## The requests page
 
-`/leave/requests` lists every request the team has made, newest first, with a status filter.
-It is open to everyone, because the requests page already shows the whole team's requests.
+`/leave/requests` lists the team's requests, newest first, with a status filter. It is open
+to everyone, because the requests page already shows the whole team's requests.
+
+The list starts a year back; `?from=YYYY-MM-DD` moves the window's start for older ones.
+A request that has been decided and whose absence is gone from the file is pruned with it,
+so the two histories agree about what "past" means. A request still waiting for a decision
+is kept whatever its date.
 
 One thing is deliberately not shown to everyone: the admin's reason for a decline. It was
 written for the requester, so a colleague sees the shape of the request — who, which days,

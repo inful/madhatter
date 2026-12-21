@@ -64,7 +64,7 @@ func (s *Server) handleSubscribeCalendar(ctx context.Context, input *SubscribeCa
 
 	token, err := s.db.CreateCalendarSubscription(ctx, memberID)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to create calendar subscription", err)
+		return nil, internalError(ctx, "Failed to create calendar subscription", err)
 	}
 
 	resp := &SubscribeCalendarOutput{}

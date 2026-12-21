@@ -236,7 +236,9 @@ func (h *Handler) registerRoutes() {
 		r.Get("/admin/database/restore", h.handleDatabaseRestore)
 		r.Post("/admin/database/restore", h.handleDatabaseRestorePost)
 		r.Get("/calendar/subscriptions", h.handleCalendarSubscriptions)
-		r.Post("/calendar/subscriptions", h.handleCalendarSubscriptions)
+		// The page has no POST of its own: the form on it posts to the
+		// cleanup route below. A POST on the page itself would render
+		// the page again and change nothing.
 		r.Post("/calendar/subscriptions/cleanup", h.handleCalendarSubscriptionsCleanup)
 		r.Post("/swaps/{id}/delete", h.handleSwapAdminDelete)
 		r.Get("/admin/wfh", h.handleWFHAdminPage)

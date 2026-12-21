@@ -137,6 +137,21 @@ type Querier interface {
 	DeleteExpiredSessions(ctx context.Context) error
 	DeleteHatSwap(ctx context.Context, id string) error
 	DeleteLeaveRecord(ctx context.Context, id string) error
+	// The decided requests that have outlived the absence they produced.
+	//
+	// The request history used to be kept for ever: at twenty people
+	// filing two requests a year that is forty rows a year, never
+	// removed, and the table grew without bound. The absence a request
+	// produced is deleted 90 days after it ends, so the request outlived
+	// the absence it produced and the two histories disagreed about what
+	// "past" meant.
+	//
+	// A request whose leave is still on file is kept: the leave row
+	// points at it (source_proposal_id), and deleting the request would
+	// leave the absence without its author. A request still waiting for
+	// a decision is kept whatever its date -- it is not decided.
+	//
+	DeleteOldDecidedLeaveProposals(ctx context.Context, startDate time.Time) (sql.Result, error)
 	DeleteRotaAssignment(ctx context.Context, id string) error
 	DeleteSession(ctx context.Context, token string) error
 	DeleteSignificantDate(ctx context.Context, id string) error
@@ -184,6 +199,15 @@ type Querier interface {
 	// The reconcile command uses it to spot a side that a newer swap
 	// owns: repairing that side would silently undo the newer swap.
 	GetAcceptedSwapsForAssignment(ctx context.Context, arg GetAcceptedSwapsForAssignmentParams) ([]HatSwap, error)
+	// The accepted swaps touching the given assignments, in one query.
+	//
+	// The dashboard asks for the swap behind an assignment on every
+	// swapped day of its window, and each ask was three queries: the
+	// swap, then the member names, then the assignment dates. The
+	// assignments of the window are known before the walk, so one query
+	// answers it for all of them.
+	//
+	GetAcceptedSwapsForAssignments(ctx context.Context, arg GetAcceptedSwapsForAssignmentsParams) ([]HatSwap, error)
 	GetActiveMembersWithBirthdates(ctx context.Context) ([]GetActiveMembersWithBirthdatesRow, error)
 	GetActiveTeamMembers(ctx context.Context) ([]TeamMember, error)
 	GetAllSubscriptions(ctx context.Context) ([]CalendarSubscription, error)
@@ -218,12 +242,33 @@ type Querier interface {
 	GetFutureAssignmentsForMember(ctx context.Context, memberID string) ([]GetFutureAssignmentsForMemberRow, error)
 	GetHatSwapByID(ctx context.Context, id string) (HatSwap, error)
 	GetLatestAssignmentDate(ctx context.Context) (interface{}, error)
-	GetLatestCoPresenceWithCohortA(ctx context.Context, arg GetLatestCoPresenceWithCohortAParams) ([]time.Time, error)
-	GetLatestCoPresenceWithCohortB(ctx context.Context, arg GetLatestCoPresenceWithCohortBParams) ([]time.Time, error)
+	GetLatestCoPresenceWithCohortAPerMember(ctx context.Context, arg GetLatestCoPresenceWithCohortAPerMemberParams) ([]GetLatestCoPresenceWithCohortAPerMemberRow, error)
+	// The latest day each member was co-present with someone in the
+	// cohort, for the whole team in one query.
+	//
+	// The picker scores every candidate against the cohort, and asking
+	// per candidate was two queries per candidate, per date, on every
+	// settlement tick. This answers the same question for every member at
+	// once: the caller looks the candidate up in the map.
+	//
+	// The cohort is padded to three slots (the same fixed placeholder
+	// count the per-candidate queries used), so the SQL's placeholder
+	// count does not change with the cohort's size, and an empty slot
+	// matches no row: no member id is the empty string.
+	//
+	// The last day comes back as a Julian day number, the same number
+	// the working_date comparisons use.
+	//
+	GetLatestCoPresenceWithCohortBPerMember(ctx context.Context, arg GetLatestCoPresenceWithCohortBPerMemberParams) ([]GetLatestCoPresenceWithCohortBPerMemberRow, error)
 	GetLeaveByDate(ctx context.Context, arg GetLeaveByDateParams) ([]LeaveRecord, error)
 	GetLeaveByID(ctx context.Context, id string) (LeaveRecord, error)
 	GetLeaveProposal(ctx context.Context, id string) (LeaveProposal, error)
 	GetLeaveRecords(ctx context.Context, arg GetLeaveRecordsParams) ([]LeaveRecord, error)
+	// One member's leave records. The member-scoped pages read the whole
+	// table and filtered it in Go, which cost a full scan on every page
+	// load.
+	//
+	GetLeaveRecordsByMember(ctx context.Context, memberID string) ([]LeaveRecord, error)
 	// The range queries use named parameters on purpose: with positional
 	// placeholders the two dates bind to the comparison in the order they
 	// appear, which silently swaps "range start" and "range end".
@@ -342,6 +387,16 @@ type Querier interface {
 	// The column order matches the table, so sqlc returns the shared
 	// WfhRequest model instead of a row type per query.
 	GetWFHRequestsVoluntaryInPeriod(ctx context.Context, arg GetWFHRequestsVoluntaryInPeriodParams) ([]WfhRequest, error)
+	// Whether any request exists at all. The dashboard's "has the team
+	// got going yet" check only needs to know whether there is one, and
+	// loading every proposal to find out was a full scan of a table that
+	// is never purged.
+	//
+	HasAnyLeaveProposal(ctx context.Context) (int64, error)
+	// Whether any WFH request exists at all. The dashboard's "has the
+	// team got going yet" check only needs to know whether there is one.
+	//
+	HasAnyWFHRequest(ctx context.Context) (int64, error)
 	// Whether a day already has its pairs. The backfill writes a day's
 	// pairs once; writing them again is a no-op per row, but each no-op
 	// is still its own write transaction on the single SQLite writer.

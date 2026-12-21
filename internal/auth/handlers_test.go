@@ -215,7 +215,7 @@ func TestAuthManager_HandleCallback(t *testing.T) {
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/auth/callback?code=test-code&state=test-state&provider=fake", nil)
 	req.AddCookie(&http.Cookie{ //nolint:gosec // G124 false positive: cookie has all required security attributes (HttpOnly, Secure, SameSite); gosec source analysis cannot see through AddCookie call site
 		Name:     "oauth_state",
-		Value:    state,
+		Value:    oauthStateCookieValue("fake", state),
 		Path:     "/",
 		HttpOnly: true,
 		Secure:   false,
@@ -296,7 +296,7 @@ func TestAuthManager_HandleCallback_StateMismatch(t *testing.T) {
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/auth/callback?code=test&state=wrong", nil)
 	req.AddCookie(&http.Cookie{ //nolint:gosec // G124 false positive: cookie has all required security attributes (HttpOnly, Secure, SameSite); gosec source analysis cannot see through AddCookie call site
 		Name:     "oauth_state",
-		Value:    "correct-state",
+		Value:    oauthStateCookieValue("fake", "correct-state"),
 		Path:     "/",
 		HttpOnly: true,
 		Secure:   false,
@@ -330,7 +330,7 @@ func TestAuthManager_HandleCallback_MissingProvider(t *testing.T) {
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/auth/callback?code=test&state=test", nil)
 	req.AddCookie(&http.Cookie{ //nolint:gosec // G124 false positive: cookie has all required security attributes (HttpOnly, Secure, SameSite); gosec source analysis cannot see through AddCookie call site
 		Name:     "oauth_state",
-		Value:    "test",
+		Value:    oauthStateCookieValue("fake", "test"),
 		Path:     "/",
 		HttpOnly: true,
 		Secure:   false,
@@ -370,7 +370,7 @@ func TestAuthManager_HandleCallback_MissingCode(t *testing.T) {
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/auth/callback?state=test&provider=fake", nil)
 	req.AddCookie(&http.Cookie{ //nolint:gosec // G124 false positive: cookie has all required security attributes (HttpOnly, Secure, SameSite); gosec source analysis cannot see through AddCookie call site
 		Name:     "oauth_state",
-		Value:    "test",
+		Value:    oauthStateCookieValue("fake", "test"),
 		Path:     "/",
 		HttpOnly: true,
 		Secure:   false,

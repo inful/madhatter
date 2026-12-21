@@ -58,7 +58,7 @@ func TestHandleWFHSwapAccept_MovesTheDayToTheTarget(t *testing.T) {
 	h.handleWFHSwapAccept(rr, req)
 
 	require.Equal(t, http.StatusSeeOther, rr.Code)
-	assert.Contains(t, rr.Header().Get("Location"), "swap_accepted")
+	assert.Contains(t, rr.Header().Get("Location"), "wfh_swap=accepted")
 
 	// The requester's assigned row is withdrawn.
 	requesterRow, err := db.GetWFHRequestByID(ctx, assignedID)

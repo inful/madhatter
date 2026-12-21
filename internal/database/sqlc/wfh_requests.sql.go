@@ -820,6 +820,19 @@ func (q *Queries) GetWFHRequestsVoluntaryInPeriod(ctx context.Context, arg GetWF
 	return items, nil
 }
 
+const hasAnyWFHRequest = `-- name: HasAnyWFHRequest :one
+SELECT EXISTS(SELECT 1 FROM wfh_requests)
+`
+
+// Whether any WFH request exists at all. The dashboard's "has the
+// team got going yet" check only needs to know whether there is one.
+func (q *Queries) HasAnyWFHRequest(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, hasAnyWFHRequest)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const isAdminMarkedWFH = `-- name: IsAdminMarkedWFH :one
 SELECT is_admin_marked
 FROM wfh_requests

@@ -513,6 +513,19 @@ func (db *DB) GetPendingForSettlement(ctx context.Context, cutoffDate string) ([
 	return result, nil
 }
 
+// HasAnyWFHRequest reports whether any WFH request exists at all.
+//
+// The dashboard's "has the team got going yet" check needs to know
+// whether there is one: loading every request to find out was a full
+// scan of a table that grows with the team.
+func (db *DB) HasAnyWFHRequest(ctx context.Context) (bool, error) {
+	found, err := db.queries.HasAnyWFHRequest(ctx)
+	if err != nil {
+		return false, err
+	}
+	return found != 0, nil
+}
+
 // GetAllWFHRequests returns all WFH requests ordered by date descending.
 func (db *DB) GetAllWFHRequests(ctx context.Context) ([]WFHRequest, error) {
 	rows, err := db.queries.GetAllWFHRequests(ctx)
@@ -576,7 +589,7 @@ func (db *DB) WithdrawWFHRequest(ctx context.Context, id, adminUserID string) er
 	return db.withdrawWFH(ctx, id, "", adminUserID)
 }
 
-// WithdrawAssignedWFHRequest is the admin reassign path's
+// ReassignAssignedWFH is the admin reassign path's
 // bypass for the withdraw gate. It withdraws an
 // origin='assigned' row directly, bypassing the
 // origin check in withdrawWFH. Used by Service.AdminReassignWFH
@@ -589,6 +602,77 @@ func (db *DB) WithdrawWFHRequest(ctx context.Context, id, adminUserID string) er
 // withdrawals (which use the actor's plain user ID via
 // WithdrawWFHRequest). The query layer doesn't care — it's
 // just a stored string.
+// ReassignAssignedWFH withdraws the assigned row and inserts the
+// replacement in one transaction.
+//
+// The two writes are one decision: the cap must not be short for a
+// tick, and the admin must not be told the reassign failed when it
+// half-succeeded. The sibling path — AcceptWFHAssignmentSwap —
+// wraps the same shape of mutation in a transaction, so the pattern
+// is already in the codebase.
+func (db *DB) ReassignAssignedWFH(ctx context.Context, originalRowID, replacementMemberID, actorUserID, replacementDate string, settledAt time.Time) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	q := db.GetQueries().WithTx(tx)
+
+	if withdrawErr := db.withdrawAssignedWFHRequest(ctx, q, originalRowID, actorUserID); withdrawErr != nil {
+		return withdrawErr
+	}
+
+	dateTime, err := time.Parse("2006-01-02", replacementDate)
+	if err != nil {
+		return ErrWFHInvalidDate
+	}
+	if _, err := q.CreateApprovedAssignedWFHRequest(ctx, sqlc.CreateApprovedAssignedWFHRequestParams{
+		ID:        uuid.New().String(),
+		MemberID:  replacementMemberID,
+		Date:      dateTime,
+		SettledAt: sql.NullTime{Time: settledAt, Valid: true},
+	}); err != nil {
+		if isUniqueConstraintError(err) {
+			return ErrWFHDuplicateRequest
+		}
+		return err
+	}
+
+	return tx.Commit()
+}
+
+// withdrawAssignedWFHRequest is the transactional half of
+// WithdrawAssignedWFHRequest: the same checks, against the
+// transaction's own queries.
+func (db *DB) withdrawAssignedWFHRequest(ctx context.Context, q *sqlc.Queries, id, actorUserID string) error {
+	req, err := q.GetWFHRequestByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if req.Status != WFHStatusApproved {
+		return ErrWFHNotApproved
+	}
+	// past-date guard from withdrawWFH
+	wfhDate, err := time.Parse("2006-01-02", req.Date.Format("2006-01-02"))
+	if err != nil {
+		return errors.New("invalid stored WFH date")
+	}
+	nowUTC := time.Now().UTC()
+	today := time.Date(nowUTC.Year(), nowUTC.Month(), nowUTC.Day(), 0, 0, 0, 0, time.UTC)
+	if wfhDate.UTC().Before(today) {
+		return ErrWFHDatePassed
+	}
+
+	_, err = q.UpdateWFHRequestWithdrawn(ctx, sqlc.UpdateWFHRequestWithdrawnParams{
+		WithdrawnBy: sql.NullString{String: actorUserID, Valid: true},
+		ID:          id,
+	})
+	return err
+}
+
 func (db *DB) WithdrawAssignedWFHRequest(ctx context.Context, id, actorUserID string) error {
 	req, err := db.GetWFHRequestByID(ctx, id)
 	if err != nil {

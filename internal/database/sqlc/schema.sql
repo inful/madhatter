@@ -21,15 +21,16 @@ CREATE TABLE IF NOT EXISTS team_members (
 );
 
 CREATE TABLE IF NOT EXISTS leave_records (
-    id TEXT PRIMARY KEY,
-    member_id TEXT NOT NULL,
-    start_date DATE NOT NULL,
-    end_date DATE NOT NULL,
-    cover_member_id TEXT,
-    status TEXT NOT NULL,
-    leave_type TEXT NOT NULL DEFAULT 'leave' CHECK (leave_type IN ('leave', 'conference')),
+    id               TEXT PRIMARY KEY,
+    member_id        TEXT NOT NULL,
+    start_date       DATE NOT NULL,
+    end_date         DATE NOT NULL,
+    cover_member_id  TEXT,
+    status           TEXT NOT NULL,
+    leave_type       TEXT NOT NULL DEFAULT 'leave' CHECK (leave_type IN ('leave', 'conference')),
     source_proposal_id TEXT REFERENCES leave_proposals(id) ON DELETE SET NULL,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    filed_by         TEXT,
+    created_at       DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (member_id) REFERENCES team_members(id) ON DELETE CASCADE,
     FOREIGN KEY (cover_member_id) REFERENCES team_members(id) ON DELETE SET NULL
 );
@@ -42,6 +43,7 @@ CREATE TABLE IF NOT EXISTS leave_proposals (
     end_date DATE NOT NULL,
     leave_type TEXT NOT NULL DEFAULT 'leave' CHECK (leave_type IN ('leave', 'conference')),
     status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'approved', 'denied', 'cancelled')),
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
     decided_by TEXT REFERENCES users(id) ON DELETE SET NULL,
     decided_at DATETIME,
     denial_reason TEXT,
@@ -54,6 +56,11 @@ CREATE INDEX IF NOT EXISTS idx_leave_proposals_status_date
     ON leave_proposals(status, start_date);
 CREATE INDEX IF NOT EXISTS idx_leave_proposals_member
     ON leave_proposals(member_id, start_date);
+-- The requests page lists the proposals from a date on, ordered by
+-- start_date; the two indexes above lead with a status or a member,
+-- so the query had to scan the table and sort. See migration 000037.
+CREATE INDEX IF NOT EXISTS idx_leave_proposals_start_date
+    ON leave_proposals(start_date, created_at);
 
 CREATE TABLE IF NOT EXISTS rota_assignments (
     id TEXT PRIMARY KEY,
@@ -122,10 +129,21 @@ CREATE INDEX IF NOT EXISTS idx_leave_records_date ON leave_records(start_date, e
 CREATE INDEX IF NOT EXISTS idx_rota_assignments_date ON rota_assignments(date);
 CREATE INDEX IF NOT EXISTS idx_rota_assignments_member ON rota_assignments(member_id);
 CREATE INDEX IF NOT EXISTS idx_calendar_subscriptions_token ON calendar_subscriptions(token);
+-- The stale-subscription cleanup ORs last_used_at with created_at, so
+-- neither column's index alone serves it. See migration 000037.
+CREATE INDEX IF NOT EXISTS idx_calendar_subscriptions_last_used
+    ON calendar_subscriptions(last_used_at, created_at);
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE INDEX IF NOT EXISTS idx_users_provider ON users(provider, provider_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+-- The expired-session cleanup compares expires_at through datetime(),
+-- which stops the plain index above from serving it, and the cleanup
+-- runs every 15 minutes. An expression index on the same expression
+-- can: SQLite matches the query's expression against the indexed one.
+-- See migration 000037.
+CREATE INDEX IF NOT EXISTS idx_sessions_expires_julian
+    ON sessions(datetime(expires_at));
 CREATE INDEX IF NOT EXISTS idx_oauth_tokens_user_provider ON oauth_tokens(user_id, provider);
 
 -- API Token Authentication Tables
@@ -276,6 +294,12 @@ CREATE TABLE IF NOT EXISTS notification_outbox (
 CREATE INDEX IF NOT EXISTS idx_outbox_pending_due
     ON notification_outbox(status, next_attempt_at)
     WHERE status = 'pending';
+-- The daily purge compares the created_at column through
+-- julianday(), which stops the plain index above from serving it.
+-- An expression index on the same expression can: SQLite matches the
+-- query's expression against the indexed one. See migration 000037.
+CREATE INDEX IF NOT EXISTS idx_outbox_created_julian
+    ON notification_outbox(julianday(created_at));
 
 -- Notification Preferences (per-member unsubscribe)
 CREATE TABLE IF NOT EXISTS notification_preferences (
@@ -358,6 +382,13 @@ CREATE TABLE IF NOT EXISTS wfh_co_presence (
 );
 
 CREATE INDEX IF NOT EXISTS idx_wfh_co_presence_date     ON wfh_co_presence(working_date);
+-- The prune compares working_date through julianday(), which stops
+-- the plain index above from serving it, and the prune runs on every
+-- settlement tick over a table that holds C(n,2) pairs per working
+-- day. An expression index on the same expression can: SQLite matches
+-- the query's expression against the indexed one. See migration 000037.
+CREATE INDEX IF NOT EXISTS idx_wfh_co_presence_julian_date
+    ON wfh_co_presence(julianday(working_date));
 CREATE INDEX IF NOT EXISTS idx_wfh_co_presence_member_a ON wfh_co_presence(member_id_a, working_date);
 CREATE INDEX IF NOT EXISTS idx_wfh_co_presence_member_b ON wfh_co_presence(member_id_b, working_date);
 
@@ -385,6 +416,14 @@ CREATE TABLE IF NOT EXISTS wfh_assignment_swaps (
 CREATE INDEX IF NOT EXISTS idx_wfh_assignment_swaps_target    ON wfh_assignment_swaps(target_member_id, status);
 CREATE INDEX IF NOT EXISTS idx_wfh_assignment_swaps_date      ON wfh_assignment_swaps(swap_date);
 CREATE INDEX IF NOT EXISTS idx_wfh_assignment_swaps_requester ON wfh_assignment_swaps(requester_wfh_request_id);
+-- One pending swap per assigned WFH row. The rule was enforced only
+-- in the handler, so two concurrent submissions both inserted. A
+-- partial unique index expresses it directly: only the pending rows
+-- are constrained, so a new swap can be opened after the previous one
+-- was accepted, rejected or cancelled. See migration 000038.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wfh_assignment_swaps_one_pending
+    ON wfh_assignment_swaps(requester_wfh_request_id)
+    WHERE status = 'pending';
 
 -- Significant dates: the workplace dates people must not miss — the
 -- deadline for proposing leave for a given period, the day the office

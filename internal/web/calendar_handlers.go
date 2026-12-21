@@ -562,6 +562,10 @@ func (h *Handler) renderCalendarSubscriptionsPage(w http.ResponseWriter, r *http
 }
 
 func (h *Handler) handleCalendarSubscriptions(w http.ResponseWriter, r *http.Request) {
+	if !h.requireAdminSession(w, r) {
+		return
+	}
+
 	h.renderCalendarSubscriptionsPage(w, r, defaultStaleSubscriptionDays, 0)
 }
 
@@ -570,6 +574,10 @@ func (h *Handler) handleCalendarSubscriptionsCleanup(w http.ResponseWriter, r *h
 
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	if !h.requireAdminSession(w, r) {
 		return
 	}
 

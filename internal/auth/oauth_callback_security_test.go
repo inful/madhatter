@@ -83,7 +83,7 @@ func TestHandleCallback_ExchangeCodeFailureHidesUpstreamError(t *testing.T) {
 	)
 	//nolint:gosec // G124 false positive: cookie attributes are explicit (test fixture, not a real credential).
 	req.AddCookie(&http.Cookie{
-		Name: "oauth_state", Value: "test-state", Path: "/",
+		Name: "oauth_state", Value: oauthStateCookieValue("forgejo", "test-state"), Path: "/",
 		HttpOnly: true, Secure: false, SameSite: http.SameSiteLaxMode,
 	})
 	w := httptest.NewRecorder()
@@ -121,7 +121,7 @@ func TestHandleCallback_UserInfoFailureHidesUpstreamError(t *testing.T) {
 	)
 	//nolint:gosec // G124 false positive: cookie attributes are explicit (test fixture, not a real credential).
 	req.AddCookie(&http.Cookie{
-		Name: "oauth_state", Value: "test-state", Path: "/",
+		Name: "oauth_state", Value: oauthStateCookieValue("forgejo", "test-state"), Path: "/",
 		HttpOnly: true, Secure: false, SameSite: http.SameSiteLaxMode,
 	})
 	w := httptest.NewRecorder()
@@ -167,7 +167,7 @@ func TestHandleCallback_ExchangeCodeFailure_LogsError(t *testing.T) {
 	)
 	//nolint:gosec // G124 false positive: cookie attributes are explicit (test fixture, not a real credential).
 	req.AddCookie(&http.Cookie{
-		Name: "oauth_state", Value: "test-state", Path: "/",
+		Name: "oauth_state", Value: oauthStateCookieValue("forgejo", "test-state"), Path: "/",
 		HttpOnly: true, Secure: false, SameSite: http.SameSiteLaxMode,
 	})
 	w := httptest.NewRecorder()

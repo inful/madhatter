@@ -89,7 +89,14 @@ func (s *Server) registerOperations(development bool) {
 		Method:      http.MethodGet,
 		Path:        "/api/v1/leave",
 		Summary:     "List leave records",
-		Tags:        []string{"Leave"},
+		// The list is the whole team's, for every member: the app is
+		// built for one team, and the requests page already shows
+		// every colleague's requests to everybody. It is the one
+		// endpoint whose answer changes if a second team is ever
+		// served from the same deployment.
+		Description: "Every leave record in the deployment, for every member. " +
+			"The app serves one team, and the whole team's absences are visible to every member already.",
+		Tags: []string{"Leave"},
 		Security: []map[string][]string{
 			{"sessionAuth": {}},
 			{"apiTokenAuth": {}},

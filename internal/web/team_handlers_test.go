@@ -206,7 +206,7 @@ func TestHandleTeamPost_ValidMember_RedirectsToTeam(t *testing.T) {
 	assert.Equal(t, "Alice", members[0].Name)
 }
 
-func TestHandleTeamPost_DuplicateEmail_Returns500(t *testing.T) {
+func TestHandleTeamPost_DuplicateEmail_Returns400(t *testing.T) {
 	db, err := database.New(":memory:")
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
@@ -228,7 +228,9 @@ func TestHandleTeamPost_DuplicateEmail_Returns500(t *testing.T) {
 
 	h.handleTeamPost(w, req)
 
-	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	// A duplicate email is the admin's mistake, not the server's:
+	// the address is the member's identity and it is unique.
+	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
 // ---------------------------------------------------------------------------

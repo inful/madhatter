@@ -562,7 +562,7 @@ func (h *Handler) renderCalendarSubscriptionsPage(w http.ResponseWriter, r *http
 }
 
 func (h *Handler) handleCalendarSubscriptions(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.requireAdminSession(w, r); !ok {
+	if !h.requireAdminSession(w, r) {
 		return
 	}
 
@@ -577,7 +577,7 @@ func (h *Handler) handleCalendarSubscriptionsCleanup(w http.ResponseWriter, r *h
 		return
 	}
 
-	if _, ok := h.requireAdminSession(w, r); !ok {
+	if !h.requireAdminSession(w, r) {
 		return
 	}
 

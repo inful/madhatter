@@ -146,28 +146,41 @@ var CLI struct {
 	} `cmd:"" help:"Restore the support-rota database from a backup <path> (validates by default; --apply to commit)"`
 }
 
+// hoursPerDay is the number of hours in a day.
+const hoursPerDay = 24
+
+// dispatchEarlyCommand runs the commands that must not open the
+// database, and reports whether it ran one.
+//
+// migrate-status is the only command that must NOT auto-apply
+// pending migrations before inspecting the database — a dirty schema
+// would refuse to open via database.New, taking the inspection
+// command down with the very thing it's diagnosing.
+//
+// The version command reads no state. It is dispatched before the
+// database is opened so it cannot create an empty support_rota.db in
+// the working directory just to answer "which build is this?" — the
+// CI runs it as the proof that the artifact it built actually starts.
+func dispatchEarlyCommand(command string) bool {
+	switch command {
+	case "migrate status":
+		migrateStatusCommand(context.Background())
+		return true
+	case "version":
+		versionCommand()
+		return true
+	}
+	return false
+}
+
 func Execute() {
 	ctx := kong.Parse(&CLI)
 	command := ctx.Command()
 	ctxBg := context.Background()
 
-	// migrate-status is the only command that must NOT auto-apply
-	// pending migrations before inspecting the database — a dirty
-	// schema would refuse to open via database.New, taking the
-	// inspection command down with the very thing it's diagnosing.
-	// Route through the migrate-status path before the New() call.
-	if command == "migrate status" {
-		migrateStatusCommand(ctxBg)
-		return
-	}
-
-	// The version command reads no state. It is dispatched before
-	// the database is opened so it cannot create an empty
-	// support_rota.db in the working directory just to answer
-	// "which build is this?" — the CI runs it as the proof that
-	// the artifact it built actually starts.
-	if command == "version" {
-		versionCommand()
+	// The commands that must not open the database are dispatched
+	// before it is opened.
+	if dispatchEarlyCommand(command) {
 		return
 	}
 
@@ -206,8 +219,8 @@ func Execute() {
 	//
 	// The restore already refuses under a running server (see
 	// cmd/restore.go); these commands are the same shape of write.
-	if err := refuseUnderRunningServer(dbFile, command); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+	if refuseErr := refuseUnderRunningServer(dbFile, command); refuseErr != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", refuseErr)
 		os.Exit(1)
 	}
 
@@ -891,7 +904,7 @@ func wfhPurgeWithOverride(ctx context.Context, db *database.DB, svc *wfh.Service
 		if err != nil {
 			return "", 0, fmt.Errorf("invalid --before date (expected YYYY-MM-DD): %s", override)
 		}
-		today := time.Now().UTC().Truncate(24 * time.Hour)
+		today := time.Now().UTC().Truncate(hoursPerDay * time.Hour)
 		if !cutoff.Before(today) {
 			return "", 0, fmt.Errorf(
 				"refusing to purge from %s: the cutoff must be before today (%s)",

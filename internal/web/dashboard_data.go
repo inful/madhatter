@@ -1025,11 +1025,9 @@ func (h *Handler) swapTooltips(ctx context.Context, assignmentIDs []string) map[
 		return tooltips
 	}
 
-	for _, s := range enriched {
-		text := "Accepted swap assignment."
-		if s.RequesterName != "" && s.TargetName != "" && s.RequesterDate != "" && s.TargetDate != "" {
-			text = "Accepted swap: " + s.RequesterName + " (" + s.RequesterDate + ") ↔ " + s.TargetName + " (" + s.TargetDate + ")"
-		}
+	for i := range enriched {
+		s := &enriched[i]
+		text := swapTooltipText(s)
 		// The swaps come back most recently updated first, so the
 		// first swap naming an assignment is the one behind it.
 		for _, id := range []string{s.RequesterAssignmentID, s.TargetAssignmentID} {
@@ -1040,4 +1038,14 @@ func (h *Handler) swapTooltips(ctx context.Context, assignmentIDs []string) map[
 		}
 	}
 	return tooltips
+}
+
+// swapTooltipText renders the tooltip of one swap. A swap whose
+// enrichment is incomplete gets the short form: the assignment is
+// still known to be a swap, even when the names are not.
+func swapTooltipText(s *database.HatSwap) string {
+	if s.RequesterName == "" || s.TargetName == "" || s.RequesterDate == "" || s.TargetDate == "" {
+		return "Accepted swap assignment."
+	}
+	return "Accepted swap: " + s.RequesterName + " (" + s.RequesterDate + ") ↔ " + s.TargetName + " (" + s.TargetDate + ")"
 }

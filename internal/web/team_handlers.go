@@ -417,7 +417,7 @@ func (h *Handler) handleTeamMemberPermanentWFHUpdate(w http.ResponseWriter, r *h
 		return
 	}
 
-	if _, ok := h.requireAdminSession(w, r); !ok {
+	if !h.requireAdminSession(w, r) {
 		return
 	}
 
@@ -472,7 +472,7 @@ func (h *Handler) handleTeamMemberExemptUpdate(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	if _, ok := h.requireAdminSession(w, r); !ok {
+	if !h.requireAdminSession(w, r) {
 		return
 	}
 
@@ -513,7 +513,7 @@ func (h *Handler) handleUserAdminUpdate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if _, ok := h.requireAdminSession(w, r); !ok {
+	if !h.requireAdminSession(w, r) {
 		return
 	}
 	if err := r.ParseForm(); err != nil {
@@ -572,7 +572,7 @@ func (h *Handler) handleTeamMemberDelete(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if _, ok := h.requireAdminSession(w, r); !ok {
+	if !h.requireAdminSession(w, r) {
 		return
 	}
 

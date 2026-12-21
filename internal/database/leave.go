@@ -192,8 +192,6 @@ func (db *DB) GetLeaveRecords(ctx context.Context, statusFilter ...string) ([]Le
 	return result, nil
 }
 
-// GetLeaveRecordsInRange retrieves the leave records whose date range
-// overlaps [startDate, endDate], ordered by start date.
 // GetLeaveRecordsByMember returns one member's leave records.
 //
 // The member-scoped pages read the whole table and kept one member's
@@ -234,6 +232,8 @@ func (db *DB) GetLeaveRecordsByMember(ctx context.Context, memberID string) ([]L
 	return result, nil
 }
 
+// GetLeaveRecordsInRange retrieves the leave records whose date range
+// overlaps [startDate, endDate], ordered by start date.
 func (db *DB) GetLeaveRecordsInRange(ctx context.Context, startDate, endDate string) ([]LeaveRecord, error) {
 	startTime, endTime, err := parseLeaveDates(startDate, endDate)
 	if err != nil {

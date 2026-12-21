@@ -10,7 +10,7 @@ import (
 )
 
 func (h *Handler) handleScheduleGenerate(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.requireAdminSession(w, r); !ok {
+	if !h.requireAdminSession(w, r) {
 		return
 	}
 

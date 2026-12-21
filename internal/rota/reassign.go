@@ -203,12 +203,12 @@ func snapshotCoversForLeaves(ctx context.Context, db *database.DB, leaves []data
 	// The span of all the leaves: the earliest start to the latest
 	// end.
 	from, to := leaves[0].StartDate, leaves[0].EndDate
-	for _, l := range leaves {
-		if l.StartDate.Before(from) {
-			from = l.StartDate
+	for i := range leaves {
+		if leaves[i].StartDate.Before(from) {
+			from = leaves[i].StartDate
 		}
-		if l.EndDate.After(to) {
-			to = l.EndDate
+		if leaves[i].EndDate.After(to) {
+			to = leaves[i].EndDate
 		}
 	}
 
@@ -220,8 +220,8 @@ func snapshotCoversForLeaves(ctx context.Context, db *database.DB, leaves []data
 	if err != nil {
 		// The caller treats a failed snapshot as "everything changed",
 		// so the notifications are the safe answer.
-		for _, l := range leaves {
-			out[l.ID] = map[string]string{}
+		for i := range leaves {
+			out[leaves[i].ID] = map[string]string{}
 		}
 		return out
 	}
@@ -234,19 +234,25 @@ func snapshotCoversForLeaves(ctx context.Context, db *database.DB, leaves []data
 		}
 	}
 
-	for _, l := range leaves {
-		covers := make(map[string]string)
-		if !l.EndDate.Before(l.StartDate) {
-			for d := l.StartDate; !d.After(l.EndDate); d = d.AddDate(0, 0, 1) {
-				key := d.Format("2006-01-02")
-				if member, ok := coverByDate[key]; ok {
-					covers[key] = member
-				}
-			}
-		}
-		out[l.ID] = covers
+	for i := range leaves {
+		out[leaves[i].ID] = coversForLeave(leaves[i], coverByDate)
 	}
 	return out
+}
+
+// coversForLeave returns the cover of each day the leave covers.
+func coversForLeave(leave database.LeaveRecord, coverByDate map[string]string) map[string]string {
+	covers := make(map[string]string)
+	if leave.EndDate.Before(leave.StartDate) {
+		return covers
+	}
+	for d := leave.StartDate; !d.After(leave.EndDate); d = d.AddDate(0, 0, 1) {
+		key := d.Format("2006-01-02")
+		if member, ok := coverByDate[key]; ok {
+			covers[key] = member
+		}
+	}
+	return covers
 }
 
 // sameCoverSet reports whether two cover snapshots are identical.

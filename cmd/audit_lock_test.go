@@ -22,8 +22,7 @@ import (
 // transiently have no cover at all, and the cover the server emailed
 // can be re-pointed at somebody else.
 func TestRefuseUnderRunningServer(t *testing.T) {
-	db, cleanup := setupBackupTestDB(t)
-	defer cleanup()
+	db := setupBackupTestDB(t)
 
 	// The server holds the lock for its lifetime.
 	lock, err := database.AcquireServerLock(db.Path())
@@ -49,8 +48,7 @@ func TestRefuseUnderRunningServer(t *testing.T) {
 // commands are unaffected: they only read, so a running server does
 // not make them unsafe.
 func TestRefuseUnderRunningServer_AllowsReads(t *testing.T) {
-	db, cleanup := setupBackupTestDB(t)
-	defer cleanup()
+	db := setupBackupTestDB(t)
 
 	lock, err := database.AcquireServerLock(db.Path())
 	require.NoError(t, err)
@@ -79,13 +77,14 @@ func TestRefuseUnderRunningServer_AllowsReads(t *testing.T) {
 // The command is not reversible, so the guard is the only thing
 // standing between a mistyped date and an empty table.
 func TestWFHPurgeRefusesAFutureCutoff(t *testing.T) {
-	db, cleanup := setupBackupTestDB(t)
-	defer cleanup()
+	db := setupBackupTestDB(t)
 	ctx := context.Background()
 
 	// A row dated today: the thing a future cutoff would delete.
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
 	today := time.Now().UTC().Format("2006-01-02")
-	_, err := db.CreateWFHRequest(ctx, "member-1", today, "pending")
+	_, err = db.CreateWFHRequest(ctx, memberID, today)
 	require.NoError(t, err)
 
 	future := time.Now().UTC().AddDate(1, 0, 0).Format("2006-01-02")
@@ -96,7 +95,7 @@ func TestWFHPurgeRefusesAFutureCutoff(t *testing.T) {
 	require.Error(t, err, "a future cutoff must stop the purge")
 	assert.Contains(t, err.Error(), "must be before today")
 
-	requests, err := db.GetWFHRequestsByMember(ctx, "member-1")
+	requests, err := db.GetWFHRequestsByMember(ctx, memberID)
 	require.NoError(t, err)
 	assert.Len(t, requests, 1,
 		"a refused purge must leave today's WFH rows in place")

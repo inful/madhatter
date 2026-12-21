@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -134,13 +135,23 @@ func TestCalendarSubscriptionsRoute_POSTRejected(t *testing.T) {
 	h, sessionManager := newRouteAuditHandler(t, db)
 	adminSession, _ := seedAdminAndPendingUser(t, db, sessionManager)
 
+	// The POST needs a CSRF token: the check runs before the router,
+	// so without one the request is refused before the route table
+	// is consulted.
+	csrfToken, err := newCSRFToken()
+	require.NoError(t, err)
+
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(
 		t.Context(),
-		http.MethodPost, "/calendar/subscriptions", nil,
+		http.MethodPost, "/calendar/subscriptions",
+		strings.NewReader(csrfFormField+"="+csrfToken),
 	)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	//nolint:gosec // G124 false positive: test fixture cookie; Secure is not relevant
 	req.AddCookie(&http.Cookie{Name: "session_token", Value: adminSession})
+	//nolint:gosec // G124 false positive: test fixture cookie; Secure is not relevant
+	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	h.Router().ServeHTTP(rec, req)
 
 	assert.Equal(t, http.StatusMethodNotAllowed, rec.Code,

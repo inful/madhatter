@@ -49,6 +49,9 @@ const (
 	// histories agree about what "past" means.
 	leaveProposalRetentionDays = 90
 
+	// hoursPerDay is the number of hours in a day.
+	hoursPerDay = 24
+
 	defaultTokenRatePerIP   = 30   // token bucket capacity per IP for /api/v1/tokens/*
 	defaultTokenRateRefillS = 60.0 // seconds over which a full bucket refills
 	defaultTokenRateRefill  = defaultTokenRatePerIP / defaultTokenRateRefillS
@@ -400,7 +403,7 @@ func (s *Server) runDailyCleanup() {
 
 	// The decided leave requests that have outlived the absence they
 	// produced. The request history used to be kept for ever.
-	proposalCutoff := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -leaveProposalRetentionDays)
+	proposalCutoff := time.Now().UTC().Truncate(hoursPerDay*time.Hour).AddDate(0, 0, -leaveProposalRetentionDays)
 	if err := s.db.DeleteOldDecidedLeaveProposals(s.cleanupCtx, proposalCutoff); err != nil {
 		slog.Error("leave proposal cleanup error", "error", err)
 		errreport.Capture(s.cleanupCtx, fmt.Errorf("leave proposal cleanup: %w", err))

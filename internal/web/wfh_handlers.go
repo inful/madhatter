@@ -512,7 +512,7 @@ func swappableOrigin(origin string) bool {
 func (h *Handler) handleWFHAdminPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	if _, ok := h.requireAdminSession(w, r); !ok {
+	if !h.requireAdminSession(w, r) {
 		return
 	}
 
@@ -618,7 +618,7 @@ func enrichWithMemberName(ctx context.Context, db *database.DB, req *database.WF
 
 // handleWFHAdminSettle triggers a manual settlement run.
 func (h *Handler) handleWFHAdminSettle(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.requireAdminSession(w, r); !ok {
+	if !h.requireAdminSession(w, r) {
 		return
 	}
 
@@ -870,7 +870,7 @@ func adminWFHRangeSkipped(from, to string, set []string) []string {
 // addressable but the button hidden, which matches how the CLI errors
 // out and the scheduler skips the purge.
 func (h *Handler) handleWFHPurge(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.requireAdminSession(w, r); !ok {
+	if !h.requireAdminSession(w, r) {
 		return
 	}
 

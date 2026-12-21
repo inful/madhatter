@@ -29,6 +29,11 @@ type Scheduler struct {
 	// rather than by the orchestrator's SIGTERM grace period.
 	//
 	// Set in Start, cancelled in Stop.
+	//
+	// The context lives here on purpose: it is the scheduler's own
+	// lifetime, not a request's, and it is cancelled exactly once,
+	// by Stop.
+	//nolint:containedctx // G107: the scheduler's own lifetime, cancelled by Stop
 	ctx    context.Context
 	cancel context.CancelFunc
 	// ticks counts the number of times runSettle has completed, for

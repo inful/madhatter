@@ -236,7 +236,6 @@ const windowLookaheadDays = 20
 // leaveStatusCompleted is the status the leave queries treat as
 // "no longer a leave" — GetLeaveByDate filters it out, so the
 // in-memory grouping filters it out too.
-const leaveStatusCompleted = "completed"
 
 // assignmentsByDate loads the rota assignments for the window once
 // and groups them by date.

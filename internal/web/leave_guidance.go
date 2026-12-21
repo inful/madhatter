@@ -20,6 +20,11 @@ import (
 // error, not a crash: the caller shows nothing and carries on.
 var errGuidanceRangeOutOfBounds = errors.New("the requested date range is outside the planning window")
 
+// guidanceDaysCapacity is how many days the guidance slice is sized
+// for: a request covers a fortnight of working days at most, and the
+// slice grows anyway.
+const guidanceDaysCapacity = 16
+
 // guidanceHistoryMonths is how far back the guidance may reach.
 //
 // The bound is a performance guard, not a business rule: the walk
@@ -93,8 +98,8 @@ func (h *Handler) buildGuidance(ctx context.Context, in GuidanceInput) ([]DayGui
 	// The range is clamped before anything is loaded or walked. The
 	// walk is a per-day rebuild of the team's presence, so an
 	// unbounded range is a denial of service on the server.
-	if err := h.guidanceRangeWithinBounds(start, end); err != nil {
-		return nil, err
+	if boundsErr := h.guidanceRangeWithinBounds(start, end); boundsErr != nil {
+		return nil, boundsErr
 	}
 
 	g, err := h.newGuidanceContext(ctx, start, end)
@@ -228,7 +233,7 @@ func (h *Handler) guidanceForProposal(g *guidanceContext, p *database.LeavePropo
 // requests, so the member's own pending row is subtracted from the
 // count of the contested days.
 func (h *Handler) guidanceFor(g *guidanceContext, evaluatedID string, start, end time.Time) []DayGuidance {
-	days := make([]DayGuidance, 0, 16)
+	days := make([]DayGuidance, 0, guidanceDaysCapacity)
 	for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
 		if h.isNonBusinessDay(d) {
 			continue

@@ -18,7 +18,7 @@ import (
 //
 // The engine assigns a cover for every business day of an absence, so
 // a leave that runs until 2099 is 73,000 covers: the edit path has to
-// refuse a range it cannot honour, the way the schedule generator
+// refuse a range it cannot honor, the way the schedule generator
 // does.
 func TestHandleLeaveEdit_RefusesAnUnboundedLeave(t *testing.T) {
 	ctx := context.Background()

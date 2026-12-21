@@ -259,7 +259,9 @@ func (s *Service) scoreCandidates(ctx context.Context, candidates []database.Tea
 // back to the sentinel score in that case.
 func (s *Service) coPresenceLastSeen(ctx context.Context, cohortIDs []string, horizonStart, nowUTC time.Time) (map[string]time.Time, error) {
 	if !s.cfg.CoPresenceEnabled || len(cohortIDs) == 0 {
-		return nil, nil
+		// No history to score against: the caller falls back to the
+		// sentinel score.
+		return map[string]time.Time{}, nil
 	}
 	return s.db.GetLatestCoPresencePerMember(ctx, cohortIDs, horizonStart, nowUTC)
 }

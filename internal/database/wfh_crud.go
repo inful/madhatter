@@ -589,7 +589,7 @@ func (db *DB) WithdrawWFHRequest(ctx context.Context, id, adminUserID string) er
 	return db.withdrawWFH(ctx, id, "", adminUserID)
 }
 
-// WithdrawAssignedWFHRequest is the admin reassign path's
+// ReassignAssignedWFH is the admin reassign path's
 // bypass for the withdraw gate. It withdraws an
 // origin='assigned' row directly, bypassing the
 // origin check in withdrawWFH. Used by Service.AdminReassignWFH
@@ -621,8 +621,8 @@ func (db *DB) ReassignAssignedWFH(ctx context.Context, originalRowID, replacemen
 
 	q := db.GetQueries().WithTx(tx)
 
-	if err := db.withdrawAssignedWFHRequest(ctx, q, originalRowID, actorUserID); err != nil {
-		return err
+	if withdrawErr := db.withdrawAssignedWFHRequest(ctx, q, originalRowID, actorUserID); withdrawErr != nil {
+		return withdrawErr
 	}
 
 	dateTime, err := time.Parse("2006-01-02", replacementDate)

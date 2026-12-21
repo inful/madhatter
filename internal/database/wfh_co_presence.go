@@ -136,16 +136,7 @@ func (db *DB) PruneWFHCoPresenceOlderThan(ctx context.Context, cutoff time.Time)
 // way the per-candidate queries pad it, so the SQL's placeholder
 // count does not change with the cohort's size.
 func (db *DB) GetLatestCoPresencePerMember(ctx context.Context, cohortIDs []string, start, end time.Time) (map[string]time.Time, error) {
-	a, b, c := "", "", ""
-	if len(cohortIDs) > 0 {
-		a = cohortIDs[0]
-	}
-	if len(cohortIDs) > 1 {
-		b = cohortIDs[1]
-	}
-	if len(cohortIDs) > coPresenceCohortPad {
-		c = cohortIDs[coPresenceCohortPad]
-	}
+	a, b, c := padCohort(cohortIDs)
 
 	rowsB, err := db.queries.GetLatestCoPresenceWithCohortBPerMember(ctx, sqlc.GetLatestCoPresenceWithCohortBPerMemberParams{
 		Julianday:   start,
@@ -187,6 +178,27 @@ func (db *DB) GetLatestCoPresencePerMember(ctx context.Context, cohortIDs []stri
 	return out, nil
 }
 
+// padCohort returns the cohort padded to three slots with empty
+// sentinels, the same way the per-candidate queries pad it, so the
+// SQL's placeholder count does not change with the cohort's size.
+func padCohort(cohortIDs []string) (string, string, string) {
+	a, b, c := "", "", ""
+	if len(cohortIDs) > 0 {
+		a = cohortIDs[0]
+	}
+	if len(cohortIDs) > 1 {
+		b = cohortIDs[1]
+	}
+	if len(cohortIDs) > coPresenceCohortPad {
+		c = cohortIDs[coPresenceCohortPad]
+	}
+	return a, b, c
+}
+
+// secondsPerDay is how many seconds a day has, for the Julian day
+// conversion.
+const secondsPerDay = 86400
+
 // julianDayToTime converts a Julian day number back into a time.
 // SQLite's julianday() counts from noon, so the conversion adds the
 // half-day offset back.
@@ -196,5 +208,5 @@ func julianDayToTime(julian float64) (time.Time, bool) {
 	}
 	// Julian day 2440587.5 is 1970-01-01T00:00:00Z.
 	const julianUnixEpoch = 2440587.5
-	return time.Unix(int64((julian-julianUnixEpoch)*86400), 0).UTC(), true
+	return time.Unix(int64((julian-julianUnixEpoch)*secondsPerDay), 0).UTC(), true
 }

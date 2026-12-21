@@ -234,6 +234,10 @@ func (s *Server) handleUpdateLeave(ctx context.Context, input *UpdateLeaveInput)
 	// Preserve the existing status — it is managed by the scheduling engine.
 	existing, err := s.db.GetLeaveByID(ctx, input.ID)
 	if err != nil {
+		// A leave that is not there is a 404, not a server fault.
+		if errors.Is(err, database.ErrLeaveNotFound) {
+			return nil, huma.Error404NotFound("Leave record not found")
+		}
 		return nil, internalError(ctx, "Failed to fetch leave record", err)
 	}
 

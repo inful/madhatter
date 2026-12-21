@@ -22,6 +22,10 @@ import (
 // safeRequireAdmin middleware on the route group guards the
 // endpoint; the handler itself assumes the caller is admin.
 func (h *Handler) handleWFHAdminReassign(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdminSession(w, r); !ok {
+		return
+	}
+
 	ctx := r.Context()
 	id := chi.URLParam(r, "id")
 
@@ -197,6 +201,15 @@ func (h *Handler) handleWFHSwapCreate(w http.ResponseWriter, r *http.Request) {
 
 	swapID, err := h.db.CreateWFHAssignmentSwap(ctx, id, targetID, wfh.Date)
 	if err != nil {
+		// A second swap for the same request is refused by the unique
+		// index on the pending swaps: the check above and the insert
+		// are not one step, so two requests that arrive together can
+		// both pass the check. The loser is told the same thing the
+		// check would have told it.
+		if errors.Is(err, database.ErrWFHSwapExists) {
+			http.Redirect(w, r, "/wfh?flash=swap_exists", http.StatusSeeOther)
+			return
+		}
 		slog.ErrorContext(ctx, "create swap failed", "error", err)
 		http.Error(w, "Failed to create swap", http.StatusInternalServerError)
 		return

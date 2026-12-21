@@ -10,6 +10,16 @@ import (
 	"github.com/inful/madhatter/internal/database/sqlc"
 )
 
+// ErrWFHSwapExists is returned when a pending swap for the same
+// request is already on file.
+//
+// The unique index on the pending swaps is the real guard: the check
+// before the insert and the insert itself are not one step, so two
+// requests that arrive together can both pass the check. The second
+// insert is refused by the index, and the caller answers it the same
+// way it answers the check.
+var ErrWFHSwapExists = errors.New("a pending swap for this request already exists")
+
 // CreateWFHAssignmentSwap inserts a new pending swap. Returns
 // the new swap's ID. Caller is responsible for the 409-conflict
 // check (no two pending swaps on the same assigned row) — see
@@ -29,6 +39,9 @@ func (db *DB) CreateWFHAssignmentSwap(ctx context.Context, requesterWfhRequestID
 		Julianday:             parsedDate,
 	})
 	if err != nil {
+		if isUniqueConstraintError(err) {
+			return "", ErrWFHSwapExists
+		}
 		return "", err
 	}
 	return id, nil

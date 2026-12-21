@@ -10,6 +10,13 @@ import (
 	"github.com/inful/madhatter/internal/database/sqlc"
 )
 
+// ErrLeaveNotFound is returned when the leave record a caller named
+// does not exist.
+//
+// A missing row is not a server fault: the caller asked for a record
+// that is not there, and the web surface answers 404 instead of 500.
+var ErrLeaveNotFound = errors.New("leave record not found")
+
 // firstNonEmpty returns the first non-empty string, or "" when there
 // is none. The variadic filedBy argument carries an optional value.
 func firstNonEmpty(values []string) string {
@@ -126,6 +133,9 @@ func (db *DB) UpdateLeaveStatus(ctx context.Context, leaveID, status string) err
 func (db *DB) GetLeaveByID(ctx context.Context, leaveID string) (*LeaveRecord, error) {
 	leave, err := db.queries.GetLeaveByID(ctx, leaveID)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrLeaveNotFound
+		}
 		return nil, err
 	}
 

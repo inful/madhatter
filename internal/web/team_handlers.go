@@ -70,6 +70,13 @@ func (h *Handler) handleTeamPost(w http.ResponseWriter, r *http.Request) {
 
 	_, err := h.db.AddTeamMember(ctx, name, email, birthdate)
 	if err != nil {
+		// The email is the member's identity and it is unique: a
+		// second member with the same address is a mistake the admin
+		// can see and correct, not a server fault.
+		if errors.Is(err, database.ErrTeamMemberExists) {
+			http.Error(w, "a team member with that email already exists", http.StatusBadRequest)
+			return
+		}
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}
@@ -387,6 +394,13 @@ func (h *Handler) handleTeamMemberEdit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.db.UpdateTeamMember(ctx, memberID, name, email, birthdate); err != nil {
+		// The email is the member's identity and it is unique: a
+		// second member with the same address is a mistake the admin
+		// can see and correct, not a server fault.
+		if errors.Is(err, database.ErrTeamMemberExists) {
+			http.Error(w, "a team member with that email already exists", http.StatusBadRequest)
+			return
+		}
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}
@@ -400,6 +414,10 @@ func (h *Handler) handleTeamMemberPermanentWFHUpdate(w http.ResponseWriter, r *h
 
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	if _, ok := h.requireAdminSession(w, r); !ok {
 		return
 	}
 
@@ -454,6 +472,10 @@ func (h *Handler) handleTeamMemberExemptUpdate(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	if _, ok := h.requireAdminSession(w, r); !ok {
+		return
+	}
+
 	if err := r.ParseForm(); err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
 		return
@@ -488,6 +510,10 @@ func (h *Handler) handleUserAdminUpdate(w http.ResponseWriter, r *http.Request) 
 
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	if _, ok := h.requireAdminSession(w, r); !ok {
 		return
 	}
 	if err := r.ParseForm(); err != nil {
@@ -543,6 +569,10 @@ func (h *Handler) handleTeamMemberDelete(w http.ResponseWriter, r *http.Request)
 
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	if _, ok := h.requireAdminSession(w, r); !ok {
 		return
 	}
 

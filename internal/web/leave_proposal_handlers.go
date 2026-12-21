@@ -3,10 +3,12 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/inful/madhatter/internal/auth"
@@ -88,6 +90,9 @@ func (h *Handler) handleLeaveProposalCreate(w http.ResponseWriter, r *http.Reque
 		EndDate:   endDate,
 		LeaveType: leaveType,
 		Status:    database.LeaveProposalStatusProposed,
+		// An admin can file a request for another member, so the row
+		// has to say who did it.
+		CreatedBy: user.UserID,
 	}); err != nil {
 		h.renderLeaveProposalError(w, r, err.Error(), memberID, startDate, endDate, leaveType)
 		return
@@ -236,22 +241,23 @@ func (h *Handler) handleLeaveProposalQueue(w http.ResponseWriter, r *http.Reques
 	gantt.ZoomLevels = ganttZoomLinks("/admin/leave/queue", zoom, nil)
 	gantt.FillPeriodLinks("/admin/leave/queue", nil)
 
+	// The presence for the whole queue is loaded once and the days
+	// the requests share are built once: loading it per request meant
+	// a queue of ten requests cost ten times the work for the same
+	// days.
+	guidance, err := h.newQueueGuidance(ctx, proposals)
+	if err != nil {
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+		return
+	}
+
 	rows := make([]proposalRow, 0, len(proposals))
 	for i := range proposals {
 		p := &proposals[i]
-		days, err := h.buildGuidance(ctx, GuidanceInput{
-			MemberID:  p.MemberID,
-			StartDate: p.StartDate,
-			EndDate:   p.EndDate,
-		})
-		if err != nil {
-			httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
-			return
-		}
 		rows = append(rows, proposalRow{
 			Proposal:   *p,
 			MemberName: names[p.MemberID],
-			Days:       days,
+			Days:       h.guidanceForProposal(guidance, p),
 			StartsIn:   daysUntil(p.StartDate),
 		})
 	}
@@ -409,6 +415,10 @@ func (h *Handler) handleLeaveProposalDeny(w http.ResponseWriter, r *http.Request
 	}
 
 	reason := strings.TrimSpace(r.FormValue("denial_reason"))
+	if utf8.RuneCountInString(reason) > maxDenialReasonLength {
+		http.Error(w, fmt.Sprintf("the reason is too long — at most %d characters", maxDenialReasonLength), http.StatusBadRequest)
+		return
+	}
 	if err := h.db.TransitionLeaveProposal(ctx, proposalID,
 		database.LeaveProposalStatusProposed,
 		database.LeaveProposalStatusDenied,
@@ -435,6 +445,13 @@ func (h *Handler) handleLeaveProposalDeny(w http.ResponseWriter, r *http.Request
 		EndDate:   proposal.EndDate,
 	})
 }
+
+// maxDenialReasonLength is how long a denial reason may be.
+//
+// The reason goes into the database and into the email the proposer
+// reads. A megabyte of text in an email is not a reason, it is a way
+// to fill the outbox.
+const maxDenialReasonLength = 500
 
 // handleLeaveProposalCancel withdraws a request. The proposer may
 // cancel their own; an admin may cancel anyone's.

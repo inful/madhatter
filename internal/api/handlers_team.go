@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -99,6 +100,12 @@ func (s *Server) handleAddTeam(ctx context.Context, input *AddTeamInput) (*AddTe
 
 	id, err := s.db.AddTeamMember(ctx, input.Body.Name, input.Body.Email, bday)
 	if err != nil {
+		// The email is the member's identity and it is unique: a
+		// second member with the same address is a mistake the caller
+		// can correct, not a server fault.
+		if errors.Is(err, database.ErrTeamMemberExists) {
+			return nil, badRequest(ctx, "A team member with that email already exists.", err)
+		}
 		return nil, internalError(ctx, "Failed to add team member", err)
 	}
 
@@ -181,6 +188,12 @@ func (s *Server) handleUpdateTeam(ctx context.Context, input *UpdateTeamInput) (
 
 	err = s.db.UpdateTeamMember(ctx, input.ID, input.Body.Name, input.Body.Email, bday)
 	if err != nil {
+		// The email is the member's identity and it is unique: a
+		// second member with the same address is a mistake the caller
+		// can correct, not a server fault.
+		if errors.Is(err, database.ErrTeamMemberExists) {
+			return nil, badRequest(ctx, "A team member with that email already exists.", err)
+		}
 		return nil, internalError(ctx, "Failed to update team member", err)
 	}
 

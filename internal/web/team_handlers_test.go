@@ -399,6 +399,7 @@ func TestHandleTeamMemberEdit_InvalidInput_Returns400(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req = withUser(req, "admin@example.com", "Admin", true)
 	req = withChiParam(req, "x")
+	req = withUser(req, "admin@example.com", "Admin", true)
 	w := httptest.NewRecorder()
 
 	h.handleTeamMemberEdit(w, req)
@@ -426,6 +427,7 @@ func TestHandleTeamMemberEdit_ValidPost_RedirectsToTeam(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req = withUser(req, "admin@example.com", "Admin", true)
 	req = withChiParam(req, memberID)
+	req = withUser(req, "admin@example.com", "Admin", true)
 	w := httptest.NewRecorder()
 
 	h.handleTeamMemberEdit(w, req)
@@ -470,6 +472,7 @@ func TestHandleTeamMemberDelete_ValidPost_RedirectsToTeam(t *testing.T) {
 
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/team/members/"+memberID+"/delete", nil)
 	req = withChiParam(req, memberID)
+	req = withUser(req, "admin@example.com", "Admin", true)
 	w := httptest.NewRecorder()
 
 	h.handleTeamMemberDelete(w, req)
@@ -510,6 +513,7 @@ func TestHandleTeamMemberPermanentWFHUpdate_NotFound_Returns404(t *testing.T) {
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/team/members/x/permanent-wfh", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req = withChiParam(req, uuid.NewString())
+	req = withUser(req, "admin@example.com", "Admin", true)
 	w := httptest.NewRecorder()
 
 	h.handleTeamMemberPermanentWFHUpdate(w, req)
@@ -535,6 +539,7 @@ func TestHandleTeamMemberPermanentWFHUpdate_ValidPost_UpdatesRecurringDays(t *te
 	setReq := httptest.NewRequestWithContext(ctx, http.MethodPost, "/team/members/"+memberID+"/permanent-wfh", strings.NewReader(setForm.Encode()))
 	setReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	setReq = withChiParam(setReq, memberID)
+	setReq = withUser(setReq, "admin@example.com", "Admin", true)
 	setResp := httptest.NewRecorder()
 
 	h.handleTeamMemberPermanentWFHUpdate(setResp, setReq)
@@ -555,6 +560,7 @@ func TestHandleTeamMemberPermanentWFHUpdate_ValidPost_UpdatesRecurringDays(t *te
 	unsetReq := httptest.NewRequestWithContext(ctx, http.MethodPost, "/team/members/"+memberID+"/permanent-wfh", strings.NewReader(unsetForm.Encode()))
 	unsetReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	unsetReq = withChiParam(unsetReq, memberID)
+	unsetReq = withUser(unsetReq, "admin@example.com", "Admin", true)
 	unsetResp := httptest.NewRecorder()
 
 	h.handleTeamMemberPermanentWFHUpdate(unsetResp, unsetReq)
@@ -610,6 +616,7 @@ func TestHandleTeamMemberExemptUpdate_NotFound_Returns404(t *testing.T) {
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/team/members/missing/exempt", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req = withChiParam(req, uuid.NewString())
+	req = withUser(req, "admin@example.com", "Admin", true)
 	w := httptest.NewRecorder()
 
 	h.handleTeamMemberExemptUpdate(w, req)
@@ -640,6 +647,7 @@ func TestHandleTeamMemberExemptUpdate_ValidPost_TogglesFlag(t *testing.T) {
 	setReq := httptest.NewRequestWithContext(ctx, http.MethodPost, "/team/members/"+memberID+"/exempt", strings.NewReader(setForm.Encode()))
 	setReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	setReq = withChiParam(setReq, memberID)
+	setReq = withUser(setReq, "admin@example.com", "Admin", true)
 	setResp := httptest.NewRecorder()
 
 	h.handleTeamMemberExemptUpdate(setResp, setReq)
@@ -658,6 +666,7 @@ func TestHandleTeamMemberExemptUpdate_ValidPost_TogglesFlag(t *testing.T) {
 	unsetReq := httptest.NewRequestWithContext(ctx, http.MethodPost, "/team/members/"+memberID+"/exempt", strings.NewReader(unsetForm.Encode()))
 	unsetReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	unsetReq = withChiParam(unsetReq, memberID)
+	unsetReq = withUser(unsetReq, "admin@example.com", "Admin", true)
 	unsetResp := httptest.NewRecorder()
 
 	h.handleTeamMemberExemptUpdate(unsetResp, unsetReq)
@@ -682,6 +691,7 @@ func TestHandleUserAdminUpdate_WrongMethod_Returns405(t *testing.T) {
 
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/team/users/x/admin", nil)
 	req = withChiParam(req, "x")
+	req = withUser(req, "admin@example.com", "Admin", true)
 	w := httptest.NewRecorder()
 
 	h.handleUserAdminUpdate(w, req)
@@ -703,6 +713,7 @@ func TestHandleUserAdminUpdate_UserNotFound_Returns404(t *testing.T) {
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/team/users/nonexistent/admin", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req = withChiParam(req, uuid.NewString())
+	req = withUser(req, "admin@example.com", "Admin", true)
 	w := httptest.NewRecorder()
 
 	h.handleUserAdminUpdate(w, req)

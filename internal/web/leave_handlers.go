@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/rota"
 )
 
 // enrichedLeave is the per-row payload the leave_management template
@@ -80,7 +82,13 @@ func (h *Handler) renderLeaveReportForm(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
-// validateLeaveDates validates leave date strings and their ordering.
+// validateLeaveDates validates leave date strings, their ordering and
+// their length.
+//
+// The length bound is the one the schedule generator uses: an absence
+// that runs for years is not an absence, and the engine would assign a
+// cover for every business day of it -- a request for a year of leave
+// is 260 covers, and a request for leave until 2099 is 73,000.
 func validateLeaveDates(startDate, endDate string) error {
 	const dateLayout = "2006-01-02"
 
@@ -96,6 +104,10 @@ func validateLeaveDates(startDate, endDate string) error {
 
 	if endTime.Before(startTime) {
 		return errors.New("end_date must be on or after start_date")
+	}
+
+	if endTime.Sub(startTime) > rota.MaxScheduleRangeDays*24*time.Hour {
+		return fmt.Errorf("the leave is too long — at most %d days", rota.MaxScheduleRangeDays)
 	}
 
 	return nil
@@ -211,17 +223,10 @@ func (h *Handler) loadLeaveRowsForScope(ctx context.Context, scopeMemberID strin
 	if scopeMemberID == "" {
 		return h.db.GetLeaveRecords(ctx)
 	}
-	all, err := h.db.GetLeaveRecords(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := all[:0:0]
-	for i := range all {
-		if all[i].MemberID == scopeMemberID {
-			out = append(out, all[i])
-		}
-	}
-	return out, nil
+	// The query is scoped, not filtered in Go: the page loaded every
+	// leave row in the table and dropped the ones that were not the
+	// caller's, so a member's own page read the whole history.
+	return h.db.GetLeaveRecordsByMember(ctx, scopeMemberID)
 }
 
 // enrichLeavesWithNames joins the leave rows with their member
@@ -270,6 +275,11 @@ func (h *Handler) handleLeaveEdit(w http.ResponseWriter, r *http.Request) {
 	selfMemberID := h.resolveMemberID(ctx, user.Email)
 	existing, err := h.db.GetLeaveByID(ctx, leaveID)
 	if err != nil {
+		// A leave that is not there is a 404, not a server fault.
+		if errors.Is(err, database.ErrLeaveNotFound) {
+			http.Error(w, "leave record not found", http.StatusNotFound)
+			return
+		}
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}
@@ -405,6 +415,11 @@ func (h *Handler) handleLeaveDelete(w http.ResponseWriter, r *http.Request) {
 	selfMemberID := h.resolveMemberID(ctx, user.Email)
 	existing, err := h.db.GetLeaveByID(ctx, leaveID)
 	if err != nil {
+		// A leave that is not there is a 404, not a server fault.
+		if errors.Is(err, database.ErrLeaveNotFound) {
+			http.Error(w, "leave record not found", http.StatusNotFound)
+			return
+		}
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}
@@ -511,7 +526,7 @@ func (h *Handler) handleLeaveReportSickPost(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	leaveID, err := h.db.CreateLeaveRecord(ctx, memberID, today, today, database.LeaveTypeLeave)
+	leaveID, err := h.db.CreateLeaveRecord(ctx, memberID, today, today, database.LeaveTypeLeave, user.UserID)
 	if err != nil {
 		h.renderLeaveReportSickForm(w, r, data, sickLeaveFormValues{
 			ErrMsg:   err.Error(),

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 
@@ -36,8 +37,8 @@ func TestAPIError_BodyCarriesNoDatabaseDetail(t *testing.T) {
 	w := doJSONRequest(t, server, http.MethodPost, "/api/v1/team", body, nil,
 		[]*http.Cookie{sessionCookie})
 
-	require.Equal(t, http.StatusInternalServerError, w.Code,
-		"the duplicate email must fail the write; body: %s", w.Body.String())
+	require.Equal(t, http.StatusBadRequest, w.Code,
+		"a duplicate email is the caller's mistake, not a server fault; body: %s", w.Body.String())
 
 	respBody := w.Body.String()
 	assert.NotContains(t, respBody, "UNIQUE constraint failed",
@@ -46,6 +47,27 @@ func TestAPIError_BodyCarriesNoDatabaseDetail(t *testing.T) {
 		"the table name must not reach the client; body: %s", respBody)
 	assert.NotContains(t, respBody, "constraint",
 		"the constraint name must not reach the client; body: %s", respBody)
-	assert.Contains(t, respBody, "Failed to add team member",
+	assert.Contains(t, respBody, "already exists",
 		"the public message must stay; body: %s", respBody)
+}
+
+// TestAPIError_HelpersCarryNoDetail pins the helpers themselves: the
+// error the client sees carries the message and nothing else, and the
+// cause goes to the log and the error tracker.
+func TestAPIError_HelpersCarryNoDetail(t *testing.T) {
+	cause := errors.New("UNIQUE constraint failed: team_members.email (2067)")
+
+	server := internalError(context.Background(), "Failed to add team member", cause)
+	assert.Equal(t, http.StatusInternalServerError, server.GetStatus())
+	assert.NotContains(t, server.Error(), "UNIQUE constraint failed",
+		"the body carries no detail")
+	assert.Contains(t, server.Error(), "Failed to add team member",
+		"the public message stays")
+
+	caller := badRequest(context.Background(), "Invalid team member.", cause)
+	assert.Equal(t, http.StatusBadRequest, caller.GetStatus())
+	assert.NotContains(t, caller.Error(), "UNIQUE constraint failed",
+		"the body carries no detail")
+	assert.Contains(t, caller.Error(), "Invalid team member.",
+		"the public message stays")
 }

@@ -98,6 +98,28 @@ func (h *Handler) safeRequireAuth(next http.Handler) http.Handler {
 	})
 }
 
+// requireAdminSession refuses a request that is not an admin's.
+//
+// The admin routes sit under the safeRequireAdmin middleware, but the
+// handler checks again: the middleware is one wiring change away from
+// being dropped, and a handler that mutates per-user data must not
+// depend on that. A missing session is a hard 401 and a non-admin is a
+// 403 -- the guard runs before the form body is parsed, so a crafted
+// request never reaches the parser on behalf of somebody who may not
+// write.
+func (h *Handler) requireAdminSession(w http.ResponseWriter, r *http.Request) (*sqlc.GetSessionByTokenRow, bool) {
+	user, ok := auth.GetUserFromContext(r.Context())
+	if !ok || user == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return nil, false
+	}
+	if !auth.IsAdminSession(user) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return nil, false
+	}
+	return user, true
+}
+
 // safeRequireAdmin wraps middleware to handle nil auth components gracefully.
 func (h *Handler) safeRequireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

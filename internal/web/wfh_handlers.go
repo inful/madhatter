@@ -511,6 +511,11 @@ func swappableOrigin(origin string) bool {
 // handleWFHAdminPage shows the admin WFH management page.
 func (h *Handler) handleWFHAdminPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+
+	if _, ok := h.requireAdminSession(w, r); !ok {
+		return
+	}
+
 	data := h.wfhBaseData(r, "wfh_manage")
 	applyPurgeFlash(data, r)
 	applyMarkFlash(data, r)
@@ -613,6 +618,10 @@ func enrichWithMemberName(ctx context.Context, db *database.DB, req *database.WF
 
 // handleWFHAdminSettle triggers a manual settlement run.
 func (h *Handler) handleWFHAdminSettle(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdminSession(w, r); !ok {
+		return
+	}
+
 	ctx := r.Context()
 
 	if h.wfhService == nil {
@@ -861,6 +870,10 @@ func adminWFHRangeSkipped(from, to string, set []string) []string {
 // addressable but the button hidden, which matches how the CLI errors
 // out and the scheduler skips the purge.
 func (h *Handler) handleWFHPurge(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdminSession(w, r); !ok {
+		return
+	}
+
 	ctx := r.Context()
 	data := h.wfhBaseData(r, "wfh_purge")
 

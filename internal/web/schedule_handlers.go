@@ -10,6 +10,10 @@ import (
 )
 
 func (h *Handler) handleScheduleGenerate(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdminSession(w, r); !ok {
+		return
+	}
+
 	if r.Method == http.MethodPost {
 		h.handleScheduleGeneratePost(w, r)
 		return

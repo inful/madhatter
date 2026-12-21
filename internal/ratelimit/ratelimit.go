@@ -229,9 +229,16 @@ func ClientKeyFromAddr(remoteAddr string) string {
 // everybody. When the proxy reports the client IP, that is the key;
 // the peer address is the fallback for a direct connection.
 //
-// The forwarded headers are trusted the way the rest of the app trusts
-// them (see auth.IsSecureRequest): a header only the proxy in front
-// of the server sets.
+// The forwarded headers are read from the RIGHT-most element of the
+// list, and they are trusted without checking that a trusted proxy
+// sent them: unlike auth.IsSecureRequest, nothing here requires a
+// marker header. A proxy appends the address it received the request
+// from, so the right-most element is the one the proxy wrote and
+// everything before it was supplied by the client — a client that
+// sends its own X-Forwarded-For cannot move the bucket key. (A
+// deployment whose proxy does not overwrite the header leaves the
+// key client-controlled; the peer address is then the only safe
+// key.)
 func ClientKeyFromRequest(r *http.Request) string {
 	if r == nil {
 		return ""
@@ -243,24 +250,39 @@ func ClientKeyFromRequest(r *http.Request) string {
 }
 
 // forwardedClientIP returns the client address the proxy reports: the
-// first hop of X-Forwarded-For, or the `for=` parameter of the
+// right-most hop of X-Forwarded-For, or the `for=` parameter of the
 // RFC 7239 Forwarded header.
+//
+// The right-most element is the one the proxy wrote: a proxy appends
+// the address it received the request from, so every element before it
+// came from the client. Reading the left-most element instead let a
+// client mint a fresh rate-limit bucket per request — it sent a
+// different X-Forwarded-For value every time, and each value was a
+// different bucket.
 func forwardedClientIP(r *http.Request) string {
 	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		first, _, _ := strings.Cut(xff, ",")
-		if ip := strings.TrimSpace(first); ip != "" {
+		if ip := rightMostElement(xff); ip != "" {
 			return ip
 		}
 	}
 	return forwardedFor(r.Header.Get("Forwarded"))
 }
 
-// forwardedFor returns the `for=` parameter of the first Forwarded
-// header element ("for=192.0.2.43;proto=https"). It returns "" when
-// the element carries none.
+// rightMostElement returns the last element of a comma-separated
+// forwarded-header list, with the surrounding whitespace trimmed.
+func rightMostElement(value string) string {
+	if idx := strings.LastIndex(value, ","); idx >= 0 {
+		value = value[idx+1:]
+	}
+	return strings.TrimSpace(value)
+}
+
+// forwardedFor returns the `for=` parameter of the right-most
+// Forwarded header element ("for=192.0.2.43;proto=https"). It returns
+// "" when the element carries none.
 func forwardedFor(value string) string {
-	first, _, _ := strings.Cut(value, ",")
-	for part := range strings.SplitSeq(first, ";") {
+	last := rightMostElement(value)
+	for part := range strings.SplitSeq(last, ";") {
 		key, val, ok := strings.Cut(strings.TrimSpace(part), "=")
 		if !ok || !strings.EqualFold(strings.TrimSpace(key), "for") {
 			continue

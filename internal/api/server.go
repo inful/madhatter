@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -34,14 +35,20 @@ import (
 )
 
 const (
-	lookaheadDays           = 365
-	calendarDaysLookahead   = 30
-	serverReadTimeout       = 15 * time.Second
-	serverWriteTimeout      = 15 * time.Second
-	serverIdleTimeout       = 60 * time.Second
-	leaveCleanupInterval    = 24 * time.Hour      // Clean up expired leave records once a day.
-	outboxRetention         = 30 * 24 * time.Hour // How long a delivered notification is kept.
-	shutdownTimeout         = 30 * time.Second
+	lookaheadDays         = 365
+	calendarDaysLookahead = 30
+	serverReadTimeout     = 15 * time.Second
+	serverWriteTimeout    = 15 * time.Second
+	serverIdleTimeout     = 60 * time.Second
+	leaveCleanupInterval  = 24 * time.Hour      // Clean up expired leave records once a day.
+	outboxRetention       = 30 * 24 * time.Hour // How long a delivered notification is kept.
+	shutdownTimeout       = 30 * time.Second
+	// leaveProposalRetentionDays is how long a decided leave request is
+	// kept. The absence it produced is deleted 90 days after it ends;
+	// the request that produced it goes at the same time, so the two
+	// histories agree about what "past" means.
+	leaveProposalRetentionDays = 90
+
 	defaultTokenRatePerIP   = 30   // token bucket capacity per IP for /api/v1/tokens/*
 	defaultTokenRateRefillS = 60.0 // seconds over which a full bucket refills
 	defaultTokenRateRefill  = defaultTokenRatePerIP / defaultTokenRateRefillS
@@ -262,9 +269,13 @@ func (s *Server) setupWFHService(db *database.DB) {
 	}
 	s.wfhService = wfh.NewService(db, wfhCfg)
 	s.wfhScheduler = wfh.NewScheduler(s.wfhService)
-	if startErr := s.wfhScheduler.Start(); startErr != nil {
-		slog.Warn("failed to start WFH scheduler", "error", startErr)
-	}
+	// The scheduler is started in Start(), not here. Its immediate
+	// tick runs the settlement on its own goroutine, and the
+	// settlement tells the members about its verdicts through the
+	// notifier — which is wired in setupNotifier, AFTER this
+	// function returns. A tick that started here could read a nil
+	// notifier, decide a request without telling anyone, and leave
+	// no outbox row to retry from.
 }
 
 // setupNotifier builds the notification system and wires it into
@@ -386,6 +397,30 @@ func (s *Server) runDailyCleanup() {
 	if deleted > 0 {
 		slog.Info("outbox purge: deleted delivered notifications", "count", deleted, "older_than", cutoff.Format("2006-01-02"))
 	}
+
+	// The decided leave requests that have outlived the absence they
+	// produced. The request history used to be kept for ever.
+	proposalCutoff := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -leaveProposalRetentionDays)
+	if err := s.db.DeleteOldDecidedLeaveProposals(s.cleanupCtx, proposalCutoff); err != nil {
+		slog.Error("leave proposal cleanup error", "error", err)
+		errreport.Capture(s.cleanupCtx, fmt.Errorf("leave proposal cleanup: %w", err))
+	}
+
+	// The rota assignments older than the retention window. The table
+	// grew by two rows per business day — the original and its cover —
+	// and nothing removed them.
+	if err := s.db.PruneOldAssignments(s.cleanupCtx); err != nil {
+		slog.Error("rota assignment prune error", "error", err)
+		errreport.Capture(s.cleanupCtx, fmt.Errorf("rota assignment prune: %w", err))
+	}
+
+	// The expired bearer tokens. They were only cleaned when an admin
+	// remembered to call the endpoint, so they piled up in the table
+	// until then.
+	if err := s.db.CleanupExpiredTokens(s.cleanupCtx); err != nil {
+		slog.Error("api token cleanup error", "error", err)
+		errreport.Capture(s.cleanupCtx, fmt.Errorf("api token cleanup: %w", err))
+	}
 }
 
 func (s *Server) handleShutdownSignals(parentCtx context.Context, srv *http.Server) {
@@ -423,6 +458,18 @@ func (s *Server) stopCleanup() {
 	if s.wfhScheduler != nil {
 		s.wfhScheduler.Stop()
 	}
+	// The holiday scheduler fetches on its own timer, so it has to
+	// be stopped too: nothing else ends it, and in the test rig
+	// every server construction leaked a goroutine and a timer that
+	// kept hitting the iCal provider for a server that was gone.
+	if s.holidayService != nil {
+		// The scheduler may never have been started, and Stop()
+		// says so with an error; that is not a failure to report.
+		if err := s.holidayService.Stop(); err != nil &&
+			!errors.Is(err, holiday.ErrSchedulerNotRunning) {
+			slog.Warn("holiday scheduler did not stop cleanly", "error", err)
+		}
+	}
 	// The notifier worker is cancelled via s.cleanupCtx; nothing
 	// more to do here. The goroutine exits when the context is
 	// cancelled.
@@ -437,6 +484,18 @@ func (s *Server) Start(ctx context.Context, port string) error {
 		// s.stopCleanup() (or parent ctx cancel) stops it cleanly.
 		//nolint:contextcheck // cleanupCtx is properly cancelled in stopCleanup
 		go s.notifyWorker.Run(s.cleanupCtx)
+	}
+	// The WFH scheduler starts here, not in the constructor: its
+	// immediate tick runs the settlement, and the settlement tells
+	// the members about its verdicts through the notifier. The
+	// notifier is wired in setupNotifier, so a tick that started in
+	// the constructor could decide a request before the notifier
+	// existed — the request would be decided and the member would
+	// never be told.
+	if s.wfhScheduler != nil {
+		if startErr := s.wfhScheduler.Start(); startErr != nil {
+			slog.Warn("failed to start WFH scheduler", "error", startErr)
+		}
 	}
 	defer s.stopCleanup()
 
@@ -542,7 +601,7 @@ func (s *Server) handleRefreshHolidays(ctx context.Context, input *struct{}) (*R
 
 	err := s.holidayService.ForceRefresh(ctx)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to refresh holidays", err)
+		return nil, internalError(ctx, "Failed to refresh holidays", err)
 	}
 
 	resp := &RefreshHolidaysOutput{}
@@ -636,7 +695,7 @@ func (s *Server) handleGenerateAPIToken(ctx context.Context, input *GenerateAPIT
 	// Generate token
 	token, err := generateSecureToken()
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to generate token", err)
+		return nil, internalError(ctx, "Failed to generate token", err)
 	}
 
 	// Hash token for storage (the auth package's one hashing rule).
@@ -664,7 +723,7 @@ func (s *Server) handleGenerateAPIToken(ctx context.Context, input *GenerateAPIT
 		ExpiresAt: expiresAt,
 	})
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to store token", err)
+		return nil, internalError(ctx, "Failed to store token", err)
 	}
 
 	// Return token to user (only time it's shown)
@@ -717,7 +776,7 @@ func (s *Server) handleListAPITokens(ctx context.Context, input *struct{}) (*Lis
 	// Get tokens from database
 	tokens, err := s.db.GetQueries().GetAPITokensByUser(ctx, userSession.UserID)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to get tokens", err)
+		return nil, internalError(ctx, "Failed to get tokens", err)
 	}
 
 	// Convert to response format
@@ -761,7 +820,7 @@ func (s *Server) handleRevokeAPIToken(ctx context.Context, input *RevokeAPIToken
 	// Delete token
 	_, err = s.db.GetQueries().DeleteAPIToken(ctx, input.Path.ID)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to delete token", err)
+		return nil, internalError(ctx, "Failed to delete token", err)
 	}
 
 	resp := &RevokeAPITokenOutput{}
@@ -790,7 +849,7 @@ func (s *Server) handleCleanupExpiredTokens(ctx context.Context, input *struct{}
 	// Cleanup expired tokens
 	_, err := s.db.GetQueries().CleanupExpiredTokens(ctx)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to cleanup tokens", err)
+		return nil, internalError(ctx, "Failed to cleanup tokens", err)
 	}
 
 	resp := &CleanupExpiredTokensOutput{}

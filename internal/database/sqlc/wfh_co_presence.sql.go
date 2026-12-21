@@ -11,46 +11,47 @@ import (
 	"time"
 )
 
-const getLatestCoPresenceWithCohortA = `-- name: GetLatestCoPresenceWithCohortA :many
-SELECT working_date
+const getLatestCoPresenceWithCohortAPerMember = `-- name: GetLatestCoPresenceWithCohortAPerMember :many
+SELECT member_id_b AS member_id, CAST(MAX(julianday(working_date)) AS REAL) AS last_day
 FROM wfh_co_presence
 WHERE julianday(working_date) >= julianday(?)
   AND julianday(working_date) < julianday(?)
-  AND member_id_a = ?
-  AND member_id_b IN (?, ?, ?)
-ORDER BY julianday(working_date) DESC
-LIMIT 1
+  AND member_id_a IN (?, ?, ?)
+GROUP BY member_id_b
 `
 
-type GetLatestCoPresenceWithCohortAParams struct {
+type GetLatestCoPresenceWithCohortAPerMemberParams struct {
 	Julianday   interface{} `json:"julianday"`
 	Julianday_2 interface{} `json:"julianday_2"`
 	MemberIDA   string      `json:"member_id_a"`
-	MemberIDB   string      `json:"member_id_b"`
-	MemberIDB_2 string      `json:"member_id_b_2"`
-	MemberIDB_3 string      `json:"member_id_b_3"`
+	MemberIDA_2 string      `json:"member_id_a_2"`
+	MemberIDA_3 string      `json:"member_id_a_3"`
 }
 
-func (q *Queries) GetLatestCoPresenceWithCohortA(ctx context.Context, arg GetLatestCoPresenceWithCohortAParams) ([]time.Time, error) {
-	rows, err := q.db.QueryContext(ctx, getLatestCoPresenceWithCohortA,
+type GetLatestCoPresenceWithCohortAPerMemberRow struct {
+	MemberID string  `json:"member_id"`
+	LastDay  float64 `json:"last_day"`
+}
+
+func (q *Queries) GetLatestCoPresenceWithCohortAPerMember(ctx context.Context, arg GetLatestCoPresenceWithCohortAPerMemberParams) ([]GetLatestCoPresenceWithCohortAPerMemberRow, error) {
+	rows, err := q.db.QueryContext(ctx, getLatestCoPresenceWithCohortAPerMember,
 		arg.Julianday,
 		arg.Julianday_2,
 		arg.MemberIDA,
-		arg.MemberIDB,
-		arg.MemberIDB_2,
-		arg.MemberIDB_3,
+		arg.MemberIDA_2,
+		arg.MemberIDA_3,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []time.Time{}
+	items := []GetLatestCoPresenceWithCohortAPerMemberRow{}
 	for rows.Next() {
-		var working_date time.Time
-		if err := rows.Scan(&working_date); err != nil {
+		var i GetLatestCoPresenceWithCohortAPerMemberRow
+		if err := rows.Scan(&i.MemberID, &i.LastDay); err != nil {
 			return nil, err
 		}
-		items = append(items, working_date)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -61,46 +62,62 @@ func (q *Queries) GetLatestCoPresenceWithCohortA(ctx context.Context, arg GetLat
 	return items, nil
 }
 
-const getLatestCoPresenceWithCohortB = `-- name: GetLatestCoPresenceWithCohortB :many
-SELECT working_date
+const getLatestCoPresenceWithCohortBPerMember = `-- name: GetLatestCoPresenceWithCohortBPerMember :many
+SELECT member_id_a AS member_id, CAST(MAX(julianday(working_date)) AS REAL) AS last_day
 FROM wfh_co_presence
 WHERE julianday(working_date) >= julianday(?)
   AND julianday(working_date) < julianday(?)
-  AND member_id_b = ?
-  AND member_id_a IN (?, ?, ?)
-ORDER BY julianday(working_date) DESC
-LIMIT 1
+  AND member_id_b IN (?, ?, ?)
+GROUP BY member_id_a
 `
 
-type GetLatestCoPresenceWithCohortBParams struct {
+type GetLatestCoPresenceWithCohortBPerMemberParams struct {
 	Julianday   interface{} `json:"julianday"`
 	Julianday_2 interface{} `json:"julianday_2"`
 	MemberIDB   string      `json:"member_id_b"`
-	MemberIDA   string      `json:"member_id_a"`
-	MemberIDA_2 string      `json:"member_id_a_2"`
-	MemberIDA_3 string      `json:"member_id_a_3"`
+	MemberIDB_2 string      `json:"member_id_b_2"`
+	MemberIDB_3 string      `json:"member_id_b_3"`
 }
 
-func (q *Queries) GetLatestCoPresenceWithCohortB(ctx context.Context, arg GetLatestCoPresenceWithCohortBParams) ([]time.Time, error) {
-	rows, err := q.db.QueryContext(ctx, getLatestCoPresenceWithCohortB,
+type GetLatestCoPresenceWithCohortBPerMemberRow struct {
+	MemberID string  `json:"member_id"`
+	LastDay  float64 `json:"last_day"`
+}
+
+// The latest day each member was co-present with someone in the
+// cohort, for the whole team in one query.
+//
+// The picker scores every candidate against the cohort, and asking
+// per candidate was two queries per candidate, per date, on every
+// settlement tick. This answers the same question for every member at
+// once: the caller looks the candidate up in the map.
+//
+// The cohort is padded to three slots (the same fixed placeholder
+// count the per-candidate queries used), so the SQL's placeholder
+// count does not change with the cohort's size, and an empty slot
+// matches no row: no member id is the empty string.
+//
+// The last day comes back as a Julian day number, the same number
+// the working_date comparisons use.
+func (q *Queries) GetLatestCoPresenceWithCohortBPerMember(ctx context.Context, arg GetLatestCoPresenceWithCohortBPerMemberParams) ([]GetLatestCoPresenceWithCohortBPerMemberRow, error) {
+	rows, err := q.db.QueryContext(ctx, getLatestCoPresenceWithCohortBPerMember,
 		arg.Julianday,
 		arg.Julianday_2,
 		arg.MemberIDB,
-		arg.MemberIDA,
-		arg.MemberIDA_2,
-		arg.MemberIDA_3,
+		arg.MemberIDB_2,
+		arg.MemberIDB_3,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []time.Time{}
+	items := []GetLatestCoPresenceWithCohortBPerMemberRow{}
 	for rows.Next() {
-		var working_date time.Time
-		if err := rows.Scan(&working_date); err != nil {
+		var i GetLatestCoPresenceWithCohortBPerMemberRow
+		if err := rows.Scan(&i.MemberID, &i.LastDay); err != nil {
 			return nil, err
 		}
-		items = append(items, working_date)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

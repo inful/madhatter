@@ -118,6 +118,21 @@ func Enabled() bool {
 	return enabled.Load()
 }
 
+// Diagnosable is implemented by a panic value that carries a message
+// which is safe to send to the client.
+//
+// The recovery in Middleware answers with that message instead of the
+// generic "Internal server error.", so a failure that is a
+// programming error — a route that lost its middleware, say — is
+// diagnosable from the response and not only from the log. A panic
+// that does not implement it keeps the generic message: the panic
+// value may hold anything, and it is not shown to clients.
+type Diagnosable interface {
+	error
+	// PublicMessage returns the message to send to the client.
+	PublicMessage() string
+}
+
 // Middleware wires error reporting into every HTTP request. It:
 //
 //   - puts a request scope on the request context, so an event
@@ -156,7 +171,7 @@ func Middleware(next http.Handler) http.Handler {
 				slog.ErrorContext(ctx, "panic recovered",
 					"panic", recovered, "stack", string(debug.Stack()))
 				report(ctx, err, flag)
-				http.Error(recorder, "Internal server error.", http.StatusInternalServerError)
+				http.Error(recorder, publicPanicMessage(recovered), http.StatusInternalServerError)
 				return
 			}
 			if recorder.status >= http.StatusInternalServerError && !flag.reported.Load() {
@@ -166,6 +181,20 @@ func Middleware(next http.Handler) http.Handler {
 
 		next.ServeHTTP(recorder, r)
 	})
+}
+
+// publicPanicMessage returns the message the recovery sends to the
+// client. A panic that implements Diagnosable names its own message —
+// a mis-wired route then says so instead of showing a bare 500.
+// Anything else gets the generic message, because the panic value may
+// hold data the client must not see.
+func publicPanicMessage(recovered any) string {
+	if d, ok := recovered.(Diagnosable); ok {
+		if msg := d.PublicMessage(); msg != "" {
+			return msg
+		}
+	}
+	return "Internal server error."
 }
 
 // Capture reports err to the error tracker, using the request scope

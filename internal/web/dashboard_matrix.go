@@ -256,16 +256,17 @@ func (h *Handler) assignmentsByDate(ctx context.Context, start, end string) (map
 // days they cover, the way GetLeaveByDate did for a single day. The
 // completed ones are skipped, like that query did.
 func (h *Handler) leavesByDate(ctx context.Context, windowStart, windowEnd time.Time) (map[string][]database.LeaveRecord, error) {
-	records, err := h.db.GetLeaveRecords(ctx)
+	// The window's records only. The query for the whole table
+	// existed before this one, and the dashboard paid for a full
+	// scan on every page load to use a fortnight of it.
+	records, err := h.db.GetLeaveRecordsInRange(ctx,
+		windowStart.Format("2006-01-02"), windowEnd.Format("2006-01-02"))
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[string][]database.LeaveRecord)
 	for i := range records {
 		rec := records[i]
-		if rec.Status == leaveStatusCompleted {
-			continue
-		}
 		// Only the days inside the window are kept.
 		from := rec.StartDate
 		if from.Before(windowStart) {
@@ -343,6 +344,16 @@ func (h *Handler) getUpcomingPresenceFrom(ctx context.Context, start time.Time) 
 	if err != nil {
 		return nil, err
 	}
+
+	// The swap behind an assignment, for the whole window at once:
+	// asking per swapped day was three queries a day.
+	assignmentIDs := make([]string, 0, len(assignmentsByDate))
+	for _, dayAssignments := range assignmentsByDate {
+		for _, a := range dayAssignments {
+			assignmentIDs = append(assignmentIDs, a.ID)
+		}
+	}
+	swapTooltips := h.swapTooltips(ctx, assignmentIDs)
 	leavesByDate, err := h.leavesByDate(ctx, windowStartTime, windowEndTime)
 	if err != nil {
 		return nil, err
@@ -405,7 +416,7 @@ func (h *Handler) getUpcomingPresenceFrom(ctx context.Context, start time.Time) 
 		uncovered := assigned == nil && len(dayAssignments) > 0
 		assignedSwapInfo := ""
 		if assignedSwapped {
-			assignedSwapInfo = h.getAssignedSwapInfo(ctx, assignedID)
+			assignedSwapInfo = swapTooltips[assignedID]
 		}
 
 		for i := range wfhRequests {

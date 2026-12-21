@@ -75,7 +75,7 @@ func (s *Service) Stop() error {
 	if s.scheduler != nil {
 		return s.scheduler.Stop()
 	}
-	return nil
+	return ErrSchedulerNotRunning
 }
 
 // IsHoliday checks if a given date is a holiday.

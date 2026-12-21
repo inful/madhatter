@@ -237,14 +237,31 @@ func (s *Service) scoreCandidates(ctx context.Context, candidates []database.Tea
 	if err != nil {
 		return nil, err
 	}
+
+	// The co-presence scores come from one query for the whole team
+	// too: asking per candidate was two queries per candidate, per
+	// date, on every settlement tick.
+	lastSeen, err := s.coPresenceLastSeen(ctx, cohortIDs, horizonStart, nowUTC)
+	if err != nil {
+		return nil, err
+	}
+
 	for i := range candidates {
-		score, err := s.coPresenceScore(ctx, candidates[i].ID, cohortIDs, horizonStart, nowUTC)
-		if err != nil {
-			return nil, err
-		}
+		score := s.coPresenceScore(candidates[i].ID, lastSeen, nowUTC)
 		scored[i] = pickerScored{m: candidates[i], periodWFHCount: usedByMember[candidates[i].ID], score: score}
 	}
 	return scored, nil
+}
+
+// coPresenceLastSeen returns, for every member, the last day they
+// were co-present with someone in the cohort. The map is empty when
+// co-presence is disabled or the cohort is empty — the caller falls
+// back to the sentinel score in that case.
+func (s *Service) coPresenceLastSeen(ctx context.Context, cohortIDs []string, horizonStart, nowUTC time.Time) (map[string]time.Time, error) {
+	if !s.cfg.CoPresenceEnabled || len(cohortIDs) == 0 {
+		return nil, nil
+	}
+	return s.db.GetLatestCoPresencePerMember(ctx, cohortIDs, horizonStart, nowUTC)
 }
 
 // coPresenceScore returns the calendar-days-since-last-co-presence
@@ -254,23 +271,17 @@ func (s *Service) scoreCandidates(ctx context.Context, candidates []database.Tea
 //   - the cohort is empty
 //   - the candidate has no history within the horizon window
 //   - the most-recent co-presence is older than horizon_days
-func (s *Service) coPresenceScore(ctx context.Context, candidateID string, cohortIDs []string, horizonStart, nowUTC time.Time) (int, error) {
+func (s *Service) coPresenceScore(candidateID string, lastSeen map[string]time.Time, nowUTC time.Time) int {
 	sentinel := s.cfg.CoPresenceHorizonDays + 1
-	if !s.cfg.CoPresenceEnabled || len(cohortIDs) == 0 {
-		return sentinel, nil
-	}
-	last, err := s.db.GetLatestCoPresenceWithCohort(ctx, candidateID, cohortIDs, horizonStart, nowUTC)
-	if err != nil {
-		return sentinel, err
-	}
-	if last.IsZero() {
-		return sentinel, nil
+	last, known := lastSeen[candidateID]
+	if !known || last.IsZero() {
+		return sentinel
 	}
 	raw := int(nowUTC.Sub(last).Hours() / hoursPerDay)
 	if raw < sentinel {
-		return raw, nil
+		return raw
 	}
-	return sentinel, nil
+	return sentinel
 }
 
 // sortScored orders by (periodWFHCount ASC, score ASC, name ASC).

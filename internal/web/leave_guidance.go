@@ -2,12 +2,32 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/dates"
 )
+
+// errGuidanceRangeOutOfBounds is returned when the requested range
+// falls outside the window the guidance may walk.
+//
+// The range arrives in a query string on a GET, so it is untrusted
+// input: /leave/impact?start_date=0001-01-01&end_date=9999-12-31 is
+// two and a half million business days, and the walk rebuilds the
+// team's presence for every one of them. The error is an ordinary
+// error, not a crash: the caller shows nothing and carries on.
+var errGuidanceRangeOutOfBounds = errors.New("the requested date range is outside the planning window")
+
+// guidanceHistoryMonths is how far back the guidance may reach.
+//
+// The bound is a performance guard, not a business rule: the walk
+// covers the range day by day, so a start date in the distant past
+// turns one request into thousands of state rebuilds. A proposal
+// itself is bounded much more tightly (see leaveBackdateMonths), so
+// this bound only ever catches a hand-crafted range.
+const guidanceHistoryMonths = 60
 
 // The verdicts a day can carry. The guidance never blocks a decision —
 // it tells the admin what approving a proposal would do to the day.
@@ -70,6 +90,13 @@ func (h *Handler) buildGuidance(ctx context.Context, in GuidanceInput) ([]DayGui
 		return nil, err
 	}
 
+	// The range is clamped before anything is loaded or walked. The
+	// walk is a per-day rebuild of the team's presence, so an
+	// unbounded range is a denial of service on the server.
+	if err := h.guidanceRangeWithinBounds(start, end); err != nil {
+		return nil, err
+	}
+
 	members, err := h.db.GetActiveTeamMembers(ctx)
 	if err != nil {
 		return nil, err
@@ -104,6 +131,30 @@ func (h *Handler) buildGuidance(ctx context.Context, in GuidanceInput) ([]DayGui
 		days = append(days, day.guidanceFor(d, floor))
 	}
 	return days, nil
+}
+
+// guidanceRangeWithinBounds refuses a range that falls outside the
+// window the guidance may walk.
+//
+// The range arrives in a query string, so it is untrusted input. The
+// walk rebuilds the team's presence for every business day of it, so
+// /leave/impact?start_date=0001-01-01&end_date=9999-12-31 is two and
+// a half million rebuilds on one request. The bounds are the ones the
+// app already uses: a request may not be filed further back than the
+// history window and not further ahead than the planning horizon.
+//
+// The error is an ordinary error, not a crash: the caller shows
+// nothing and carries on.
+func (h *Handler) guidanceRangeWithinBounds(start, end time.Time) error {
+	now := time.Now().UTC()
+
+	earliest := now.AddDate(0, -guidanceHistoryMonths, 0)
+	latest := now.AddDate(0, h.leavePlanningHorizonMonths()+1, 0)
+
+	if start.Before(earliest) || end.After(latest) {
+		return errGuidanceRangeOutOfBounds
+	}
+	return nil
 }
 
 // minOnsiteCount returns the minimum on-site headcount the team keeps.

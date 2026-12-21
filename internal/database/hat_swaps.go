@@ -295,49 +295,6 @@ func (db *DB) GetOpenSwapForAssignment(ctx context.Context, assignmentID string)
 	return hatSwapFromRow(row), nil
 }
 
-// GetAcceptedSwapForAssignment returns the most recent accepted swap involving the given assignment.
-func (db *DB) GetAcceptedSwapForAssignment(ctx context.Context, assignmentID string) (*HatSwap, error) {
-	const query = `
-SELECT id, requester_assignment_id, target_assignment_id,
-       requester_member_id, target_member_id, status, created_at, updated_at
-FROM hat_swaps
-WHERE (requester_assignment_id = ? OR target_assignment_id = ?)
-  AND status = 'accepted'
-ORDER BY updated_at DESC, created_at DESC
-LIMIT 1
-`
-
-	var swap HatSwap
-	var createdAt sql.NullTime
-	var updatedAt sql.NullTime
-
-	err := db.db.QueryRowContext(ctx, query, assignmentID, assignmentID).Scan(
-		&swap.ID,
-		&swap.RequesterAssignmentID,
-		&swap.TargetAssignmentID,
-		&swap.RequesterMemberID,
-		&swap.TargetMemberID,
-		&swap.Status,
-		&createdAt,
-		&updatedAt,
-	)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrSwapNotFound
-		}
-		return nil, err
-	}
-
-	if createdAt.Valid {
-		swap.CreatedAt = createdAt.Time
-	}
-	if updatedAt.Valid {
-		swap.UpdatedAt = updatedAt.Time
-	}
-
-	return &swap, nil
-}
-
 // UpdateHatSwapStatus updates the status of a pending swap request.
 // Returns ErrSwapNotPending if the swap was not in pending state.
 func (db *DB) UpdateHatSwapStatus(ctx context.Context, id, status string) error {
@@ -549,6 +506,28 @@ func (db *DB) loadSwapAssignmentsForExecution(ctx context.Context, swap *HatSwap
 	}
 
 	return reqAssignment, tgtAssignment, nil
+}
+
+// GetAcceptedSwapsForAssignments returns the accepted swaps that
+// touch any of the given assignments, most recently updated first.
+//
+// The dashboard asks for the swap behind an assignment on every
+// swapped day of its window. One ask per day was three queries: the
+// swap, then the member names, then the assignment dates. The
+// assignments of the window are known before the walk, so one query
+// answers it for all of them.
+func (db *DB) GetAcceptedSwapsForAssignments(ctx context.Context, assignmentIDs []string) ([]HatSwap, error) {
+	if len(assignmentIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := db.queries.GetAcceptedSwapsForAssignments(ctx, sqlc.GetAcceptedSwapsForAssignmentsParams{
+		RequesterIds: assignmentIDs,
+		TargetIds:    assignmentIDs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return hatSwapsFromRows(rows), nil
 }
 
 // GetEnrichedSwaps enriches a slice of HatSwap with member names and assignment dates.

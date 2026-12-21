@@ -146,6 +146,12 @@ WHERE status = 'pending'
   AND julianday(date) <= julianday(?)
 ORDER BY date ASC, created_at ASC;
 
+-- Whether any WFH request exists at all. The dashboard's "has the
+-- team got going yet" check only needs to know whether there is one.
+--
+-- name: HasAnyWFHRequest :one
+SELECT EXISTS(SELECT 1 FROM wfh_requests);
+
 -- name: GetAllWFHRequests :many
 -- The column order matches the table, so sqlc returns the shared
 -- WfhRequest model instead of a row type per query.

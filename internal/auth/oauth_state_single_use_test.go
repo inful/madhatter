@@ -63,7 +63,7 @@ func TestHandleCallback_ClearsStateCookieOnEveryAttempt(t *testing.T) {
 			req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, tc.query, nil)
 			req.AddCookie(&http.Cookie{ //nolint:gosec // G124 false positive: cookie has all required security attributes (HttpOnly, Secure, SameSite); gosec source analysis cannot see through AddCookie call site
 				Name:     "oauth_state",
-				Value:    "test-state",
+				Value:    oauthStateCookieValue("fake", "test-state"),
 				Path:     "/",
 				HttpOnly: true,
 				Secure:   false,
@@ -95,7 +95,7 @@ func TestHandleCallback_StateCookieIsSingleUse(t *testing.T) {
 			"/auth/callback?code=test-code&state=test-state&provider=fake", nil)
 		req.AddCookie(&http.Cookie{ //nolint:gosec // G124 false positive: cookie has all required security attributes (HttpOnly, Secure, SameSite); gosec source analysis cannot see through AddCookie call site
 			Name:     "oauth_state",
-			Value:    "test-state",
+			Value:    oauthStateCookieValue("fake", "test-state"),
 			Path:     "/",
 			HttpOnly: true,
 			Secure:   false,

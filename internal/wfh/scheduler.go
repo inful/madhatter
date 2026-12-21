@@ -20,6 +20,17 @@ type Scheduler struct {
 	wg       sync.WaitGroup
 	running  bool
 	mu       sync.Mutex
+	// ctx is the lifetime of the scheduler's settlement runs. The
+	// settlement is a long job (the materialiser, the picker over the
+	// whole window, the co-presence backfill), and Stop() has to wait
+	// for it: the job writes to the database, and a shutdown that
+	// cut it in half left the settlement half-applied. With a
+	// cancellable context the wait is bounded by the job itself
+	// rather than by the orchestrator's SIGTERM grace period.
+	//
+	// Set in Start, cancelled in Stop.
+	ctx    context.Context
+	cancel context.CancelFunc
 	// ticks counts the number of times runSettle has completed, for
 	// tests that need to distinguish the immediate tick from a periodic
 	// one. Bumped in runSettle's defer so both success and error paths
@@ -58,9 +69,22 @@ func (s *Scheduler) Start() error {
 
 	slog.Info("starting WFH settlement scheduler")
 
+	// The settlement runs under the scheduler's own context, so Stop()
+	// can cancel it instead of waiting for a job that cannot be
+	// interrupted.
+	s.ctx, s.cancel = context.WithCancel(context.Background())
+
 	// Run once immediately.
+	//
+	// A panic in the worker takes the process down. It is reported
+	// first, so the tracker sees the crash the orchestrator restarts
+	// the container for. The immediate tick needs the guard too: it
+	// runs on every server start, before the HTTP listener is up, so
+	// a panic there kills the process with nothing in the log and
+	// nothing in the tracker.
 	s.wg.Go(func() {
-		s.runSettle(context.Background())
+		defer errreport.ReportPanic(s.ctx)
+		s.runSettle(s.ctx)
 	})
 
 	// Run periodically.
@@ -79,10 +103,17 @@ func (s *Scheduler) Stop() {
 		return
 	}
 	s.running = false
+	cancel := s.cancel
 	s.mu.Unlock()
 
 	slog.Info("stopping WFH settlement scheduler")
 	close(s.stopChan)
+	// Cancel the settlement before waiting for it: the job writes to
+	// the database, and waiting for a job that cannot be interrupted
+	// holds the shutdown open for the length of a whole settlement.
+	if cancel != nil {
+		cancel()
+	}
 	s.wg.Wait()
 }
 
@@ -108,7 +139,7 @@ func (s *Scheduler) periodicSettle() {
 	// A panic in the worker takes the process down. It is reported
 	// first, so the tracker sees the crash the orchestrator restarts
 	// the container for.
-	defer errreport.ReportPanic(context.Background())
+	defer errreport.ReportPanic(s.ctx)
 
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
@@ -116,8 +147,10 @@ func (s *Scheduler) periodicSettle() {
 	for {
 		select {
 		case <-ticker.C:
-			s.runSettle(context.Background())
+			s.runSettle(s.ctx)
 		case <-s.stopChan:
+			return
+		case <-s.ctx.Done():
 			return
 		}
 	}

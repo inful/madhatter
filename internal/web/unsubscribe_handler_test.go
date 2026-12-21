@@ -47,12 +47,16 @@ func newUnsubscribeHandler(t *testing.T) (*Handler, *database.DB, string) {
 	return h, db, m.ID
 }
 
+// TestUnsubscribe_OneClickDisables pins that the POST unsubscribes the
+// member. The write is a POST: a GET only renders the confirmation
+// page, because a mail scanner fetches the link before the member
+// clicks it.
 func TestUnsubscribe_OneClickDisables(t *testing.T) {
 	t.Parallel()
 	h, db, memberID := newUnsubscribeHandler(t)
 
 	token := notify.NewUnsubscribeToken(memberID, testUnsubscribeSecret)
-	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet,
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost,
 		"/unsubscribe?token="+token.String(), nil)
 	rr := httptest.NewRecorder()
 	h.handleUnsubscribe(rr, req)
@@ -166,7 +170,7 @@ func TestUnsubscribe_URLFunc_EmptyWithoutConfig(t *testing.T) {
 }
 
 // TestUnsubscribe_PageOffersTheResumeButton pins the page the member
-// sees after clicking the one-click link: it must offer a way back.
+// sees after unsubscribing: it must offer a way back.
 //
 // The page is rendered by its own template — no session, no chrome —
 // and it calls the csrfToken helper, which takes the request's data
@@ -180,7 +184,7 @@ func TestUnsubscribe_PageOffersTheResumeButton(t *testing.T) {
 
 	token := notify.NewUnsubscribeToken(memberID, testUnsubscribeSecret).String()
 
-	getReq := httptest.NewRequestWithContext(context.Background(), http.MethodGet,
+	getReq := httptest.NewRequestWithContext(context.Background(), http.MethodPost,
 		"/unsubscribe?token="+token, nil)
 	getRec := httptest.NewRecorder()
 	h.Router().ServeHTTP(getRec, getReq)
@@ -206,9 +210,9 @@ func TestUnsubscribe_ResumeButtonWorksThroughTheRouter(t *testing.T) {
 
 	token := notify.NewUnsubscribeToken(memberID, testUnsubscribeSecret).String()
 
-	// Step 1: the one-click GET through the real router (so the CSRF
+	// Step 1: the one-click POST through the real router (so the CSRF
 	// middleware mints its cookie).
-	getReq := httptest.NewRequestWithContext(context.Background(), http.MethodGet,
+	getReq := httptest.NewRequestWithContext(context.Background(), http.MethodPost,
 		"/unsubscribe?token="+token, nil)
 	getRec := httptest.NewRecorder()
 	h.Router().ServeHTTP(getRec, getReq)

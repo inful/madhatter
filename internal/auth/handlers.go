@@ -119,10 +119,14 @@ func (am *AuthManager) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	// Determine if the current request is using HTTPS (directly or via proxy)
 	secure := IsSecureRequest(r)
 
-	// Store state in cookie (short-lived)
+	// Store state in cookie (short-lived). The cookie carries the
+	// provider name next to the token: the callback takes the
+	// provider from the query string, and a state minted for one
+	// provider must not be usable to complete a callback for
+	// another.
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124 false positive: cookie has all required security attributes (HttpOnly, Secure, SameSite); gosec source analysis cannot see through AddCookie call site
 		Name:     "oauth_state",
-		Value:    state,
+		Value:    oauthStateCookieValue(providerName, state),
 		Path:     "/auth/callback",
 		HttpOnly: true,
 		Secure:   secure,
@@ -153,8 +157,16 @@ func (am *AuthManager) HandleCallback(w http.ResponseWriter, r *http.Request) {
 	// and the callback could be replayed — or hammered — with it.
 	am.clearOAuthStateCookie(w, r)
 
+	// The state cookie carries the provider the state was minted for
+	// next to the token itself.
+	cookieProvider, cookieState, ok := splitOAuthStateCookie(stateCookie.Value)
+	if !ok {
+		http.Error(w, "Invalid state", http.StatusBadRequest)
+		return
+	}
+
 	queryState := r.URL.Query().Get("state")
-	if !validateState(stateCookie.Value, queryState) {
+	if !validateState(cookieState, queryState) {
 		http.Error(w, "State mismatch", http.StatusBadRequest)
 		return
 	}
@@ -165,9 +177,37 @@ func (am *AuthManager) HandleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The state was minted for one provider, and the provider is
+	// named in the query string — so the two must agree. Without this
+	// check a state captured for one provider could complete a
+	// callback for another, and the code would be exchanged against
+	// the wrong provider's token endpoint.
+	if providerName != cookieProvider {
+		http.Error(w, "State mismatch", http.StatusBadRequest)
+		return
+	}
+
 	provider, err := am.GetProvider(providerName)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	// The provider reports its own failures in the query string
+	// ("error=access_denied&error_description=..."). Without this the
+	// user who declined consent was told "Authorization code
+	// required", which says nothing about what happened. Only the
+	// error CODE is shown: the description is text the provider (or
+	// anyone crafting a callback URL) controls.
+	if providerErr := r.URL.Query().Get("error"); providerErr != "" {
+		code := safeProviderErrorCode(providerErr)
+		slog.WarnContext(r.Context(), "OAuth callback: the provider reported an error",
+			"provider", providerName, "error", code)
+		if code == "" {
+			http.Error(w, "Authorization failed. Please try again.", http.StatusBadRequest)
+			return
+		}
+		http.Error(w, "Authorization failed: "+code, http.StatusBadRequest)
 		return
 	}
 
@@ -248,7 +288,15 @@ func (am *AuthManager) HandleCallback(w http.ResponseWriter, r *http.Request) {
 		TokenType:    sql.NullString{String: token.TokenType, Valid: token.TokenType != ""},
 		ExpiresAt:    sql.NullTime{Time: token.Expiry, Valid: !token.Expiry.IsZero()},
 	}
-	_ = am.userService.StoreOAuthToken(ctx, user.ID, providerName, oauthToken)
+	// Store OAuth token. A failure here is logged, not fatal: the
+	// session is issued either way, so a member whose token could
+	// not be stored still logs in — they just cannot be refreshed
+	// silently later. The error used to be discarded outright, so a
+	// lost refresh token was invisible.
+	if storeErr := am.userService.StoreOAuthToken(ctx, user.ID, providerName, oauthToken); storeErr != nil {
+		slog.ErrorContext(ctx, "OAuth callback: failed to store the OAuth token",
+			"provider", providerName, "user_id", user.ID, "error", storeErr)
+	}
 
 	// Create session
 	sessionToken, err := am.sessionManager.CreateSession(ctx, user.ID)
@@ -302,6 +350,58 @@ func validateState(cookie, query string) bool {
 		return false
 	}
 	return subtle.ConstantTimeCompare([]byte(cookie), []byte(query)) == 1
+}
+
+// oauthStateCookieValue builds the value stored in the OAuth state
+// cookie: the provider the state was minted for and the random
+// token, separated by a colon.
+//
+// The callback reads the provider from the query string, so the
+// cookie has to carry the provider it was minted for — otherwise a
+// state captured for one provider completes a callback for another.
+// The token is base64url (no colon) and the provider name is a
+// configured slug (no colon), so the first colon separates them.
+func oauthStateCookieValue(provider, state string) string {
+	return provider + ":" + state
+}
+
+// splitOAuthStateCookie splits the state cookie value back into the
+// provider name and the token. It reports ok=false when the value
+// does not have the expected shape — a cookie from an older version,
+// or a forged one.
+func splitOAuthStateCookie(value string) (provider, state string, ok bool) {
+	provider, state, found := strings.Cut(value, ":")
+	if !found || provider == "" || state == "" {
+		return "", "", false
+	}
+	return provider, state, true
+}
+
+// safeProviderErrorCode returns the provider's OAuth error code when
+// it is safe to put in a response body, and the empty string
+// otherwise.
+//
+// The code arrives in the query string, so it is text the caller
+// controls: only letters, digits, underscore, dash and dot are let
+// through, and only up to 64 characters. The provider's
+// error_description is never shown — it is free text that would end
+// up verbatim in the browser.
+func safeProviderErrorCode(code string) string {
+	const maxLen = 64
+
+	code = strings.TrimSpace(code)
+	if code == "" || len(code) > maxLen {
+		return ""
+	}
+	for _, r := range code {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r == '_', r == '-', r == '.':
+		default:
+			return ""
+		}
+	}
+	return code
 }
 
 // baseURL derives the request's base URL (scheme + host) for use

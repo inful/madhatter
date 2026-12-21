@@ -118,20 +118,37 @@ func (sm *ScheduleMaintenance) ReassignCovers(ctx context.Context) (ReassignResu
 	defer sm.engine.reassignWalk.reset()
 
 	result := ReassignResult{}
+	failed := make(map[string]bool)
+	beforeCovers := make(map[string]map[string]string, len(leaves))
 	for i := range leaves {
 		l := &leaves[i]
-		before := snapshotLeaveCovers(ctx, sm.db, l)
+		// The covers as they are now, for this leave and before
+		// this leave's own change: a leave is counted as changed
+		// only by its own change, so a later leave that moves a
+		// shared cover must not be counted against an earlier one.
+		// The snapshot is taken per leave, so the pass cannot batch
+		// it into one query.
+		before := snapshotCoversForLeaves(ctx, sm.db, []database.LeaveRecord{*l})[l.ID]
+		beforeCovers[l.ID] = before
 		if err := sm.reassignHandleLeaveChange(ctx, l); err != nil {
 			// Continue past per-leave failures: one broken row must
 			// not strand the rest of the rota in a half-reassigned
 			// state. The caller (cmd hook or CLI) decides whether to
 			// log Failures or surface them.
 			result.Failures = append(result.Failures, l.ID)
+			failed[l.ID] = true
 			continue
 		}
-		after := snapshotLeaveCovers(ctx, sm.db, l)
 		result.LeavesProcessed++
-		if !sameCoverSet(before, after) {
+	}
+
+	for i := range leaves {
+		l := &leaves[i]
+		if failed[l.ID] {
+			continue
+		}
+		after := snapshotCoversForLeaves(ctx, sm.db, []database.LeaveRecord{*l})[l.ID]
+		if !sameCoverSet(beforeCovers[l.ID], after) {
 			result.CoversChanged++
 		}
 	}
@@ -167,26 +184,67 @@ func (sm *ScheduleMaintenance) reassignHandleLeaveChange(ctx context.Context, l 
 // reassignment pass.
 //
 // One database round-trip per leave via GetAssignmentsByDateRange,
-// rather than one per day inside the leave.
-func snapshotLeaveCovers(ctx context.Context, db *database.DB, l *database.LeaveRecord) map[string]string {
-	out := make(map[string]string)
-	if l.EndDate.Before(l.StartDate) {
+// snapshotCoversForLeaves snapshots the covers of every leave in one
+// query.
+//
+// The batch pass took two range queries per leave — one before the
+// pass and one after — to see which covers changed. Twenty pending
+// absences meant forty queries; one query over the span of all of
+// them answers the same question.
+//
+// The map is keyed by leave id, and each leave's own dates hold its
+// own covers: a cover on a day two leaves share is counted for both.
+func snapshotCoversForLeaves(ctx context.Context, db *database.DB, leaves []database.LeaveRecord) map[string]map[string]string {
+	out := make(map[string]map[string]string, len(leaves))
+	if len(leaves) == 0 {
 		return out
 	}
+
+	// The span of all the leaves: the earliest start to the latest
+	// end.
+	from, to := leaves[0].StartDate, leaves[0].EndDate
+	for _, l := range leaves {
+		if l.StartDate.Before(from) {
+			from = l.StartDate
+		}
+		if l.EndDate.After(to) {
+			to = l.EndDate
+		}
+	}
+
 	assignments, err := db.GetAssignmentsByDateRange(
 		ctx,
-		l.StartDate.Format("2006-01-02"),
-		l.EndDate.Format("2006-01-02"),
+		from.Format("2006-01-02"),
+		to.Format("2006-01-02"),
 	)
 	if err != nil {
+		// The caller treats a failed snapshot as "everything changed",
+		// so the notifications are the safe answer.
+		for _, l := range leaves {
+			out[l.ID] = map[string]string{}
+		}
 		return out
 	}
-	// Group by date, picking the cover row only.
+
+	// The cover of each date, once.
+	coverByDate := make(map[string]string)
 	for i := range assignments {
-		if !assignments[i].IsCover {
-			continue
+		if assignments[i].IsCover {
+			coverByDate[assignments[i].Date] = assignments[i].MemberID
 		}
-		out[assignments[i].Date] = assignments[i].MemberID
+	}
+
+	for _, l := range leaves {
+		covers := make(map[string]string)
+		if !l.EndDate.Before(l.StartDate) {
+			for d := l.StartDate; !d.After(l.EndDate); d = d.AddDate(0, 0, 1) {
+				key := d.Format("2006-01-02")
+				if member, ok := coverByDate[key]; ok {
+					covers[key] = member
+				}
+			}
+		}
+		out[l.ID] = covers
 	}
 	return out
 }

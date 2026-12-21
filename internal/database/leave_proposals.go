@@ -51,12 +51,16 @@ var (
 // strings ("2006-01-02") so the web layer can carry them straight
 // from the form; the wrapper converts from sqlc's time.Time.
 type LeaveProposal struct {
-	ID           string `json:"id"`
-	MemberID     string `json:"member_id"`
-	StartDate    string `json:"start_date"`
-	EndDate      string `json:"end_date"`
-	LeaveType    string `json:"leave_type"`
-	Status       string `json:"status"`
+	ID        string `json:"id"`
+	MemberID  string `json:"member_id"`
+	StartDate string `json:"start_date"`
+	EndDate   string `json:"end_date"`
+	LeaveType string `json:"leave_type"`
+	Status    string `json:"status"`
+	// CreatedBy is the user id of the session member who filed the
+	// request. An admin can file one for another member, so the
+	// request row has to say who did it.
+	CreatedBy    string `json:"created_by"`
 	DecidedBy    string `json:"decided_by"`
 	DecidedAt    string `json:"decided_at"`
 	DenialReason string `json:"denial_reason"`
@@ -99,12 +103,44 @@ func (db *DB) CreateLeaveProposal(ctx context.Context, p LeaveProposal) (string,
 		EndDate:   endTime,
 		LeaveType: p.LeaveType,
 		Status:    p.Status,
+		CreatedBy: nullableString(p.CreatedBy),
 	}
 
 	if _, err := db.queries.CreateLeaveProposal(ctx, params); err != nil {
 		return "", err
 	}
 	return id, nil
+}
+
+// DeleteOldDecidedLeaveProposals removes the decided requests that
+// have outlived the absence they produced.
+//
+// The request history used to be kept for ever: at twenty people
+// filing two requests a year that is forty rows a year, never
+// removed, so the table grew without bound. The absence a request
+// produced is deleted 90 days after it ends, so the request outlived
+// the absence and the two histories disagreed about what "past" meant.
+//
+// A request whose leave is still on file is kept: the leave row points
+// at it, and deleting the request would leave the absence without its
+// author. A request still waiting for a decision is kept whatever its
+// date.
+func (db *DB) DeleteOldDecidedLeaveProposals(ctx context.Context, cutoff time.Time) error {
+	_, err := db.queries.DeleteOldDecidedLeaveProposals(ctx, cutoff)
+	return err
+}
+
+// HasAnyLeaveProposal reports whether any request exists at all.
+//
+// The dashboard's "has the team got going yet" check needs to know
+// whether there is one, and the table is never purged: loading every
+// proposal to find out was a full scan on every page load.
+func (db *DB) HasAnyLeaveProposal(ctx context.Context) (bool, error) {
+	found, err := db.queries.HasAnyLeaveProposal(ctx)
+	if err != nil {
+		return false, err
+	}
+	return found != 0, nil
 }
 
 // GetLeaveProposal loads one proposal by id.
@@ -370,6 +406,9 @@ func (db *DB) approveLeaveProposalTx(ctx context.Context, q *sqlc.Queries, propo
 		EndDate:          row.EndDate,
 		LeaveType:        row.LeaveType,
 		SourceProposalID: sql.NullString{String: proposalID, Valid: true},
+		// The proposer filed the request, so the proposer filed the
+		// absence the approval created.
+		FiledBy: row.CreatedBy,
 	}); err != nil {
 		return "", err
 	}
@@ -387,6 +426,7 @@ func leaveProposalFromSQLC(row sqlc.LeaveProposal) *LeaveProposal {
 		EndDate:      row.EndDate.Format(proposalDateFormat),
 		LeaveType:    row.LeaveType,
 		Status:       row.Status,
+		CreatedBy:    row.CreatedBy.String,
 		DecidedBy:    row.DecidedBy.String,
 		DecidedAt:    nullTimeString(row.DecidedAt),
 		DenialReason: row.DenialReason.String,

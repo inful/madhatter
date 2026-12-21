@@ -193,7 +193,7 @@ boundary and never block settlement; the next tick retries.
 **Key files:**
 - `sqlc.yaml` - sqlc configuration
 - `internal/database/sqlc/` - Generated type-safe code
-- `internal/database/sqlc_wrapper.go` - Backward compatibility wrapper
+- `internal/database/*.go` - The hand-written database layer: the queries sqlc does not cover, plus the models
 - `SQLC_MIGRATION_GUIDE.md` - Detailed migration documentation
 
 **SQLC Commands:**
@@ -206,6 +206,8 @@ go test ./internal/database -v
 - `GetAssignmentsByDateRange()` - Get assignments within date range
 - `GetLatestAssignmentDate()` - Find most recent assignment date
 - `DeleteAssignmentsInRange()` - Delete assignments in range for regeneration
+- `GetLeaveRecordsByMember()` - One member's leave records, without reading the whole table
+- `GetLatestCoPresencePerMember()` - The last day each member was co-present with the cohort, for the whole team at once
 
 ### Critical Gotchas
 
@@ -468,7 +470,7 @@ madhatter/
 │   │   │   ├── schema.sql         # Database schema snapshot
 │   │   │   ├── queries/           # SQL queries
 │   │   │   └── *.sql.go           # Generated Go code
-│   │   └── sqlc_wrapper.go        # Backward compatibility
+│   │   └── leave.go               # Hand-written queries the sqlc layer does not cover
 │   ├── e2e/                       # End-to-end test rig
 │   ├── envutil/                   # env-var helpers used by service configs
 │   ├── holiday/

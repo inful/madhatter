@@ -64,7 +64,7 @@ func (s *Server) handleGenerateSchedule(ctx context.Context, input *GenerateSche
 
 	err = s.engine.GenerateSchedule(ctx, startDate, endDate)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to generate schedule", err)
+		return nil, internalError(ctx, "Failed to generate schedule", err)
 	}
 
 	resp := &GenerateScheduleOutput{}

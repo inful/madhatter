@@ -9,9 +9,21 @@ import (
 	"github.com/inful/madhatter/internal/notify"
 )
 
-// handleUnsubscribe is the public GET /unsubscribe endpoint. The
-// token is the only auth — there is no session — and verifies that
-// the request was issued by this server for the named member.
+// handleUnsubscribe is the public /unsubscribe endpoint. The token is
+// the only auth — there is no session — and verifies that the request
+// was issued by this server for the named member.
+//
+// A GET only shows the confirmation page; the write happens on the
+// POST. A mail scanner (Outlook Safe Links, Gmail) fetches every URL
+// in a message before the user clicks it, so a GET that wrote
+// unsubscribed the member with no click and no notice — and anyone who
+// could read the mail (a shared mailbox, a forwarded message, an
+// archive) could do the same.
+//
+// The POST is the RFC 8058 one-click path: the mail client POSTs to
+// the URL in the List-Unsubscribe header, with no CSRF token and no
+// session. The same path serves the confirmation form on the GET
+// page.
 //
 // On success the handler sets notification_preferences.email_enabled
 // = 0 and renders a small confirmation page. The same page is used
@@ -28,7 +40,10 @@ func (h *Handler) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token := r.URL.Query().Get("token")
+	// The token travels in the query string for the GET (the link in
+	// the email) and in the form body for the POST (the confirmation
+	// button, and the one-click POST).
+	token := r.FormValue("token")
 	if token == "" {
 		h.renderUnsubscribePage(w, unsubscribeOutcome{
 			Status: unsubscribeStatusInvalid,
@@ -39,6 +54,27 @@ func (h *Handler) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 	if err != nil || memberID == "" {
 		h.renderUnsubscribePage(w, unsubscribeOutcome{
 			Status: unsubscribeStatusInvalid,
+		})
+		return
+	}
+
+	// The member must still exist. A member deleted between the email
+	// send and the click gets the same "no longer valid" page as a
+	// forged token, so an attacker cannot tell the two apart.
+	if _, err := h.db.GetMemberByID(r.Context(), memberID); err != nil {
+		h.renderUnsubscribePage(w, unsubscribeOutcome{
+			Status: unsubscribeStatusInvalid,
+		})
+		return
+	}
+
+	// A GET is not allowed to change anything: it renders the
+	// confirmation page and waits for the POST.
+	if r.Method != http.MethodPost {
+		h.renderUnsubscribePage(w, unsubscribeOutcome{
+			Status:   unsubscribeStatusConfirm,
+			MemberID: memberID,
+			Token:    token,
 		})
 		return
 	}
@@ -118,6 +154,9 @@ const (
 	unsubscribeStatusError    unsubscribeStatus = "error"
 	unsubscribeStatusDisabled unsubscribeStatus = "disabled"
 	unsubscribeStatusResumed  unsubscribeStatus = "resumed"
+	// unsubscribeStatusConfirm is the page a GET renders: the
+	// member is asked to confirm before anything is written.
+	unsubscribeStatusConfirm unsubscribeStatus = "confirm"
 )
 
 type unsubscribeOutcome struct {
@@ -170,6 +209,13 @@ var unsubscribePageTmpl = template.Must(template.New("unsubscribe").
     <p>Changed your mind?
       <button type="submit">Resume notifications</button>
     </p>
+  </form>
+{{- else if eq .Status "confirm" }}
+  <h1 class="info">Unsubscribe from email notifications?</h1>
+  <p>You won't receive any more email notifications from MadHatter Rota once you confirm.</p>
+  <form method="post" action="/unsubscribe">
+    <input type="hidden" name="token" value="{{ .Token }}">
+    <p><button type="submit">Unsubscribe me</button></p>
   </form>
 {{- else if eq .Status "resumed" }}
   <h1 class="ok">Notifications resumed.</h1>

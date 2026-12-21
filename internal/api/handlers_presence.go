@@ -37,25 +37,25 @@ func (s *Server) handleGetPresenceToday(ctx context.Context, input *struct{}) (*
 
 	members, err := s.db.GetActiveTeamMembers(ctx)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to get team members", err)
+		return nil, internalError(ctx, "Failed to get team members", err)
 	}
 	memberMap := mapMembersByID(members)
 
 	leaveRecords, err := s.db.GetLeaveByDate(ctx, dateStr)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to get leave records", err)
+		return nil, internalError(ctx, "Failed to get leave records", err)
 	}
 
 	wfhRequests, err := s.db.GetWFHRequestsByDateAndStatus(ctx, dateStr, database.WFHStatusApproved)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to get WFH requests", err)
+		return nil, internalError(ctx, "Failed to get WFH requests", err)
 	}
 
 	present, away, wfhMembers := buildPresenceListsWithWFH(memberMap, leaveRecords, wfhRequests, todayDate)
 
 	assignments, err := s.db.GetAssignmentsByDate(ctx, dateStr)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to get assignments", err)
+		return nil, internalError(ctx, "Failed to get assignments", err)
 	}
 	support, supportIsCover := selectSupportMember(assignments, memberMap)
 

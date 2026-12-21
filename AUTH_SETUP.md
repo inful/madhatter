@@ -29,7 +29,7 @@ variables are summarised below.
 3. Click **New Application**
 4. Configure:
    - **Application Name**: MadHatter Rota
-   - **Redirect URI**: `http://your-domain:8080/auth/callback/forgejo`
+   - **Redirect URI**: `http://your-domain:8080/auth/callback?provider=forgejo`
    - **Confidential**: Yes
 5. Click **Create Application**
 6. Copy the **Client ID** and **Client Secret** to your config
@@ -41,7 +41,7 @@ variables are summarised below.
 3. Click **New application**
 4. Configure:
    - **Name**: MadHatter Rota
-   - **Redirect URI**: `http://your-domain:8080/auth/callback/gitlab`
+   - **Redirect URI**: `http://your-domain:8080/auth/callback?provider=gitlab`
    - **Scopes**: `read_api`, `read_user` (both required when using group restrictions)
 5. Click **Save application**
 6. Copy the **Application ID** and **Secret** to your config
@@ -233,7 +233,7 @@ The system implements several security measures to protect sensitive data:
 
 ### "Invalid redirect URI" Error
 - Ensure the `app_url` in config matches your actual domain
-- Check that the callback URL format is correct: `/auth/callback/{provider}`
+- Check that the callback URL format is correct: `/auth/callback?provider={provider}` (for example `/auth/callback?provider=forgejo`)
 
 ### "User not authorized" Error
 - Check if your user is in the allowed organizations/groups

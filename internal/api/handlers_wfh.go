@@ -55,10 +55,13 @@ type WFHSettleOutput struct {
 //
 // The status code and body come from the shared database.WFHErrorFor table
 // so adding a new ErrWFH* sentinel only requires an entry in that table.
-func wfhDomainToHumaError(err error) error {
+//
+// The context is carried so the unexpected-error branch can log the cause
+// against the request that hit it.
+func wfhDomainToHumaError(ctx context.Context, err error) error {
 	info, ok := database.WFHErrorFor(err)
 	if !ok {
-		return huma.Error500InternalServerError("An unexpected error occurred", err)
+		return internalError(ctx, "An unexpected error occurred", err)
 	}
 	return huma.NewError(info.Status, info.Message)
 }
@@ -77,7 +80,7 @@ func (s *Server) resolveWFHMemberID(ctx context.Context) (string, error) {
 			return "", huma.Error403Forbidden("You are not registered as a team member")
 		}
 
-		return "", huma.Error500InternalServerError("Failed to look up team member", err)
+		return "", internalError(ctx, "Failed to look up team member", err)
 	}
 	if member == nil {
 		return "", huma.Error403Forbidden("You are not registered as a team member")
@@ -115,12 +118,12 @@ func (s *Server) handleReportWFHToday(ctx context.Context, _ *struct{}) (*WFHReq
 	}
 
 	if s.wfhService == nil || !s.wfhService.IsEnabled() {
-		return nil, wfhDomainToHumaError(database.ErrWFHDisabled)
+		return nil, wfhDomainToHumaError(ctx, database.ErrWFHDisabled)
 	}
 
 	req, err := s.wfhService.ReportToday(ctx, memberID)
 	if err != nil {
-		return nil, wfhDomainToHumaError(err)
+		return nil, wfhDomainToHumaError(ctx, err)
 	}
 
 	return &WFHRequestOutput{Body: req}, nil
@@ -141,7 +144,7 @@ func (s *Server) handleRequestWFH(ctx context.Context, input *CreateWFHInput) (*
 	}
 
 	if s.wfhService == nil || !s.wfhService.IsEnabled() {
-		return nil, wfhDomainToHumaError(database.ErrWFHDisabled)
+		return nil, wfhDomainToHumaError(ctx, database.ErrWFHDisabled)
 	}
 
 	memberID, err := s.resolveWFHMemberID(ctx)
@@ -151,17 +154,17 @@ func (s *Server) handleRequestWFH(ctx context.Context, input *CreateWFHInput) (*
 
 	// Enforce request horizon before anything else.
 	if horizonErr := s.wfhService.ValidateRequestDate(input.Body.Date); horizonErr != nil {
-		return nil, wfhDomainToHumaError(horizonErr)
+		return nil, wfhDomainToHumaError(ctx, horizonErr)
 	}
 
 	// Enforce quota before creating the request.
 	hasQuota, quotaErr := s.wfhService.CheckQuota(ctx, memberID, input.Body.Date)
 	if quotaErr != nil {
 		if errors.Is(quotaErr, database.ErrWFHInvalidDate) || errors.Is(quotaErr, database.ErrWFHOnHoliday) {
-			return nil, wfhDomainToHumaError(quotaErr)
+			return nil, wfhDomainToHumaError(ctx, quotaErr)
 		}
 
-		return nil, huma.Error500InternalServerError("Failed to check WFH quota", quotaErr)
+		return nil, internalError(ctx, "Failed to check WFH quota", quotaErr)
 	}
 	if !hasQuota {
 		return nil, huma.Error422UnprocessableEntity("WFH quota for this period has been reached", nil)
@@ -169,7 +172,7 @@ func (s *Server) handleRequestWFH(ctx context.Context, input *CreateWFHInput) (*
 
 	req, err := s.db.CreateWFHRequest(ctx, memberID, input.Body.Date)
 	if err != nil {
-		return nil, wfhDomainToHumaError(err)
+		return nil, wfhDomainToHumaError(ctx, err)
 	}
 
 	return &WFHRequestOutput{Body: *req}, nil
@@ -199,7 +202,7 @@ func (s *Server) handleListWFH(ctx context.Context, _ *struct{}) (*ListWFHOutput
 		requests, err = s.db.GetWFHRequestsByMember(ctx, memberID)
 	}
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to retrieve WFH requests", err)
+		return nil, internalError(ctx, "Failed to retrieve WFH requests", err)
 	}
 
 	// Enrich with member names.
@@ -228,7 +231,7 @@ func (s *Server) handleCancelWFH(ctx context.Context, input *WFHIDInput) (*WFHMe
 	}
 
 	if err := s.db.CancelWFHRequest(ctx, input.ID, memberID); err != nil {
-		return nil, wfhDomainToHumaError(err)
+		return nil, wfhDomainToHumaError(ctx, err)
 	}
 
 	resp := &WFHMessageOutput{}
@@ -252,7 +255,7 @@ func (s *Server) handleWithdrawWFH(ctx context.Context, input *WFHIDInput) (*WFH
 	}
 
 	if err := s.db.WithdrawWFHRequest(ctx, input.ID, user.UserID); err != nil {
-		return nil, wfhDomainToHumaError(err)
+		return nil, wfhDomainToHumaError(ctx, err)
 	}
 
 	resp := &WFHMessageOutput{}
@@ -279,7 +282,7 @@ func (s *Server) handleSettleWFH(ctx context.Context, _ *struct{}) (*WFHSettleOu
 	}
 
 	if err := s.wfhService.SettlePendingRequests(ctx); err != nil {
-		return nil, huma.Error500InternalServerError("Settlement failed", err)
+		return nil, internalError(ctx, "Settlement failed", err)
 	}
 
 	resp := &WFHSettleOutput{}
@@ -304,7 +307,7 @@ func (s *Server) handleWFHQuota(ctx context.Context, _ *struct{}) (*WFHQuotaOutp
 
 	quota, err := s.wfhService.GetQuotaStatus(ctx, memberID)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to get quota status", err)
+		return nil, internalError(ctx, "Failed to get quota status", err)
 	}
 
 	return &WFHQuotaOutput{Body: quota}, nil
@@ -329,7 +332,7 @@ func (s *Server) handleGetWFHByDate(ctx context.Context, input *struct {
 
 	requests, err := s.db.GetWFHRequestsByDate(ctx, input.Date)
 	if err != nil {
-		return nil, wfhDomainToHumaError(err)
+		return nil, wfhDomainToHumaError(ctx, err)
 	}
 
 	members, _ := s.db.GetActiveTeamMembers(ctx)

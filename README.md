@@ -186,6 +186,8 @@ The application is primarily configured through environment variables.
 
 At least one provider must be configured for production authentication.
 
+With no provider configured the server still starts — the read-only pages stay reachable — but the rota is not published: the dashboard answers `503` until an OAuth provider is set up, so the team names, the rota and the birthdays never reach an anonymous visitor.
+
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `FORGEJO_CLIENT_ID` | none | Enables Forgejo auth when set. |
@@ -450,7 +452,7 @@ A deployment wants the support event to include the team's HAT-day runbook, the 
 
 Runbook: https://runbooks.example.com/hat-day
 
-Day stats: {{.TotalActive}} active, {{len .OnSite}} on site, {{len .OnLeave}} on leave, {{len .WFH}} WFH.
+Day stats: {{.TotalActive}} active, {{len .OnSite}} on site, {{len .OnLeave}} away, {{len .WFH}} WFH.
 Today's HAT: {{.HATName}}{{if .HATIsCover}} (cover){{end}}.
 ```
 
@@ -464,7 +466,7 @@ The same data drives a richer HTML version. Save this as the `SUPPORT_ASSIGNMENT
 <ul>
   <li>Active: {{.TotalActive}}</li>
   <li>On site: {{len .OnSite}}</li>
-  <li>On leave: {{len .OnLeave}}</li>
+  <li>Away: {{len .OnLeave}}</li>
   <li>WFH: {{len .WFH}}</li>
 </ul>
 

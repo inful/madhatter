@@ -4,20 +4,72 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database/sqlc"
+	"github.com/inful/madhatter/internal/errreport"
 )
 
 // mustGetUser returns the authenticated user from the context.
 // It panics if no user is present, which means a route was reached without
 // going through safeRequireAuth middleware — a programming error.
+//
+// The panic stays a panic: it is the tripwire that catches a
+// mis-wired route before it can serve a page with no user in it. The
+// panic value carries a message the recovery middleware is allowed to
+// show the client (errreport.Diagnosable), so the response says the
+// route is missing its middleware instead of being a bare 500.
 func mustGetUser(ctx context.Context) *sqlc.GetSessionByTokenRow {
 	user, ok := auth.GetUserFromContext(ctx)
 	if !ok {
-		panic("mustGetUser: no authenticated user in context — missing safeRequireAuth middleware on this route")
+		panic(missingAuthMiddlewareError{route: routePattern(ctx)})
 	}
 
 	return user
+}
+
+// missingAuthMiddlewareError is the panic value mustGetUser raises. It
+// names the route, so the operator sees which route lost its
+// middleware.
+type missingAuthMiddlewareError struct {
+	route string
+}
+
+// The panic value must stay a Diagnosable: that is what lets the
+// recovery middleware show its message instead of a bare 500.
+var _ errreport.Diagnosable = missingAuthMiddlewareError{}
+
+// Error implements the error interface. It names the route when the
+// request context carries one.
+func (e missingAuthMiddlewareError) Error() string {
+	if e.route == "" {
+		return "mustGetUser: no authenticated user in context — the route is missing its safeRequireAuth middleware"
+	}
+	return "mustGetUser: no authenticated user in context — " + e.route +
+		" is missing its safeRequireAuth middleware"
+}
+
+// PublicMessage implements errreport.Diagnosable: the message the
+// client gets when the recovery middleware turns the panic into a
+// response. The route pattern is a registered route, not request
+// data, so naming it helps without leaking anything.
+func (e missingAuthMiddlewareError) PublicMessage() string {
+	if e.route == "" {
+		return "This route is missing its authentication middleware. It is a server misconfiguration, not a problem with your request."
+	}
+	return "This route (" + e.route + ") is missing its authentication middleware. " +
+		"It is a server misconfiguration, not a problem with your request."
+}
+
+// routePattern returns the chi route pattern the request matched, or
+// the empty string when the context does not carry one. The pattern
+// is the registered route ("/leave/{id}/edit"), not the requested
+// path, so it carries nothing the client supplied.
+func routePattern(ctx context.Context) string {
+	if rctx := chi.RouteContext(ctx); rctx != nil {
+		return rctx.RoutePattern()
+	}
+	return ""
 }
 
 // safeAuthMiddleware wraps middleware to handle nil auth components gracefully.

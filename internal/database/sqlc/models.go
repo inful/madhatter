@@ -56,6 +56,7 @@ type LeaveProposal struct {
 	EndDate      time.Time      `json:"end_date"`
 	LeaveType    string         `json:"leave_type"`
 	Status       string         `json:"status"`
+	CreatedBy    sql.NullString `json:"created_by"`
 	DecidedBy    sql.NullString `json:"decided_by"`
 	DecidedAt    sql.NullTime   `json:"decided_at"`
 	DenialReason sql.NullString `json:"denial_reason"`
@@ -71,6 +72,7 @@ type LeaveRecord struct {
 	Status           string         `json:"status"`
 	LeaveType        string         `json:"leave_type"`
 	SourceProposalID sql.NullString `json:"source_proposal_id"`
+	FiledBy          sql.NullString `json:"filed_by"`
 	CreatedAt        sql.NullTime   `json:"created_at"`
 }
 

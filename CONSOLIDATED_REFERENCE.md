@@ -113,7 +113,7 @@ above directly.
 `leave_records.leave_type` is the one schema field worth calling out
 explicitly: it tags a leave as plain `leave` (default) or `conference`.
 The tag is purely a UI signal — the dashboard's "Today" badge swaps
-"On leave" for "@conference" and the schedule-matrix cell swaps the
+"Away" for "Conference" and the schedule-matrix cell swaps the
 plane icon for a people-group icon. Scheduling, cover assignment,
 and quotas are unchanged.
 

@@ -130,8 +130,13 @@ type LeaveRecord struct {
 	LeaveType     string    `json:"leave_type"`
 	// SourceProposalID is the request this leave was created from, or
 	// empty when the leave was reported directly.
-	SourceProposalID string    `json:"source_proposal_id"`
-	CreatedAt        time.Time `json:"created_at"`
+	SourceProposalID string `json:"source_proposal_id"`
+	// FiledBy is the user id of the session member who filed the
+	// absence, or empty when the rota wrote the record itself. The
+	// sick-leave path can file an absence for any member, so the
+	// record has to say who did it.
+	FiledBy   string    `json:"filed_by"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // RotaAssignment is the application-level rota row. The Date

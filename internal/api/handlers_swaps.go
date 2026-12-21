@@ -75,14 +75,16 @@ func (s *Server) validateSwapAssignmentsAPI(
 ) (*database.RotaAssignment, *database.RotaAssignment, error) {
 	reqAssignment, tgtAssignment, err := s.db.ValidateSwapAssignments(ctx, reqAssignmentID, tgtAssignmentID, memberID)
 	if err != nil {
-		return nil, nil, swapDomainToHumaError(err)
+		return nil, nil, swapDomainToHumaError(ctx, err)
 	}
 
 	return reqAssignment, tgtAssignment, nil
 }
 
 // swapDomainToHumaError converts a domain validation error into the appropriate huma error.
-func swapDomainToHumaError(err error) error {
+// The context is carried so the unexpected-error branch can log the cause against
+// the request that hit it.
+func swapDomainToHumaError(ctx context.Context, err error) error {
 	switch {
 	case errors.Is(err, database.ErrSwapSameAssignment):
 		return huma.Error422UnprocessableEntity(err.Error(), nil)
@@ -99,7 +101,7 @@ func swapDomainToHumaError(err error) error {
 	case errors.Is(err, database.ErrSwapSameDate):
 		return huma.Error422UnprocessableEntity(err.Error(), nil)
 	default:
-		return huma.Error500InternalServerError("An unexpected error occurred", err)
+		return internalError(ctx, "An unexpected error occurred", err)
 	}
 }
 
@@ -110,7 +112,7 @@ func (s *Server) checkNoOpenSwaps(ctx context.Context, reqAssignmentID, tgtAssig
 			return huma.Error409Conflict(err.Error())
 		}
 
-		return huma.Error500InternalServerError("Failed to check for open swaps", err)
+		return internalError(ctx, "Failed to check for open swaps", err)
 	}
 
 	return nil
@@ -152,12 +154,12 @@ func (s *Server) handleCreateSwap(ctx context.Context, input *CreateSwapInput) (
 			return nil, huma.Error409Conflict(err.Error())
 		}
 
-		return nil, huma.Error500InternalServerError("Failed to create swap request", err)
+		return nil, internalError(ctx, "Failed to create swap request", err)
 	}
 
 	swap, err := s.db.GetHatSwapByID(ctx, swapID)
 	if err != nil || swap == nil {
-		return nil, huma.Error500InternalServerError("Failed to retrieve created swap", err)
+		return nil, internalError(ctx, "Failed to retrieve created swap", err)
 	}
 
 	resp := &SwapOutput{}
@@ -185,12 +187,12 @@ func (s *Server) handleListSwaps(ctx context.Context, _ *struct{}) (*ListSwapsOu
 
 	swaps, err := s.db.GetSwapsForMember(ctx, memberID)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to list swaps", err)
+		return nil, internalError(ctx, "Failed to list swaps", err)
 	}
 
 	swaps, err = s.db.GetEnrichedSwaps(ctx, swaps)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to enrich swaps", err)
+		return nil, internalError(ctx, "Failed to enrich swaps", err)
 	}
 
 	resp := &ListSwapsOutput{}
@@ -227,7 +229,7 @@ func (s *Server) handleAcceptSwap(ctx context.Context, input *SwapIDInput) (*Swa
 			return nil, huma.Error409Conflict(err.Error())
 		}
 
-		return nil, huma.Error500InternalServerError("Failed to execute swap", err)
+		return nil, internalError(ctx, "Failed to execute swap", err)
 	}
 
 	resp := &SwapMessageOutput{}
@@ -264,7 +266,7 @@ func (s *Server) handleRejectSwap(ctx context.Context, input *SwapIDInput) (*Swa
 			return nil, huma.Error409Conflict("Swap is no longer pending")
 		}
 
-		return nil, huma.Error500InternalServerError("Failed to reject swap", err)
+		return nil, internalError(ctx, "Failed to reject swap", err)
 	}
 
 	resp := &SwapMessageOutput{}
@@ -301,7 +303,7 @@ func (s *Server) handleCancelSwap(ctx context.Context, input *SwapIDInput) (*Swa
 			return nil, huma.Error409Conflict("Swap is no longer pending")
 		}
 
-		return nil, huma.Error500InternalServerError("Failed to cancel swap", err)
+		return nil, internalError(ctx, "Failed to cancel swap", err)
 	}
 
 	resp := &SwapMessageOutput{}
@@ -325,7 +327,7 @@ func (s *Server) handleDeleteSwap(ctx context.Context, input *SwapIDInput) (*Swa
 	}
 
 	if err := s.db.DeleteHatSwap(ctx, input.ID); err != nil {
-		return nil, huma.Error500InternalServerError("Failed to delete swap", err)
+		return nil, internalError(ctx, "Failed to delete swap", err)
 	}
 
 	resp := &SwapMessageOutput{}

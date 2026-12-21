@@ -79,6 +79,10 @@ func (s *Scheduler) Start() error {
 		return errors.New("scheduler is already running")
 	}
 	s.running = true
+	// A fresh stop channel: Stop() closes the old one, so a restart
+	// without this would spawn a fetcher that returns immediately —
+	// a scheduler that reports itself running and never fetches again.
+	s.stopChan = make(chan struct{})
 	s.mu.Unlock()
 
 	slog.Info("starting holiday scheduler", "urls", len(s.urls))
@@ -104,12 +108,17 @@ func (s *Scheduler) Start() error {
 	return nil
 }
 
+// ErrSchedulerNotRunning is returned when the scheduler is asked to
+// stop but was never started. The server's shutdown calls Stop()
+// unconditionally, and "it was not running" is not a failure.
+var ErrSchedulerNotRunning = errors.New("scheduler is not running")
+
 // Stop gracefully stops the background scheduler.
 func (s *Scheduler) Stop() error {
 	s.mu.Lock()
 	if !s.running {
 		s.mu.Unlock()
-		return errors.New("scheduler is not running")
+		return ErrSchedulerNotRunning
 	}
 	s.running = false
 	s.mu.Unlock()
@@ -207,12 +216,17 @@ func (s *Scheduler) runFetch(ctx context.Context) {
 
 // ForceFetch manually triggers a fetch operation.
 func (s *Scheduler) ForceFetch(ctx context.Context) error {
-	s.mu.RLock()
+	// The check and the spawn happen under the same lock. Stop()
+	// closes the stop channel and waits for the WaitGroup; a
+	// ForceFetch that checked the running flag, released the lock
+	// and only then added to the group could land its Add() in the
+	// middle of that Wait() — and Go's WaitGroup panics on
+	// "Add called concurrently with Wait".
+	s.mu.Lock()
 	if !s.running {
-		s.mu.RUnlock()
+		s.mu.Unlock()
 		return errors.New("scheduler is not running")
 	}
-	s.mu.RUnlock()
 
 	s.wg.Go(func() {
 		// The fetch runs after the request that asked for it has
@@ -224,6 +238,7 @@ func (s *Scheduler) ForceFetch(ctx context.Context) error {
 		defer cancel()
 		s.runFetch(fetchCtx)
 	})
+	s.mu.Unlock()
 
 	return nil
 }

@@ -89,17 +89,17 @@ func (s *Server) handleAddTeam(ctx context.Context, input *AddTeamInput) (*AddTe
 	}
 
 	if err := validateTeamMemberInput(input.Body.Name, input.Body.Email); err != nil {
-		return nil, huma.Error400BadRequest("Invalid team member.", err)
+		return nil, badRequest(ctx, "Invalid team member.", err)
 	}
 
 	bday, err := parseAPIBirthdate(input.Body.Birthdate)
 	if err != nil {
-		return nil, huma.Error400BadRequest("Invalid birthdate.", err)
+		return nil, badRequest(ctx, "Invalid birthdate.", err)
 	}
 
 	id, err := s.db.AddTeamMember(ctx, input.Body.Name, input.Body.Email, bday)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to add team member", err)
+		return nil, internalError(ctx, "Failed to add team member", err)
 	}
 
 	resp := &AddTeamOutput{}
@@ -130,7 +130,7 @@ func (s *Server) handleListTeam(ctx context.Context, input *struct{}) (*ListTeam
 
 	members, err := s.db.GetActiveTeamMembers(ctx)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to get team members", err)
+		return nil, internalError(ctx, "Failed to get team members", err)
 	}
 
 	resp := &ListTeamOutput{}
@@ -171,17 +171,17 @@ func (s *Server) handleUpdateTeam(ctx context.Context, input *UpdateTeamInput) (
 	}
 
 	if err := validateTeamMemberInput(input.Body.Name, input.Body.Email); err != nil {
-		return nil, huma.Error400BadRequest("Invalid team member.", err)
+		return nil, badRequest(ctx, "Invalid team member.", err)
 	}
 
 	bday, err := parseAPIBirthdate(input.Body.Birthdate)
 	if err != nil {
-		return nil, huma.Error400BadRequest("Invalid birthdate.", err)
+		return nil, badRequest(ctx, "Invalid birthdate.", err)
 	}
 
 	err = s.db.UpdateTeamMember(ctx, input.ID, input.Body.Name, input.Body.Email, bday)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to update team member", err)
+		return nil, internalError(ctx, "Failed to update team member", err)
 	}
 
 	resp := &UpdateTeamOutput{}
@@ -218,13 +218,13 @@ func (s *Server) handleDeleteTeam(ctx context.Context, input *DeleteTeamInput) (
 
 	err := s.db.DeleteTeamMember(ctx, input.ID)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to delete team member", err)
+		return nil, internalError(ctx, "Failed to delete team member", err)
 	}
 
 	// Update schedule after deletion
 	maintenance := s.newScheduleMaintenance()
 	if err := maintenance.HandleTeamChange(ctx); err != nil {
-		return nil, huma.Error500InternalServerError("Failed to update schedule", err)
+		return nil, internalError(ctx, "Failed to update schedule", err)
 	}
 
 	resp := &DeleteTeamOutput{}

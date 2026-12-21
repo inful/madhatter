@@ -136,7 +136,7 @@ func TestHandleCallback_SessionCookieIsSecureOverTLS(t *testing.T) {
 	req.Header.Set("X-Forwarded-Proto", "http")
 	req.AddCookie(&http.Cookie{ //nolint:gosec // G124 false positive: cookie has all required security attributes (HttpOnly, Secure, SameSite); gosec source analysis cannot see through AddCookie call site
 		Name:     "oauth_state",
-		Value:    "test-state",
+		Value:    oauthStateCookieValue("fake", "test-state"),
 		Path:     "/",
 		HttpOnly: true,
 		Secure:   false,

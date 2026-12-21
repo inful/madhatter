@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"strings"
 	"time"
@@ -78,19 +77,22 @@ func (h *Handler) loadOnboarding(ctx context.Context, data map[string]any) {
 func (h *Handler) isNewTeam(ctx context.Context) bool {
 	// The rota's history. A team whose rota has been running for
 	// more than a week has got going.
-	cutoff := time.Now().AddDate(0, 0, -onboardingRotaHistoryDays).Format("2006-01-02")
+	cutoff := time.Now().UTC().AddDate(0, 0, -onboardingRotaHistoryDays).Format("2006-01-02")
 	past, err := h.db.GetAssignmentsByDateRange(ctx, "1970-01-01", cutoff)
 	if err != nil || len(past) > 0 {
 		return false
 	}
 	// A leave request is the clearest sign the team is being used.
-	proposals, err := h.db.ListLeaveProposals(ctx)
-	if err != nil || len(proposals) > 0 {
+	// The check only needs to know whether one exists, and the table
+	// is never purged: loading every proposal to find out was a full
+	// scan on every page load.
+	anyProposal, err := h.db.HasAnyLeaveProposal(ctx)
+	if err != nil || anyProposal {
 		return false
 	}
 	// A WFH day counts as use too.
-	requests, err := h.db.GetAllWFHRequests(ctx)
-	if err != nil || len(requests) > 0 {
+	anyRequest, err := h.db.HasAnyWFHRequest(ctx)
+	if err != nil || anyRequest {
 		return false
 	}
 	return true
@@ -221,7 +223,13 @@ func (h *Handler) loadCurrentUserPresenceStatus(ctx context.Context, data map[st
 	// weekday forward — the materialiser will create an approved row on
 	// its next run. This is the only path where the recurring weekday
 	// drives the answer.
-	if member.IsRecurringWFHOn(time.Now()) {
+	// The app's day is the UTC day. The materializer that creates
+	// the row works from UTC dates, so the projection has to ask the
+	// same question: for the two hours a day that the local and the
+	// UTC date disagree, the dashboard said "contractual WFH today"
+	// on a day the materializer had not filled, and missed it on the
+	// day it had.
+	if member.IsRecurringWFHOn(time.Now().UTC()) {
 		data["CurrentUserPresenceStatus"] = currentUserStatusWFH
 		return
 	}
@@ -240,16 +248,14 @@ func (h *Handler) buildUserLeaveDates(ctx context.Context, memberID, today strin
 		return leaveDates
 	}
 
-	leaveRecords, err := h.db.GetLeaveRecords(ctx)
+	// The member's own rows: reading the whole table and keeping
+	// one member's share cost a full scan on every page load.
+	leaveRecords, err := h.db.GetLeaveRecordsByMember(ctx, memberID)
 	if err != nil {
 		return leaveDates
 	}
 
 	for i := range leaveRecords {
-		if leaveRecords[i].MemberID != memberID {
-			continue
-		}
-
 		status := strings.ToLower(strings.TrimSpace(leaveRecords[i].Status))
 		if status != "pending" && status != "assigned" {
 			continue
@@ -776,14 +782,13 @@ func splitPrimaryAndCover(assignments []database.RotaAssignment) (primary, cover
 // isPrimaryOnLeaveToday reports whether the named member has an
 // active leave record (status pending or assigned) covering today.
 func (h *Handler) isPrimaryOnLeaveToday(ctx context.Context, memberID, today string) bool {
-	leaves, err := h.db.GetLeaveRecords(ctx)
+	// The member's own rows: reading the whole table and keeping
+	// one member's share cost a full scan on every page load.
+	leaves, err := h.db.GetLeaveRecordsByMember(ctx, memberID)
 	if err != nil {
 		return false
 	}
 	for i := range leaves {
-		if leaves[i].MemberID != memberID {
-			continue
-		}
 		if !rota.IsLeaveActive(leaves[i].Status) {
 			continue
 		}
@@ -992,35 +997,47 @@ func isConferenceLeaveToday(ctx context.Context, db *database.DB, memberID, toda
 	return false
 }
 
-// getAssignedSwapInfo builds the per-day cell tooltip for swap
-// assignments. Returns "" when there is no swap, an inline "Accepted
-// swap assignment." when the enriched swap is missing names, and a
-// fully formatted "Accepted swap: A (dateX) ↔ B (dateY)" otherwise.
+// swapTooltips builds the per-day cell tooltip for the swap
+// assignments of the window, keyed by assignment ID.
 //
-//nolint:cyclop // Swap tooltip enrichment has guard clauses for several fallback states.
-func (h *Handler) getAssignedSwapInfo(ctx context.Context, assignmentID string) (swapInfo string) {
-	if assignmentID == "" {
-		return ""
+// The dashboard asks for the swap behind an assignment on every
+// swapped day of its window. One ask per day was three queries -- the
+// swap, then the member names, then the assignment dates -- so a
+// window with a dozen swapped days cost three dozen queries. The
+// assignments of the window are known before the walk, so one query
+// answers it for all of them.
+//
+// An assignment with no accepted swap gets no entry: the cell shows
+// no tooltip. A swap whose enrichment is incomplete gets the short
+// "Accepted swap assignment." text.
+func (h *Handler) swapTooltips(ctx context.Context, assignmentIDs []string) map[string]string {
+	tooltips := make(map[string]string)
+	if len(assignmentIDs) == 0 {
+		return tooltips
 	}
 
-	swap, err := h.db.GetAcceptedSwapForAssignment(ctx, assignmentID)
+	swaps, err := h.db.GetAcceptedSwapsForAssignments(ctx, assignmentIDs)
 	if err != nil {
-		if errors.Is(err, database.ErrSwapNotFound) {
-			return ""
-		}
-		return ""
+		return tooltips
 	}
-	if swap == nil {
-		return ""
+	enriched, err := h.db.GetEnrichedSwaps(ctx, swaps)
+	if err != nil {
+		return tooltips
 	}
 
-	enrichedSwaps, err := h.db.GetEnrichedSwaps(ctx, []database.HatSwap{*swap})
-	if err != nil || len(enrichedSwaps) == 0 {
-		return ""
+	for _, s := range enriched {
+		text := "Accepted swap assignment."
+		if s.RequesterName != "" && s.TargetName != "" && s.RequesterDate != "" && s.TargetDate != "" {
+			text = "Accepted swap: " + s.RequesterName + " (" + s.RequesterDate + ") ↔ " + s.TargetName + " (" + s.TargetDate + ")"
+		}
+		// The swaps come back most recently updated first, so the
+		// first swap naming an assignment is the one behind it.
+		for _, id := range []string{s.RequesterAssignmentID, s.TargetAssignmentID} {
+			if _, seen := tooltips[id]; seen {
+				continue
+			}
+			tooltips[id] = text
+		}
 	}
-	s := enrichedSwaps[0]
-	if s.RequesterName == "" || s.TargetName == "" || s.RequesterDate == "" || s.TargetDate == "" {
-		return "Accepted swap assignment."
-	}
-	return "Accepted swap: " + s.RequesterName + " (" + s.RequesterDate + ") ↔ " + s.TargetName + " (" + s.TargetDate + ")"
+	return tooltips
 }

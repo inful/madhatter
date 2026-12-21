@@ -185,6 +185,78 @@ func (q *Queries) GetAcceptedSwapsForAssignment(ctx context.Context, arg GetAcce
 	return items, nil
 }
 
+const getAcceptedSwapsForAssignments = `-- name: GetAcceptedSwapsForAssignments :many
+SELECT id, requester_assignment_id, target_assignment_id,
+       requester_member_id, target_member_id, status, created_at, updated_at
+FROM hat_swaps
+WHERE status = 'accepted'
+  AND (requester_assignment_id IN (/*SLICE:requester_ids*/?)
+       OR target_assignment_id IN (/*SLICE:target_ids*/?))
+ORDER BY updated_at DESC, created_at DESC
+`
+
+type GetAcceptedSwapsForAssignmentsParams struct {
+	RequesterIds []string `json:"requester_ids"`
+	TargetIds    []string `json:"target_ids"`
+}
+
+// The accepted swaps touching the given assignments, in one query.
+//
+// The dashboard asks for the swap behind an assignment on every
+// swapped day of its window, and each ask was three queries: the
+// swap, then the member names, then the assignment dates. The
+// assignments of the window are known before the walk, so one query
+// answers it for all of them.
+func (q *Queries) GetAcceptedSwapsForAssignments(ctx context.Context, arg GetAcceptedSwapsForAssignmentsParams) ([]HatSwap, error) {
+	query := getAcceptedSwapsForAssignments
+	var queryParams []interface{}
+	if len(arg.RequesterIds) > 0 {
+		for _, v := range arg.RequesterIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:requester_ids*/?", strings.Repeat(",?", len(arg.RequesterIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:requester_ids*/?", "NULL", 1)
+	}
+	if len(arg.TargetIds) > 0 {
+		for _, v := range arg.TargetIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:target_ids*/?", strings.Repeat(",?", len(arg.TargetIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:target_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []HatSwap{}
+	for rows.Next() {
+		var i HatSwap
+		if err := rows.Scan(
+			&i.ID,
+			&i.RequesterAssignmentID,
+			&i.TargetAssignmentID,
+			&i.RequesterMemberID,
+			&i.TargetMemberID,
+			&i.Status,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getAssignmentsByIDs = `-- name: GetAssignmentsByIDs :many
 SELECT id, date
 FROM rota_assignments

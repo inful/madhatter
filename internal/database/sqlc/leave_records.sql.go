@@ -28,8 +28,8 @@ func (q *Queries) CompleteEndedLeaveRecords(ctx context.Context, arg CompleteEnd
 }
 
 const createLeaveRecord = `-- name: CreateLeaveRecord :execresult
-INSERT INTO leave_records (id, member_id, start_date, end_date, status, leave_type, source_proposal_id)
-VALUES (?, ?, ?, ?, 'pending', ?, ?)
+INSERT INTO leave_records (id, member_id, start_date, end_date, status, leave_type, source_proposal_id, filed_by)
+VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)
 `
 
 type CreateLeaveRecordParams struct {
@@ -39,6 +39,7 @@ type CreateLeaveRecordParams struct {
 	EndDate          time.Time      `json:"end_date"`
 	LeaveType        string         `json:"leave_type"`
 	SourceProposalID sql.NullString `json:"source_proposal_id"`
+	FiledBy          sql.NullString `json:"filed_by"`
 }
 
 func (q *Queries) CreateLeaveRecord(ctx context.Context, arg CreateLeaveRecordParams) (sql.Result, error) {
@@ -49,6 +50,7 @@ func (q *Queries) CreateLeaveRecord(ctx context.Context, arg CreateLeaveRecordPa
 		arg.EndDate,
 		arg.LeaveType,
 		arg.SourceProposalID,
+		arg.FiledBy,
 	)
 }
 
@@ -73,7 +75,7 @@ func (q *Queries) DeleteLeaveRecord(ctx context.Context, id string) error {
 }
 
 const getLeaveByDate = `-- name: GetLeaveByDate :many
-SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, filed_by, created_at
 FROM leave_records
 WHERE ? >= start_date AND ? <= end_date AND status != 'completed'
 `
@@ -101,6 +103,7 @@ func (q *Queries) GetLeaveByDate(ctx context.Context, arg GetLeaveByDateParams) 
 			&i.Status,
 			&i.LeaveType,
 			&i.SourceProposalID,
+			&i.FiledBy,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -117,7 +120,7 @@ func (q *Queries) GetLeaveByDate(ctx context.Context, arg GetLeaveByDateParams) 
 }
 
 const getLeaveByID = `-- name: GetLeaveByID :one
-SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, filed_by, created_at
 FROM leave_records
 WHERE id = ?
 `
@@ -134,13 +137,14 @@ func (q *Queries) GetLeaveByID(ctx context.Context, id string) (LeaveRecord, err
 		&i.Status,
 		&i.LeaveType,
 		&i.SourceProposalID,
+		&i.FiledBy,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const getLeaveRecords = `-- name: GetLeaveRecords :many
-SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, filed_by, created_at
 FROM leave_records
 WHERE (status = ? OR ? = '')
 ORDER BY start_date DESC
@@ -169,6 +173,51 @@ func (q *Queries) GetLeaveRecords(ctx context.Context, arg GetLeaveRecordsParams
 			&i.Status,
 			&i.LeaveType,
 			&i.SourceProposalID,
+			&i.FiledBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getLeaveRecordsByMember = `-- name: GetLeaveRecordsByMember :many
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, filed_by, created_at
+FROM leave_records
+WHERE member_id = ?
+ORDER BY start_date DESC
+`
+
+// One member's leave records. The member-scoped pages read the whole
+// table and filtered it in Go, which cost a full scan on every page
+// load.
+func (q *Queries) GetLeaveRecordsByMember(ctx context.Context, memberID string) ([]LeaveRecord, error) {
+	rows, err := q.db.QueryContext(ctx, getLeaveRecordsByMember, memberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LeaveRecord{}
+	for rows.Next() {
+		var i LeaveRecord
+		if err := rows.Scan(
+			&i.ID,
+			&i.MemberID,
+			&i.StartDate,
+			&i.EndDate,
+			&i.CoverMemberID,
+			&i.Status,
+			&i.LeaveType,
+			&i.SourceProposalID,
+			&i.FiledBy,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -185,7 +234,7 @@ func (q *Queries) GetLeaveRecords(ctx context.Context, arg GetLeaveRecordsParams
 }
 
 const getLeaveRecordsInRange = `-- name: GetLeaveRecordsInRange :many
-SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, filed_by, created_at
 FROM leave_records
 WHERE start_date <= ?1 AND end_date >= ?2
   AND status != 'completed'
@@ -218,6 +267,7 @@ func (q *Queries) GetLeaveRecordsInRange(ctx context.Context, arg GetLeaveRecord
 			&i.Status,
 			&i.LeaveType,
 			&i.SourceProposalID,
+			&i.FiledBy,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -234,7 +284,7 @@ func (q *Queries) GetLeaveRecordsInRange(ctx context.Context, arg GetLeaveRecord
 }
 
 const getLeaveRecordsInRangeIncludingCompleted = `-- name: GetLeaveRecordsInRangeIncludingCompleted :many
-SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, created_at
+SELECT id, member_id, start_date, end_date, cover_member_id, status, leave_type, source_proposal_id, filed_by, created_at
 FROM leave_records
 WHERE start_date <= ?1 AND end_date >= ?2
 ORDER BY start_date
@@ -269,6 +319,7 @@ func (q *Queries) GetLeaveRecordsInRangeIncludingCompleted(ctx context.Context, 
 			&i.Status,
 			&i.LeaveType,
 			&i.SourceProposalID,
+			&i.FiledBy,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err

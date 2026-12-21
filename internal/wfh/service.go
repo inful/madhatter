@@ -53,7 +53,7 @@ const (
 	// the picker treats truncated cohort members as if they
 	// weren't there (the candidate scores the sentinel).
 	// Three matches the 3 explicit placeholders in the
-	// GetLatestCoPresenceWithCohort query shape.
+	// GetLatestCoPresencePerMember query shape.
 	coPresenceCohortCap = 3
 
 	// backfillSafetyMultiplier bounds the backfill loop
@@ -244,15 +244,27 @@ func (c Config) minOnsiteCount(pool int) int {
 
 // Service orchestrates WFH request settlement and quota management.
 type Service struct {
-	db       *database.DB
-	cfg      Config
-	notifier notify.Notifier
+	db  *database.DB
+	cfg Config
+
+	// notifierMu guards notifier. The notifier is wired once, at
+	// startup, and read from the settlement's goroutine: an
+	// unguarded read there could see a half-written interface value
+	// and skip the notification for a verdict it had already
+	// written to the database.
+	notifierMu sync.RWMutex
+	notifier   notify.Notifier
 
 	// settleMu serializes the settlement of a date. The settlement
 	// reads the free slots and then writes the verdicts; two
 	// settlements of the same date at once would both read the same
 	// free count and each approve its own request, so the team would
 	// be further from the on-site floor than the rule allows.
+	//
+	// It also covers the seat-cap picker: the picker reads the
+	// on-site count and then inserts its rows, so two runs at once
+	// would both see the same room and each assign their own
+	// members, leaving the office over the cap.
 	settleMu sync.Mutex
 }
 
@@ -265,7 +277,18 @@ func NewService(db *database.DB, cfg Config) *Service {
 // state transition (settlement approve/deny, admin withdraw). nil
 // disables notifications; tests can omit the dependency.
 func (s *Service) SetNotifier(n notify.Notifier) {
+	s.notifierMu.Lock()
+	defer s.notifierMu.Unlock()
 	s.notifier = n
+}
+
+// currentNotifier returns the wired notifier, or nil when none is
+// wired. The read is guarded because the settlement reads it from
+// its own goroutine while the server wires it at startup.
+func (s *Service) currentNotifier() notify.Notifier {
+	s.notifierMu.RLock()
+	defer s.notifierMu.RUnlock()
+	return s.notifier
 }
 
 // Config returns the service configuration.
@@ -574,10 +597,19 @@ func (s *Service) SettlePendingRequests(ctx context.Context) error {
 // weekends (handled inside AssignWFHForDate). Errors are logged
 // and the loop continues — one bad date must not block the rest
 // of the window.
+//
+// The pass holds the settlement lock: the picker reads the on-site
+// count and then inserts its rows, so two runs at once — a scheduler
+// tick and the admin's "Settle now" button — would both see the
+// same room and each assign their own members, leaving the office
+// over the cap and telling a member they are WFH on a day the cap
+// says they should be on site.
 func (s *Service) settleAssignmentPass(ctx context.Context, today, cutoff time.Time) {
 	if !s.cfg.Enabled || !s.cfg.AssignmentEnabled || s.cfg.SeatCap <= 0 {
 		return
 	}
+	s.settleMu.Lock()
+	defer s.settleMu.Unlock()
 	for d := today; !d.After(cutoff); d = d.AddDate(0, 0, 1) {
 		if dates.IsWeekend(d) {
 			continue
@@ -976,16 +1008,23 @@ func (s *Service) withdrawApprovedRowOnDate(ctx context.Context, memberID, date 
 //     leave, not WFH on the date (mirrors the picker's
 //     candidate filter).
 //
-// The transaction is best-effort: if the withdrawal succeeds
-// but the new row insert fails (UNIQUE collision), the cap
-// short-falls for one tick. The next SettlePendingRequests
-// call re-issues the picker and re-balances. This is
-// preferable to a strict transactional invariant because the
-// admin-reassign path is rare and the recovery is automatic.
+// The withdrawal and the replacement are written in one
+// transaction: either the cap holds with the new member in place,
+// or the original row is still approved. The recovery the old
+// best-effort write relied on — the next settlement re-issues the
+// picker — is no longer needed.
 func (s *Service) AdminReassignWFH(ctx context.Context, originalRowID, replacementMemberID, actorUserID, actorName string) (string, error) {
 	if !s.cfg.Enabled {
 		return "", database.ErrWFHDisabled
 	}
+
+	// The settlement lock, like the picker's: the reassign withdraws
+	// one row and inserts another for the same day, and the picker
+	// running at the same time reads the on-site count and inserts
+	// its own rows. Without the lock the two can each see room that
+	// the other has taken, and the day ends up over the cap.
+	s.settleMu.Lock()
+	defer s.settleMu.Unlock()
 	original, err := s.db.GetWFHRequestByID(ctx, originalRowID)
 	if err != nil {
 		return "", err
@@ -1005,12 +1044,13 @@ func (s *Service) AdminReassignWFH(ctx context.Context, originalRowID, replaceme
 		return "", errors.New("replacement member is not eligible (active, not on leave, not WFH on date, not exempt)")
 	}
 
-	if err := s.db.WithdrawAssignedWFHRequest(ctx, originalRowID, actorUserID); err != nil {
-		return "", err
-	}
-
+	// The withdrawal and the replacement are one decision: the cap
+	// must not be short for a tick, and the admin must not be told
+	// the reassign failed when it half-succeeded. The transaction
+	// rolls both back together.
 	settledAt := time.Now().UTC()
-	if err := s.db.CreateApprovedAssignedWFHRequest(ctx, replacementMemberID, original.Date, settledAt); err != nil {
+	if err := s.db.ReassignAssignedWFH(ctx, originalRowID, replacementMemberID,
+		actorUserID, original.Date, settledAt); err != nil {
 		return "", err
 	}
 
@@ -1041,10 +1081,11 @@ func (s *Service) adminReassignTargetOK(ctx context.Context, date, requesterID, 
 // both the original (withdrawn) and replacement (approved)
 // rows. nil-safe — the notifier can be nil in tests.
 func (s *Service) adminReassignNotify(ctx context.Context, originalRowID string, original *database.WFHRequest, replacementMemberID, date, actorName string) {
-	if s.notifier == nil {
+	notifier := s.currentNotifier()
+	if notifier == nil {
 		return
 	}
-	s.notifier.WFHStateChanged(ctx, notify.WFHEvent{
+	notifier.WFHStateChanged(ctx, notify.WFHEvent{
 		RequestID:  originalRowID,
 		MemberID:   original.MemberID,
 		MemberName: s.resolveMemberName(ctx, original.MemberID),
@@ -1055,7 +1096,7 @@ func (s *Service) adminReassignNotify(ctx context.Context, originalRowID string,
 	})
 	replacementReq, _ := s.db.GetWFHRequestByMemberAndDate(ctx, replacementMemberID, date)
 	if replacementReq != nil {
-		s.notifier.WFHStateChanged(ctx, notify.WFHEvent{
+		notifier.WFHStateChanged(ctx, notify.WFHEvent{
 			RequestID:  replacementReq.ID,
 			MemberID:   replacementMemberID,
 			MemberName: s.resolveMemberName(ctx, replacementMemberID),
@@ -1174,10 +1215,11 @@ func (s *Service) SetWFHForRange(ctx context.Context, memberID, from, to, actorU
 // empty: the days in a range can each have had a different one, and
 // the message is about the range, not about one row's history.
 func (s *Service) fireWFHStateChangedForRange(ctx context.Context, memberID, from, to, actorName string) {
-	if s.notifier == nil {
+	notifier := s.currentNotifier()
+	if notifier == nil {
 		return
 	}
-	s.notifier.WFHStateChanged(ctx, notify.WFHEvent{
+	notifier.WFHStateChanged(ctx, notify.WFHEvent{
 		MemberID:   memberID,
 		MemberName: s.resolveMemberName(ctx, memberID),
 		Date:       from,
@@ -1736,10 +1778,11 @@ func (s *Service) fireWFHStateChangedWithReason(ctx context.Context, req databas
 // field is empty for non-denial transitions and populated for
 // denials so the email template can surface it.
 func (s *Service) fireWFHStateChangedInternal(ctx context.Context, req database.WFHRequest, oldStatus, newStatus, actorName, reason string) {
-	if s.notifier == nil {
+	notifier := s.currentNotifier()
+	if notifier == nil {
 		return
 	}
-	s.notifier.WFHStateChanged(ctx, notify.WFHEvent{
+	notifier.WFHStateChanged(ctx, notify.WFHEvent{
 		RequestID:  req.ID,
 		MemberID:   req.MemberID,
 		MemberName: s.resolveMemberName(ctx, req.MemberID),

@@ -606,11 +606,13 @@ func (e *Engine) AssignCoversForActiveLeaves(ctx context.Context) error {
 	})
 
 	// The covers as they are now, so the pass can tell which leaves
-	// changed and only those notify anybody.
-	before := make(map[string]map[string]string, len(active))
+	// changed and only those notify anybody. One query over the span
+	// of all the leaves, not two per leave.
+	activeRecords := make([]database.LeaveRecord, 0, len(active))
 	for _, l := range active {
-		before[l.ID] = snapshotLeaveCovers(ctx, e.db, l)
+		activeRecords = append(activeRecords, *l)
 	}
+	before := snapshotCoversForLeaves(ctx, e.db, activeRecords)
 
 	members, err := e.db.GetActiveTeamMembers(ctx)
 	if err != nil {
@@ -627,7 +629,7 @@ func (e *Engine) AssignCoversForActiveLeaves(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		after := snapshotLeaveCovers(ctx, e.db, l)
+		after := snapshotCoversForLeaves(ctx, e.db, []database.LeaveRecord{*l})[l.ID]
 		if sameCoverSet(before[l.ID], after) {
 			continue
 		}
@@ -1067,7 +1069,18 @@ func (e *Engine) processLeaveDate(ctx context.Context, d time.Time, members []da
 	}
 
 	dateStr := d.Format("2006-01-02")
-	originalAssignmentID, err := e.ensureOriginalAssignment(ctx, dateStr, leave)
+
+	// The day's assignments, read once. Three functions below need
+	// them — the original assignment, the existing cover and the
+	// cover's own member — and each of them read the day again: a
+	// five-day leave cost fifteen round trips for the same handful of
+	// rows.
+	dayAssignments, err := e.db.GetAssignmentsByDate(ctx, dateStr)
+	if err != nil {
+		return "", err
+	}
+
+	originalAssignmentID, err := e.ensureOriginalAssignment(dayAssignments, dateStr, leave)
 	if errors.Is(err, errMemberNotScheduled) {
 		return "", nil
 	}
@@ -1116,7 +1129,7 @@ func (e *Engine) processLeaveDate(ctx context.Context, d time.Time, members []da
 	// exercise is about.
 	actualCoverID, err := e.createCoverAssignment(ctx, dateStr, cover.ID, originalAssignmentID, src, func(memberID string) bool {
 		return e.coverCanServe(memberID, members, allLeaves)
-	})
+	}, dayAssignments)
 	if err != nil {
 		return "", err
 	}
@@ -1212,13 +1225,14 @@ func IsLeaveActive(status string) bool {
 	return s == "pending" || s == "assigned"
 }
 
-// ensureOriginalAssignment finds or creates the original assignment for the person on leave.
-func (e *Engine) ensureOriginalAssignment(ctx context.Context, dateStr string, leave *database.LeaveRecord) (string, error) {
-	existingAssignments, err := e.db.GetAssignmentsByDate(ctx, dateStr)
-	if err != nil {
-		return "", err
-	}
-
+// ensureOriginalAssignment finds the original assignment for the
+// person on leave.
+//
+// The day's assignments come from the caller: they were read once for
+// the whole leave-day, and this function is one of the three readers
+// of the same day. Reading them again cost a round trip per
+// leave-day, and the roster is short.
+func (e *Engine) ensureOriginalAssignment(existingAssignments []database.RotaAssignment, dateStr string, leave *database.LeaveRecord) (string, error) {
 	// First check if the person on leave is the original assignment
 	for _, a := range existingAssignments {
 		if a.MemberID == leave.MemberID && !a.IsCover {
@@ -1287,13 +1301,10 @@ func (e *Engine) createCoverAssignment(
 	dateStr, coverMemberID, originalAssignmentID string,
 	src rotationSource,
 	canServe func(memberID string) bool,
+	existingAssignments []database.RotaAssignment,
 ) (string, error) {
-	// Check if there's already a cover assignment for this date.
-	existingAssignments, err := e.db.GetAssignmentsByDate(ctx, dateStr)
-	if err != nil {
-		return "", err
-	}
-
+	// The day's assignments come from the caller: they were read
+	// once for the whole leave-day.
 	for _, a := range existingAssignments {
 		if !a.IsCover {
 			continue
@@ -1307,7 +1318,7 @@ func (e *Engine) createCoverAssignment(
 	}
 
 	// No existing cover, create a new one.
-	_, err = e.db.CreateRotaAssignment(ctx, dateStr, coverMemberID, true, &originalAssignmentID)
+	_, err := e.db.CreateRotaAssignment(ctx, dateStr, coverMemberID, true, &originalAssignmentID)
 	if err != nil {
 		if !isUniqueViolation(err) {
 			return "", err

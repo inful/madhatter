@@ -28,8 +28,9 @@ const csrfCookieName = "csrf"
 // in constant time, and rejects mismatches with 403.
 const csrfFormField = "csrf_token"
 
-// csrfExemptPath is the one path the CSRF check does not cover: the
-// RFC 8058 one-click unsubscribe endpoint.
+// csrfExemptPaths are the paths the CSRF check does not cover.
+//
+// /unsubscribe is the RFC 8058 one-click unsubscribe endpoint.
 //
 // Every email carries `List-Unsubscribe-Post:
 // List-Unsubscribe=One-Click`, and a mail client that honors it
@@ -42,7 +43,18 @@ const csrfFormField = "csrf_token"
 // there is no session to forge, so the check is skipped for it. The
 // sibling POST /unsubscribe/resume is a state change (it re-enables the
 // notifications) and keeps its protection.
-const csrfExemptPath = "/unsubscribe"
+//
+// /errreport is the endpoint the browser posts its failures to.
+//
+// The browser reports a failure with sendBeacon, which cannot carry a
+// form field, and a failure on the login page happens before there is
+// a session to forge. The endpoint changes nothing: it forwards a
+// message to the error tracker and answers 202. Nothing about it is a
+// state change an attacker could ride.
+var csrfExemptPaths = map[string]bool{
+	"/unsubscribe": true,
+	"/errreport":   true,
+}
 
 // requestWriter carries the request being served alongside the
 // response writer. The template layer needs the request to render the
@@ -160,9 +172,10 @@ func csrfEnabled() bool {
 // render and every existing GET route working without
 // template changes.
 //
-// One POST path is exempt too: /unsubscribe, the RFC 8058
-// one-click endpoint a mail client POSTs to. See
-// csrfExemptPath for why the token there is its own auth.
+// Two POST paths are exempt too: /unsubscribe, the RFC 8058
+// one-click endpoint a mail client POSTs to, and /errreport, the
+// endpoint the browser posts its failures to. See
+// csrfExemptPaths for why each one carries its own auth.
 //
 // CSRF_ENABLED defaults to true so production deployments
 // get protection out of the box. Set CSRF_ENABLED=false
@@ -216,7 +229,7 @@ func csrfMiddleware(next http.Handler) http.Handler {
 		r = r.WithContext(context.WithValue(r.Context(), csrfTokenKey{}, token))
 		w = &requestWriter{ResponseWriter: w, r: r}
 
-		if !isMutatingMethod(r.Method) || r.URL.Path == csrfExemptPath {
+		if !isMutatingMethod(r.Method) || csrfExemptPaths[r.URL.Path] {
 			next.ServeHTTP(w, r)
 			return
 		}

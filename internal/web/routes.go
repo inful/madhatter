@@ -110,6 +110,17 @@ func (h *Handler) registerRoutes() {
 	h.router.HandleFunc("/unsubscribe", h.handleUnsubscribe)
 	h.router.Post("/unsubscribe/resume", h.handleUnsubscribeResume)
 
+	// The browser error endpoint. It is public: a failure on the
+	// login page happens before there is a session, and that is
+	// exactly the failure nobody would otherwise hear about. It
+	// changes nothing — it forwards a message to the error tracker
+	// and answers 202 — so it needs no CSRF token, but it is bounded
+	// per client so one caller cannot fill the tracker.
+	browserErrorLimiter := ratelimit.New(browserErrorRateBurst, browserErrorRatePerSecond)
+	h.router.With(h.safeAuthMiddleware,
+		ratelimit.MiddlewareFactoryWithKey(browserErrorLimiter, ratelimit.ClientKeyFromRequest)).
+		Post("/errreport", h.handleBrowserError)
+
 	// Protected routes (require authentication).
 	h.router.Group(func(r chi.Router) {
 		r.Use(h.safeRequireAuth)
@@ -310,6 +321,15 @@ func (h *Handler) Router() *chi.Mux {
 const (
 	calendarFeedRateBurst     = 30
 	calendarFeedRatePerSecond = 1.0
+)
+
+// browserErrorRateBurst is the bucket capacity for the browser error
+// endpoint, and browserErrorRatePerSecond its refill. A page with a
+// broken script reports a handful of failures; the endpoint is public,
+// so one client must not be able to fill the tracker.
+const (
+	browserErrorRateBurst     = 10
+	browserErrorRatePerSecond = 10.0 / 60.0
 )
 
 // feedTokenFromPath returns the subscription token segment of a

@@ -36,6 +36,16 @@ type FakeTracker struct {
 func NewFakeTracker(t *testing.T) (*FakeTracker, string) {
 	t.Helper()
 
+	tracker, dsn := NewFakeTrackerServer()
+	t.Cleanup(tracker.server.Close)
+	return tracker, dsn
+}
+
+// NewFakeTrackerServer starts a fake tracker without a test to hang
+// its cleanup on. The caller closes it. It exists for the callers
+// that start the tracker outside a test — the e2e harness, which
+// starts one in TestMain and points the app under test at it.
+func NewFakeTrackerServer() (*FakeTracker, string) {
 	tracker := &FakeTracker{}
 	tracker.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
@@ -48,10 +58,16 @@ func NewFakeTracker(t *testing.T) (*FakeTracker, string) {
 		tracker.mu.Unlock()
 		w.WriteHeader(http.StatusOK)
 	}))
-	t.Cleanup(tracker.server.Close)
 
 	dsn := fmt.Sprintf("http://abc123@%s/1", strings.TrimPrefix(tracker.server.URL, "http://"))
 	return tracker, dsn
+}
+
+// Close shuts the fake tracker down. The callers that use the
+// testing.T cleanup do not need it; the ones that start the tracker
+// outside a test do.
+func (t *FakeTracker) Close() {
+	t.server.Close()
 }
 
 // Received returns the envelopes the tracker has seen so far.

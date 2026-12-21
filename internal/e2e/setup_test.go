@@ -44,6 +44,7 @@ import (
 	"github.com/chromedp/chromedp"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/testutil"
 )
 
 const (
@@ -77,6 +78,10 @@ type Harness struct {
 	cmd     *exec.Cmd
 	BaseURL string
 	Port    int
+	// tracker is the fake error tracker the app under test reports
+	// to. The browser's failures are posted to the app, which
+	// forwards them here, so the e2e can prove the whole path.
+	tracker *testutil.FakeTracker
 }
 
 // Start launches the server subprocess and waits for it to be ready.
@@ -122,8 +127,14 @@ func Start() (*Harness, error) {
 
 	cmd := exec.Command(binary, "serve", strconv.Itoa(port), "--development")
 	cmd.Dir = workDir
+	// The fake error tracker the app reports to. The browser's
+	// failures reach it through the app's /errreport endpoint, so the
+	// e2e can prove the whole path — the page's script, the
+	// endpoint and the tracker — without a real tracker.
+	tracker, trackerDSN := testutil.NewFakeTrackerServer()
 	cmd.Env = append(os.Environ(),
 		"SESSION_SECRET=test-secret-for-e2e-do-not-use-in-prod",
+		"SENTRY_DSN="+trackerDSN,
 		// The e2e harness issues direct HTTP POSTs via the
 		// postForm helper in flows_test.go, which doesn't
 		// carry the csrf cookie the CSRF middleware would
@@ -149,6 +160,7 @@ func Start() (*Harness, error) {
 		cmd:     cmd,
 		BaseURL: fmt.Sprintf("http://localhost:%d", port),
 		Port:    port,
+		tracker: tracker,
 	}
 
 	if err := h.waitReady(readinessTimeout); err != nil {
@@ -196,6 +208,9 @@ func (h *Harness) Stop() {
 	}
 	if h.workDir != "" {
 		_ = os.RemoveAll(h.workDir)
+	}
+	if h.tracker != nil {
+		h.tracker.Close()
 	}
 }
 

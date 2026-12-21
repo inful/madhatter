@@ -5,8 +5,11 @@
 package ratelimit
 
 import (
+	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -230,23 +233,104 @@ func ClientKeyFromAddr(remoteAddr string) string {
 // the peer address is the fallback for a direct connection.
 //
 // The forwarded headers are read from the RIGHT-most element of the
-// list, and they are trusted without checking that a trusted proxy
-// sent them: unlike auth.IsSecureRequest, nothing here requires a
-// marker header. A proxy appends the address it received the request
-// from, so the right-most element is the one the proxy wrote and
-// everything before it was supplied by the client — a client that
-// sends its own X-Forwarded-For cannot move the bucket key. (A
-// deployment whose proxy does not overwrite the header leaves the
-// key client-controlled; the peer address is then the only safe
-// key.)
+// list: a proxy appends the address it received the request from, so
+// the right-most element is the one the proxy wrote and everything
+// before it was supplied by the client.
+//
+// The headers are only read when the peer is a proxy the deployment
+// trusts (see trustForwardedFrom). They are a claim, and the
+// container's published port is reachable from the network: a client
+// that connects directly and sends its own X-Forwarded-For would
+// otherwise choose its own bucket, and the login limiter — the one
+// that exists to stop a brute force against the OAuth flow — would
+// be reset per request.
 func ClientKeyFromRequest(r *http.Request) string {
 	if r == nil {
 		return ""
 	}
-	if ip := forwardedClientIP(r); ip != "" {
-		return ip
+	if trustForwardedFrom(r.RemoteAddr) {
+		if ip := forwardedClientIP(r); ip != "" {
+			return ip
+		}
 	}
 	return ClientKeyFromAddr(r.RemoteAddr)
+}
+
+// trustForwardedFrom reports whether the forwarded headers of a
+// request from this peer may be read.
+//
+// The rule:
+//
+//   - When TRUSTED_PROXY_CIDRS names the proxies, only those peers
+//     may set the header. Everything else is a client.
+//   - Otherwise a peer on the loopback or a private network is a
+//     proxy on the same host or the same network — the deployment the
+//     app documents. A public peer is a client that reached the app
+//     directly, and its claim is ignored.
+//
+// The operator with a different setup names the proxies in
+// TRUSTED_PROXY_CIDRS and the guessing stops.
+func trustForwardedFrom(remoteAddr string) bool {
+	parsed, err := netip.ParseAddr(ClientKeyFromAddr(remoteAddr))
+	if err != nil {
+		return false
+	}
+	ip := parsed.Unmap()
+
+	prefixes := trustedProxyPrefixes()
+	if len(prefixes) > 0 {
+		for _, prefix := range prefixes {
+			if prefix.Contains(ip) {
+				return true
+			}
+		}
+		return false
+	}
+
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()
+}
+
+// trustedProxyPrefixes parses TRUSTED_PROXY_CIDRS.
+//
+// The value is a comma-separated list of CIDRs ("10.0.0.0/8,
+// 172.17.0.1"). An entry that does not parse is skipped.
+//
+// The parse is cached against the raw value: the value is read on
+// every request, and a test that changes it gets a fresh parse.
+var (
+	trustedProxyMu    sync.Mutex
+	trustedProxyRaw   string
+	trustedProxyCache []netip.Prefix
+	trustedProxySet   bool
+)
+
+func trustedProxyPrefixes() []netip.Prefix {
+	raw := strings.TrimSpace(os.Getenv("TRUSTED_PROXY_CIDRS"))
+
+	trustedProxyMu.Lock()
+	defer trustedProxyMu.Unlock()
+	if trustedProxySet && raw == trustedProxyRaw {
+		return trustedProxyCache
+	}
+
+	var prefixes []netip.Prefix
+	for entry := range strings.SplitSeq(raw, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		prefix, err := netip.ParsePrefix(entry)
+		if err != nil {
+			slog.Warn("ratelimit: ignoring a TRUSTED_PROXY_CIDRS entry that does not parse", "entry", entry)
+			continue
+		}
+		prefixes = append(prefixes, prefix)
+	}
+
+	trustedProxyRaw = raw
+	trustedProxyCache = prefixes
+	trustedProxySet = true
+	return prefixes
 }
 
 // forwardedClientIP returns the client address the proxy reports: the

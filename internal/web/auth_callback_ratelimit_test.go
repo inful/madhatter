@@ -51,6 +51,9 @@ func TestLoginRoute_RateLimitsPerForwardedClientIP(t *testing.T) {
 	login := func(client string) int {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/auth/login/fake", nil)
+		// The request arrives from the proxy, on the private network
+		// the app is deployed behind.
+		req.RemoteAddr = "10.0.0.1:1234"
 		req.Header.Set("X-Forwarded-For", client)
 		h.Router().ServeHTTP(rec, req)
 		return rec.Code

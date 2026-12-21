@@ -179,6 +179,7 @@ The application is primarily configured through environment variables.
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `SESSION_SECRET` | none | Required in production. It is the HMAC key for the one-click unsubscribe links — it does **not** sign or validate sessions (those use a random token stored hashed). Rotating it invalidates outstanding unsubscribe links, not logins. |
+| `TRUSTED_PROXY_CIDRS` | _unset: loopback and private peers are trusted_ | The proxies whose `X-Forwarded-For` / `Forwarded` headers may be read. The rate limiter keys on the client the proxy reports, and the header is a claim — a client that reaches the app directly would otherwise choose its own bucket. Name the proxies (e.g. `172.20.0.0/16`) to stop the guessing; unset means a peer on the loopback or a private network is a proxy and a public peer is a client. |
 
 #### OAuth provider configuration
 

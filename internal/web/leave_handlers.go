@@ -83,6 +83,16 @@ func (h *Handler) renderLeaveReportForm(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// The reasons a leave range is refused. They are user-facing, so they
+// read as sentences rather than as codes, and they are sentinels so the
+// caller can tell them apart from a failure on our side.
+var (
+	errLeaveInvalidStartDate = errors.New("invalid start_date format, expected YYYY-MM-DD")
+	errLeaveInvalidEndDate   = errors.New("invalid end_date format, expected YYYY-MM-DD")
+	errLeaveEndBeforeStart   = errors.New("end_date must be on or after start_date")
+	errLeaveTooLong          = fmt.Errorf("the leave is too long — at most %d days", rota.MaxScheduleRangeDays)
+)
+
 // validateLeaveDates validates leave date strings, their ordering and
 // their length.
 //
@@ -95,20 +105,49 @@ func validateLeaveDates(startDate, endDate string) error {
 
 	startTime, err := time.Parse(dateLayout, startDate)
 	if err != nil {
-		return errors.New("invalid start_date format, expected YYYY-MM-DD")
+		return errLeaveInvalidStartDate
 	}
 
 	endTime, err := time.Parse(dateLayout, endDate)
 	if err != nil {
-		return errors.New("invalid end_date format, expected YYYY-MM-DD")
+		return errLeaveInvalidEndDate
 	}
 
 	if endTime.Before(startTime) {
-		return errors.New("end_date must be on or after start_date")
+		return errLeaveEndBeforeStart
 	}
 
 	if endTime.Sub(startTime) > rota.MaxScheduleRangeDays*24*time.Hour {
-		return fmt.Errorf("the leave is too long — at most %d days", rota.MaxScheduleRangeDays)
+		return errLeaveTooLong
+	}
+
+	return nil
+}
+
+// validateLeaveRange checks a leave range against the rules that every
+// path that writes leave shares.
+//
+// The create path and the edit path write the same kind of row, so
+// they answer to the same rules: a member may not backdate an absence
+// and nobody may reach past the planning horizon. An admin may record
+// an absence that already happened, but the horizon still applies.
+//
+// Without the shared helper the edit path accepted a two-year-old
+// range or one past the horizon, so a member could rewrite the board
+// by editing a row.
+func validateLeaveRange(startDate, endDate string, isAdmin bool, horizonMonths int) error {
+	if err := validateLeaveDates(startDate, endDate); err != nil {
+		return err
+	}
+
+	today := time.Now().UTC().Format("2006-01-02")
+	if !isAdmin && startDate < today {
+		return errLeaveProposalInPast
+	}
+
+	horizon := time.Now().UTC().AddDate(0, horizonMonths, 0).Format("2006-01-02")
+	if startDate > horizon {
+		return errLeaveProposalBeyondHorizon
 	}
 
 	return nil
@@ -271,7 +310,7 @@ func (h *Handler) handleLeaveEdit(w http.ResponseWriter, r *http.Request) {
 	selfMemberID := h.resolveMemberID(ctx, user.Email)
 
 	// Parse and validate the form body.
-	memberID, startDate, endDate, leaveType, ok := parseLeaveEditForm(w, r, isAdmin, selfMemberID, existing.LeaveType)
+	memberID, startDate, endDate, leaveType, ok := parseLeaveEditForm(w, r, isAdmin, selfMemberID, existing.LeaveType, h.leavePlanningHorizonMonths())
 	if !ok {
 		return
 	}
@@ -335,7 +374,12 @@ func (h *Handler) leaveEditHasNoOverlap(w http.ResponseWriter, r *http.Request, 
 // the form doesn't send a leave_type value (older clients, hand-rolled
 // curl), fall back to that so an edit doesn't silently reset the type
 // to plain leave.
-func parseLeaveEditForm(w http.ResponseWriter, r *http.Request, isAdmin bool, selfMemberID, existingLeaveType string) (memberID, startDate, endDate, leaveType string, ok bool) {
+//
+// horizonMonths is how far ahead leave may be recorded. The edit path
+// answers to the same range rules as the create path, so a member
+// cannot edit their absence into a two-year-old range or one past the
+// planning horizon.
+func parseLeaveEditForm(w http.ResponseWriter, r *http.Request, isAdmin bool, selfMemberID, existingLeaveType string, horizonMonths int) (memberID, startDate, endDate, leaveType string, ok bool) {
 	if err := r.ParseForm(); err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
 		return "", "", "", "", false
@@ -367,7 +411,7 @@ func parseLeaveEditForm(w http.ResponseWriter, r *http.Request, isAdmin bool, se
 		return "", "", "", "", false
 	}
 
-	if err := validateLeaveDates(startDate, endDate); err != nil {
+	if err := validateLeaveRange(startDate, endDate, isAdmin, horizonMonths); err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
 		return "", "", "", "", false
 	}

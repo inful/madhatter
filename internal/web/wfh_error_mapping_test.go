@@ -53,16 +53,19 @@ func TestWFHWebErrorMessage_WrappedSentinel(t *testing.T) {
 	assert.Equal(t, "WFH requests can only be made up to a limited number of days in advance.", wfhWebErrorMessage(wrapped))
 }
 
-// TestWFHWebErrorMessage_UnknownError ensures non-WFH errors fall through
-// to err.Error() rather than being swallowed. This is intentionally a
-// leaky fallback for the web layer because web handlers are the catch-all
-// for unexpected errors and operators reading the message need to know
-// what actually went wrong.
+// TestWFHWebErrorMessage_UnknownError ensures an error the table does
+// not know gets a fixed message rather than the raw error.
+//
+// The raw error would put the database's own words on the page --
+// "database is locked (5) (SQLITE_BUSY)" -- which tells the reader
+// nothing about what to do next. The operator still sees the detail:
+// the caller logs it.
 func TestWFHWebErrorMessage_UnknownError(t *testing.T) {
 	t.Parallel()
 
 	raw := errors.New("connection refused")
-	assert.Equal(t, "connection refused", wfhWebErrorMessage(raw))
+	assert.Equal(t, "The request could not be completed — please try again.", wfhWebErrorMessage(raw))
+	assert.NotContains(t, wfhWebErrorMessage(raw), "connection refused")
 }
 
 // TestWFHWebErrorMessage_Nil confirms nil input produces an empty

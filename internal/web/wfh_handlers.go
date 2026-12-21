@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -164,6 +165,9 @@ func (h *Handler) handleWFHRequestPost(w http.ResponseWriter, r *http.Request, d
 	}
 
 	if _, err := h.db.CreateWFHRequest(ctx, memberID, date); err != nil {
+		// The page shows a message the reader can act on; the log
+		// keeps the cause, so the operator still sees what happened.
+		slog.ErrorContext(ctx, "WFH request failed", "member", memberID, "date", date, "error", err)
 		h.renderWFHRequestFormAt(w, r, data, memberID, wfhWebErrorMessage(err), date)
 		return
 	}
@@ -291,6 +295,7 @@ func (h *Handler) handleWFHCancel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.db.CancelWFHRequest(ctx, id, memberID); err != nil {
+		slog.ErrorContext(ctx, "WFH cancel failed", "id", id, "error", err)
 		http.Error(w, wfhWebErrorMessage(err), http.StatusBadRequest)
 		return
 	}
@@ -362,6 +367,7 @@ func (h *Handler) handleWFHSelfWithdraw(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if err := h.db.WithdrawOwnWFHRequest(ctx, id, memberID); err != nil {
+		slog.ErrorContext(ctx, "WFH withdraw failed", "id", id, "error", err)
 		http.Error(w, wfhWebErrorMessage(err), http.StatusBadRequest)
 		return
 	}
@@ -948,6 +954,11 @@ func (h *Handler) renderWFHPurge(w http.ResponseWriter, r *http.Request, data ma
 // a new ErrWFH* sentinel only requires an entry in that table. A nil
 // error maps to an empty string so callers can pass through a possibly-
 // nil result without first guarding the call site.
+//
+// An error the table does not know gets a fixed message. The raw error
+// would put the database's own words on the page -- "database is locked
+// (5) (SQLITE_BUSY)" -- which tells the reader nothing about what to do
+// next. The operator still sees the detail: the caller logs it.
 func wfhWebErrorMessage(err error) string {
 	if err == nil {
 		return ""
@@ -955,7 +966,7 @@ func wfhWebErrorMessage(err error) string {
 	if info, ok := database.WFHErrorFor(err); ok {
 		return info.Message
 	}
-	return err.Error()
+	return "The request could not be completed — please try again."
 }
 
 // wfhBeyondHorizonMessage formats a user-facing message for a request that

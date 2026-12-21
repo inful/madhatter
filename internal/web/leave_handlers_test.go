@@ -557,7 +557,14 @@ func TestHandleLeaveEdit_NonAdminEditsOwnLeave(t *testing.T) {
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
-	_, err = db.CreateLeaveRecord(ctx, aliceID, "2026-09-01", "2026-09-03", database.LeaveTypeLeave)
+	// The dates are anchored to today: a member may not edit their
+	// leave into the past, so a hardcoded date would stop being a
+	// valid edit as the calendar moves.
+	day := time.Now().UTC().AddDate(0, 0, 10).Format("2006-01-02")
+	last := time.Now().UTC().AddDate(0, 0, 12).Format("2006-01-02")
+	newDay := time.Now().UTC().AddDate(0, 0, 20).Format("2006-01-02")
+	newLast := time.Now().UTC().AddDate(0, 0, 22).Format("2006-01-02")
+	_, err = db.CreateLeaveRecord(ctx, aliceID, day, last, database.LeaveTypeLeave)
 	require.NoError(t, err)
 	rows, err := db.GetLeaveRecords(ctx)
 	require.NoError(t, err)
@@ -569,7 +576,7 @@ func TestHandleLeaveEdit_NonAdminEditsOwnLeave(t *testing.T) {
 	// for a non-admin) and the new dates. The handler should
 	// accept it, redirect back to /leave/manage, and persist the
 	// change to the row on disk.
-	form := "member_id=" + aliceID + "&start_date=2026-10-05&end_date=2026-10-07"
+	form := "member_id=" + aliceID + "&start_date=" + newDay + "&end_date=" + newLast
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
 		"/leave/"+aliceLeaveID+"/edit", strings.NewReader(form))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -589,9 +596,9 @@ func TestHandleLeaveEdit_NonAdminEditsOwnLeave(t *testing.T) {
 	require.NotNil(t, post)
 	assert.Equal(t, aliceID, post.MemberID,
 		"member_id must remain Alice's (non-admin cannot re-route)")
-	assert.Equal(t, "2026-10-05", post.StartDate.Format("2006-01-02"),
+	assert.Equal(t, newDay, post.StartDate.Format("2006-01-02"),
 		"start_date must reflect the new value")
-	assert.Equal(t, "2026-10-07", post.EndDate.Format("2006-01-02"),
+	assert.Equal(t, newLast, post.EndDate.Format("2006-01-02"),
 		"end_date must reflect the new value")
 }
 

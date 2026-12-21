@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/inful/madhatter/internal/database"
@@ -30,18 +31,24 @@ func TestHandleLeaveEdit_RefusesAnOverlap(t *testing.T) {
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
+	// The dates are anchored to today: a member may not edit their
+	// leave into the past, so a hardcoded date would stop being a
+	// valid edit as the calendar moves.
+	day := time.Now().UTC().AddDate(0, 0, 10).Format("2006-01-02")
+	clash := time.Now().UTC().AddDate(0, 0, 12).Format("2006-01-02")
+
 	// The leave that is being edited.
-	leaveID, err := db.CreateLeaveRecord(ctx, aliceID, "2026-09-10", "2026-09-10", database.LeaveTypeLeave)
+	leaveID, err := db.CreateLeaveRecord(ctx, aliceID, day, day, database.LeaveTypeLeave)
 	require.NoError(t, err)
 
 	// Another leave that the edit would land on.
-	_, err = db.CreateLeaveRecord(ctx, aliceID, "2026-09-12", "2026-09-12", database.LeaveTypeLeave)
+	_, err = db.CreateLeaveRecord(ctx, aliceID, clash, clash, database.LeaveTypeLeave)
 	require.NoError(t, err)
 
 	form := url.Values{}
 	form.Set("member_id", aliceID)
-	form.Set("start_date", "2026-09-12")
-	form.Set("end_date", "2026-09-12")
+	form.Set("start_date", clash)
+	form.Set("end_date", clash)
 	form.Set("leave_type", database.LeaveTypeLeave)
 
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/leave/"+leaveID+"/edit",
@@ -61,7 +68,7 @@ func TestHandleLeaveEdit_RefusesAnOverlap(t *testing.T) {
 	// The row on disk must be unchanged.
 	rec, err := db.GetLeaveByID(ctx, leaveID)
 	require.NoError(t, err)
-	assert.Equal(t, "2026-09-10", rec.StartDate.Format("2006-01-02"),
+	assert.Equal(t, day, rec.StartDate.Format("2006-01-02"),
 		"the refused edit must not have moved the leave")
 }
 
@@ -76,13 +83,16 @@ func TestHandleLeaveEdit_AllowsEditingItsOwnDates(t *testing.T) {
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	leaveID, err := db.CreateLeaveRecord(ctx, aliceID, "2026-09-10", "2026-09-12", database.LeaveTypeLeave)
+	day := time.Now().UTC().AddDate(0, 0, 10).Format("2006-01-02")
+	last := time.Now().UTC().AddDate(0, 0, 12).Format("2006-01-02")
+
+	leaveID, err := db.CreateLeaveRecord(ctx, aliceID, day, last, database.LeaveTypeLeave)
 	require.NoError(t, err)
 
 	form := url.Values{}
 	form.Set("member_id", aliceID)
-	form.Set("start_date", "2026-09-10")
-	form.Set("end_date", "2026-09-12")
+	form.Set("start_date", day)
+	form.Set("end_date", last)
 	form.Set("leave_type", database.LeaveTypeLeave)
 
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/leave/"+leaveID+"/edit",
@@ -100,8 +110,8 @@ func TestHandleLeaveEdit_AllowsEditingItsOwnDates(t *testing.T) {
 
 	rec, err := db.GetLeaveByID(ctx, leaveID)
 	require.NoError(t, err)
-	assert.Equal(t, "2026-09-10", rec.StartDate.Format("2006-01-02"))
-	assert.Equal(t, "2026-09-12", rec.EndDate.Format("2006-01-02"))
+	assert.Equal(t, day, rec.StartDate.Format("2006-01-02"))
+	assert.Equal(t, last, rec.EndDate.Format("2006-01-02"))
 }
 
 // TestHandleLeaveEdit_AllowsAnAdjacentRange pins that abutting
@@ -115,13 +125,18 @@ func TestHandleLeaveEdit_AllowsAnAdjacentRange(t *testing.T) {
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	leaveID, err := db.CreateLeaveRecord(ctx, aliceID, "2026-09-10", "2026-09-12", database.LeaveTypeLeave)
+	day := time.Now().UTC().AddDate(0, 0, 10).Format("2006-01-02")
+	last := time.Now().UTC().AddDate(0, 0, 12).Format("2006-01-02")
+	next := time.Now().UTC().AddDate(0, 0, 13).Format("2006-01-02")
+	after := time.Now().UTC().AddDate(0, 0, 15).Format("2006-01-02")
+
+	leaveID, err := db.CreateLeaveRecord(ctx, aliceID, day, last, database.LeaveTypeLeave)
 	require.NoError(t, err)
 
 	form := url.Values{}
 	form.Set("member_id", aliceID)
-	form.Set("start_date", "2026-09-13")
-	form.Set("end_date", "2026-09-15")
+	form.Set("start_date", next)
+	form.Set("end_date", after)
 	form.Set("leave_type", database.LeaveTypeLeave)
 
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/leave/"+leaveID+"/edit",

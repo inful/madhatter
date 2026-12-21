@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/inful/madhatter/internal/database"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestLogout_ClearsSessionCookie walks the auth logout flow:
@@ -490,20 +492,22 @@ func TestWFHListRedirectsToWFH(t *testing.T) {
 // dashboard status is already On-site and the button is hidden.
 // The skip matches the recurring-row coverage scope.
 func TestDashboard_OnSiteOverride_FlipsStatusBadge(t *testing.T) {
-	if now := time.Now().UTC().Weekday(); now == time.Saturday || now == time.Sunday {
-		t.Skip("recurring rows only materialize on weekdays; button only renders when one exists")
-	}
-
 	ctx, cancel := harness.browserContext(t)
 	defer cancel()
 
 	harness.loginAsFakeAdmin(t, ctx)
 
-	// Load / and assert the button is rendered (the dev user is
-	// admin; the harness doesn't seed a recurring pattern by
-	// default — but admin WFH rows that happen to exist today
-	// are eligible too). The contract is just: if any approved
-	// row exists today, the button is rendered.
+	// The override button renders only when the member has an
+	// approved WFH row for today. The row is seeded here, so the
+	// test does not depend on the day it runs: the recurring test
+	// that used to provide it only ticks Mon/Wed/Fri, so on the
+	// other four days this test skipped and the click path was
+	// never exercised at all.
+	seedDB, closeSeed := harness.openDBForSeeding(t)
+	defer closeSeed()
+	today := time.Now().UTC().Format("2006-01-02")
+	harness.seedDevRecurringWFH(t, seedDB, today)
+
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(harness.BaseURL+"/"),
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
@@ -511,11 +515,7 @@ func TestDashboard_OnSiteOverride_FlipsStatusBadge(t *testing.T) {
 		t.Fatalf("navigate to /: %v", err)
 	}
 
-	// Probe whether the override button is on the page. The dev
-	// user is admin and has no WFH rows by default, so the button
-	// is usually hidden. We assert: if the button is present, a
-	// click redirects back to / with wfh_signal_on_site=ok and
-	// the success banner is visible.
+	// The button must be there: the row above is what puts it there.
 	var buttonPresent bool
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(
@@ -525,27 +525,46 @@ func TestDashboard_OnSiteOverride_FlipsStatusBadge(t *testing.T) {
 	); err != nil {
 		t.Fatalf("probe for override button: %v", err)
 	}
-	if !buttonPresent {
-		t.Skip("no approved WFH row today — the dashboard correctly hides the override button; can't exercise the click path here. Seeding is in the service-layer tests.")
+	require.True(t, buttonPresent,
+		"the override button must render when the member has an approved row for today")
+
+	// The form carries data-confirm, and the delegated submit handler
+	// in common.js turns that into a window.confirm() modal.
+	//
+	// A real modal blocks the renderer, so the click's own CDP call
+	// would never be answered and the test would hang until the
+	// go-test timeout. The confirm is stubbed instead: what is under
+	// test is the gate's own logic — that the page asks, and that
+	// the answer decides — and the message it asked with is recorded.
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(
+			`window.confirm = function (message) { sessionStorage.setItem('__confirmMessage', message); return true; };`,
+			nil,
+		),
+	); err != nil {
+		t.Fatalf("stub the confirm: %v", err)
 	}
 
-	// Click the override button via chromedp.Submit, then assert the
-	// redirect landed at / with the success flash in the URL.
-	//
-	// The form carries data-confirm, and the delegated submit handler
-	// in common.js turns that into a window.confirm() modal. A modal
-	// blocks the renderer, so a form.requestSubmit() from inside an
-	// Evaluate never gets an answer back — the CDP round trip waits
-	// forever and the test hangs until the go-test timeout.
+	// A real click, so the submit event fires and the gate runs.
 	// chromedp.Submit calls form.submit(), which does not fire the
-	// submit event, so the confirm gate never opens.
+	// submit event, so the gate would never be asked at all.
 	if err := chromedp.Run(ctx,
-		chromedp.Submit(`form[action="/wfh/today/on-site"]`, chromedp.ByQuery),
+		chromedp.Click(`form[action="/wfh/today/on-site"] button`, chromedp.ByQuery),
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
 		chromedp.Sleep(500*time.Millisecond),
 	); err != nil {
 		t.Fatalf("click override button: %v", err)
 	}
+
+	// The gate asked before it submitted.
+	var confirmMessage string
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(`sessionStorage.getItem('__confirmMessage') || ''`, &confirmMessage),
+	); err != nil {
+		t.Fatalf("read the confirm message: %v", err)
+	}
+	assert.Contains(t, confirmMessage, "on-site",
+		"the override button must ask before it changes the day")
 	var landedAt string
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(`window.location.pathname`, &landedAt),
@@ -563,4 +582,66 @@ func TestDashboard_OnSiteOverride_FlipsStatusBadge(t *testing.T) {
 	}
 	assert.Contains(t, body, "Marked as On-site today",
 		"the success banner must surface after the override")
+}
+
+// TestDashboard_OnSiteOverride_CanBeCancelled pins the confirm gate
+// the override button carries: the member is asked before the day is
+// changed, and cancelling leaves the day alone.
+//
+// The gate is a window.confirm() in the page's delegated submit
+// handler. A modal blocks the renderer, so the dialog has to be
+// answered — here it is dismissed.
+func TestDashboard_OnSiteOverride_CanBeCancelled(t *testing.T) {
+	ctx, cancel := harness.browserContext(t)
+	defer cancel()
+
+	harness.loginAsFakeAdmin(t, ctx)
+
+	seedDB, closeSeed := harness.openDBForSeeding(t)
+	defer closeSeed()
+	today := time.Now().UTC().Format("2006-01-02")
+	harness.seedDevRecurringWFH(t, seedDB, today)
+
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(harness.BaseURL+"/"),
+		chromedp.WaitReady(`body`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("navigate to /: %v", err)
+	}
+
+	// The confirm is stubbed for the same reason as in the test
+	// above: a real modal blocks the renderer and the click's own
+	// CDP call never comes back. This one says no.
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(
+			`window.confirm = function (message) { sessionStorage.setItem('__confirmMessage', message); return false; };`,
+			nil,
+		),
+	); err != nil {
+		t.Fatalf("stub the confirm: %v", err)
+	}
+
+	if err := chromedp.Run(ctx,
+		chromedp.Click(`form[action="/wfh/today/on-site"] button`, chromedp.ByQuery),
+		chromedp.Sleep(500*time.Millisecond),
+	); err != nil {
+		t.Fatalf("click override button: %v", err)
+	}
+
+	// The gate asked.
+	var confirmMessage string
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(`sessionStorage.getItem('__confirmMessage') || ''`, &confirmMessage),
+	); err != nil {
+		t.Fatalf("read the confirm message: %v", err)
+	}
+	assert.Contains(t, confirmMessage, "on-site",
+		"the override button must ask before it changes the day")
+
+	// The day is untouched: the row is still approved, and the page
+	// never navigated away.
+	row := harness.lookupDevWFHByDate(t, seedDB, today)
+	require.NotNil(t, row, "the WFH row for today must still be there")
+	assert.Equal(t, database.WFHStatusApproved, row.Status,
+		"a cancelled confirmation must not change the day")
 }

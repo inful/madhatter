@@ -315,6 +315,90 @@ body.is-login {
     font-variant-numeric: tabular-nums;
 }
 
+/* The page header is a Bulma .level: the title on the left, the Back
+   button on the right. Bulma gives the left side flex-basis: 0 with
+   flex-grow: 1, and a flex item with a zero basis has nothing to
+   shrink — so on a narrow screen the title kept its full width and
+   the Back button was pushed past the edge of the page.
+
+   Letting the row wrap fixes that: when the title and the button do
+   not fit side by side, the button drops onto its own line, right-
+   aligned under the title. The title keeps its full width and stays
+   on one line — shrinking it instead would break it mid-word. */
+.page-header {
+    flex-wrap: wrap;
+}
+
+.page-header .level-left {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.page-header .level-right {
+    flex: 0 0 auto;
+    margin-left: auto;
+}
+
+/* The title is a block inside the level's .level-item, and Bulma
+   centres the item's content. The level item now spans the whole
+   row, so that would centre the heading too — the page title has
+   always sat on the left, next to the page's back link. */
+.page-header .level-item {
+    justify-content: flex-start;
+}
+
+/* The leave-requests filter row: the status filter, the from date
+   and the Filter button, side by side. Bulma's .is-grouped does not
+   wrap, so on a narrow screen the three controls did not fit and the
+   Filter button was pushed off the right edge of the page. */
+.leave-filter {
+    flex-wrap: wrap;
+}
+
+/* The significant dates that are due soon — the block the dashboard,
+   the leave-proposal form and the leave requests list share. One
+   entry is a title with its date beside it and the description
+   under it: the date is the part people scan for, so it is a badge
+   rather than more prose in the same line. */
+.significant-dates-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.significant-date {
+    padding: 0.4rem 0;
+    border-bottom: 1px solid #eef1f7;
+}
+
+.significant-date:last-child {
+    border-bottom: none;
+}
+
+.significant-date-title {
+    font-weight: 600;
+    color: #2d3748;
+}
+
+.significant-date-date {
+    display: inline-block;
+    margin-left: 0.5rem;
+    padding: 0.05rem 0.45rem;
+    border-radius: 4px;
+    background: #eef2ff;
+    color: #4338ca;
+    font-size: 0.85rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.significant-date-description {
+    display: block;
+    margin-top: 0.15rem;
+    color: #4a5568;
+    font-size: 0.95rem;
+}
+
 @media (max-width: 640px) {
     /* Shrink Bulma's default .section padding from 3rem to
        0.75rem on mobile — the gradient body's full-bleed
@@ -416,6 +500,13 @@ body.is-login {
 
     .page-header .title.is-3 {
         font-size: 1.1rem;
+    }
+
+    /* The filter row's status dropdown takes a line of its own on
+       a phone; the date and the Filter button share the one
+       below it. */
+    .leave-filter > .control:first-child {
+        flex: 1 0 100%;
     }
 
     .user-pane .columns.is-mobile {

@@ -11,21 +11,26 @@
 /* The schedule matrix has a fixed min-width that overflows the
    wrap on most laptop viewports. The browser shows a scrollbar
    at the bottom but no visible cue at the top/side that more
-   content exists past the visible edge. This fade gives users
-   a hint that they can scroll right without obscuring the
+   content exists past the visible edge. This shadow gives users
+   a hint that they can scroll right without hiding the
    table content.
 
-   The fade is anchored to .table-overflow (a wrapper
+   The shadow is anchored to .table-overflow (a wrapper
    added around .schedule-matrix-wrap) rather than to the wrap
    itself, so it stays at the right edge of the *visible* area
-   even as the user scrolls the table horizontally. A fade on
+   even as the user scrolls the table horizontally. A shadow on
    the wrap itself would scroll along with the content, which
-   looks weird: the user expects the gradient to mark the
+   looks weird: the user expects the shadow to mark the
    right edge of what they can see, not the right edge of the
-   (off-screen) content. The fade is pure CSS (no JS scroll-
+   (off-screen) content. The shadow is pure CSS (no JS scroll-
    state tracking) — always visible rather than scroll-aware,
    which is the conventional pattern for this kind of overflow
-   affordance. */
+   affordance.
+
+   The shadow is grey rather than the white fade-out it
+   replaced: the matrix's own cells are white, so a white fade
+   over them was invisible and the clipped last column read as
+   a broken table rather than as something to scroll to. */
 .table-overflow {
     position: relative;
 }
@@ -37,7 +42,7 @@
     right: 0;
     bottom: 0;
     width: 2.5rem;
-    background: linear-gradient(to left, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0));
+    background: linear-gradient(to left, rgba(45, 55, 72, 0.18), rgba(45, 55, 72, 0));
     pointer-events: none;
     border-top-right-radius: 10px;
     border-bottom-right-radius: 10px;

@@ -24,6 +24,11 @@
         </div>
     </header>
     <div class="card-content">
+        {{/* The chart is much wider than the card, so the card
+            carries the same overflow wrapper the schedule matrix
+            uses: it anchors the right-edge shadow that tells the
+            reader the chart continues past the visible edge. */}}
+        <div class="table-overflow">
         <div class="leave-gantt-scroll">
             <div class="leave-gantt-inner" style="{{ganttAxisStyle .TrackWidth .ColumnTemplate}}">
                 <div class="leave-gantt-head">
@@ -74,6 +79,7 @@
                 </div>
                 {{end}}
             </div>
+        </div>
         </div>
 
         <div class="leave-gantt-legend mt-3">

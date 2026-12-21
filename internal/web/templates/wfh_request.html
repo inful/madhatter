@@ -6,9 +6,17 @@
 <style>
 /* Hide the inactive period banner. The page's script toggles this
    class on the current-period banner based on the selected date's
-   period bounds. */
+   period bounds.
+
+   The active banner is a block, not a flex row. A flex container
+   turns every inline run of the banner's text into its own flex
+   item, so the sentence "WFH quota for this period (2026-12-21 to
+   2026-12-27): 1 used, 1 remaining." was torn into a dozen items
+   that wrapped around each other on a narrow screen — and the
+   banner overflowed the page with it. A block keeps the text in
+   the order it was written. */
 .wfh-period-banner { display: none; }
-.wfh-period-banner.is-active { display: flex; }
+.wfh-period-banner.is-active { display: block; }
 </style>
 {{end}}
 

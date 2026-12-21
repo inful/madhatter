@@ -19,7 +19,8 @@ func TestCaptureBrowserError_ReportsTheBrowserFailure(t *testing.T) {
 
 	CaptureBrowserError(t.Context(), BrowserError{
 		Kind:    "error",
-		Message: "TypeError: Cannot read properties of undefined (reading 'id')",
+		Name:    "TypeError",
+		Message: "Cannot read properties of undefined (reading 'id')",
 		Source:  "/static/js/dashboard.js",
 		Line:    42,
 		Column:  7,
@@ -32,6 +33,8 @@ func TestCaptureBrowserError_ReportsTheBrowserFailure(t *testing.T) {
 	require.Len(t, envelopes, 1, "a browser failure must produce exactly one event")
 	event := envelopes[0]
 	assert.Contains(t, event, "frontend", "the event must say it came from the browser")
+	assert.Contains(t, event, "javascript", "the event must be filed as a browser failure, not a Go one")
+	assert.Contains(t, event, "TypeError", "the event must carry the browser's own error name")
 	assert.Contains(t, event, "Cannot read properties of undefined", "the event must carry the message")
 	assert.Contains(t, event, "dashboard.js", "the event must carry where it broke")
 	assert.Contains(t, event, "/dashboard", "the event must carry the page it happened on")

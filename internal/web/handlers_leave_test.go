@@ -53,8 +53,8 @@ func TestLeaveCreationIntegration(t *testing.T) {
 	// Prepare form data for leave creation
 	formData := url.Values{}
 	formData.Set("member_id", memberID)
-	formData.Set("start_date", time.Now().Format("2006-01-02"))
-	formData.Set("end_date", time.Now().AddDate(0, 0, 5).Format("2006-01-02"))
+	formData.Set("start_date", time.Now().UTC().Format("2006-01-02"))
+	formData.Set("end_date", time.Now().UTC().AddDate(0, 0, 5).Format("2006-01-02"))
 
 	// Create POST request. Inject a session user so the handler's
 	// strict auth check (added with the non-admin-coercion fix)
@@ -82,7 +82,7 @@ func TestLeaveCreationIntegration(t *testing.T) {
 	// Verify a request was created in the database. A reported range
 	// is a proposal until an admin approves it, so the leave row only
 	// appears at approval time.
-	startDate := time.Now().Format("2006-01-02")
+	startDate := time.Now().UTC().Format("2006-01-02")
 	proposals, err := db.ListLeaveProposalsByStatus(ctx, database.LeaveProposalStatusProposed)
 	require.NoError(t, err)
 	require.Len(t, proposals, 1, "Should have created one leave request")
@@ -114,8 +114,8 @@ func TestLeaveCreationWithInvalidData(t *testing.T) {
 		{
 			name: "Missing member ID",
 			formData: url.Values{
-				"start_date": {time.Now().Format("2006-01-02")},
-				"end_date":   {time.Now().AddDate(0, 0, 5).Format("2006-01-02")},
+				"start_date": {time.Now().UTC().Format("2006-01-02")},
+				"end_date":   {time.Now().UTC().AddDate(0, 0, 5).Format("2006-01-02")},
 			},
 			expectedStatus:   http.StatusBadRequest,
 			wantBodyContains: "The request could not be filed",
@@ -124,7 +124,7 @@ func TestLeaveCreationWithInvalidData(t *testing.T) {
 			name: "Missing start date",
 			formData: url.Values{
 				"member_id": {"test-member-id"},
-				"end_date":  {time.Now().AddDate(0, 0, 5).Format("2006-01-02")},
+				"end_date":  {time.Now().UTC().AddDate(0, 0, 5).Format("2006-01-02")},
 			},
 			expectedStatus:   http.StatusBadRequest,
 			wantBodyContains: "invalid start_date format",
@@ -133,7 +133,7 @@ func TestLeaveCreationWithInvalidData(t *testing.T) {
 			name: "Missing end date",
 			formData: url.Values{
 				"member_id":  {"test-member-id"},
-				"start_date": {time.Now().Format("2006-01-02")},
+				"start_date": {time.Now().UTC().Format("2006-01-02")},
 			},
 			expectedStatus:   http.StatusBadRequest,
 			wantBodyContains: "invalid end_date format",
@@ -142,8 +142,8 @@ func TestLeaveCreationWithInvalidData(t *testing.T) {
 			name: "Non-existent member",
 			formData: url.Values{
 				"member_id":  {"non-existent-id"},
-				"start_date": {time.Now().Format("2006-01-02")},
-				"end_date":   {time.Now().AddDate(0, 0, 5).Format("2006-01-02")},
+				"start_date": {time.Now().UTC().Format("2006-01-02")},
+				"end_date":   {time.Now().UTC().AddDate(0, 0, 5).Format("2006-01-02")},
 			},
 			expectedStatus:   http.StatusBadRequest,
 			wantBodyContains: "The team member is not on file",
@@ -152,8 +152,8 @@ func TestLeaveCreationWithInvalidData(t *testing.T) {
 			name: "End date before start date",
 			formData: url.Values{
 				"member_id":  {"test-member-id"},
-				"start_date": {time.Now().AddDate(0, 0, 5).Format("2006-01-02")},
-				"end_date":   {time.Now().Format("2006-01-02")},
+				"start_date": {time.Now().UTC().AddDate(0, 0, 5).Format("2006-01-02")},
+				"end_date":   {time.Now().UTC().Format("2006-01-02")},
 			},
 			expectedStatus:   http.StatusBadRequest,
 			wantBodyContains: "end_date must be on or after start_date",
@@ -205,8 +205,8 @@ func TestLeaveCreationDatabaseSchema(t *testing.T) {
 	require.NoError(t, err)
 
 	// Try to create a leave record directly
-	startDate := time.Now().Format("2006-01-02")
-	endDate := time.Now().AddDate(0, 0, 5).Format("2006-01-02")
+	startDate := time.Now().UTC().Format("2006-01-02")
+	endDate := time.Now().UTC().AddDate(0, 0, 5).Format("2006-01-02")
 
 	leaveID, err := db.CreateLeaveRecord(ctx, memberID, startDate, endDate, database.LeaveTypeLeave)
 	require.NoError(t, err, "Should be able to create leave record without 'type' column")
@@ -238,8 +238,8 @@ func TestHandleLeaveReport_LeaveTypeRoundTrip(t *testing.T) {
 	adminMemberID, err := db.AddTeamMember(ctx, "Admin", "admin@example.com", nil)
 	require.NoError(t, err)
 
-	startDate := time.Now().Format("2006-01-02")
-	endDate := time.Now().AddDate(0, 0, 1).Format("2006-01-02")
+	startDate := time.Now().UTC().Format("2006-01-02")
+	endDate := time.Now().UTC().AddDate(0, 0, 1).Format("2006-01-02")
 
 	t.Run("conference persists", func(t *testing.T) {
 		form := url.Values{}
@@ -270,8 +270,8 @@ func TestHandleLeaveReport_LeaveTypeRoundTrip(t *testing.T) {
 	t.Run("invalid value defaults to leave", func(t *testing.T) {
 		// Use a different date range so the row is distinct from the
 		// previous subtest.
-		altStart := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
-		altEnd := time.Now().AddDate(0, 0, 8).Format("2006-01-02")
+		altStart := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
+		altEnd := time.Now().UTC().AddDate(0, 0, 8).Format("2006-01-02")
 
 		form := url.Values{}
 		form.Set("member_id", adminMemberID)
@@ -324,8 +324,8 @@ func TestHandleLeaveEdit_LeaveTypeRoundTrip(t *testing.T) {
 	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	startDate := time.Now().Format("2006-01-02")
-	endDate := time.Now().AddDate(0, 0, 1).Format("2006-01-02")
+	startDate := time.Now().UTC().Format("2006-01-02")
+	endDate := time.Now().UTC().AddDate(0, 0, 1).Format("2006-01-02")
 
 	// Seed a leave that's already typed as conference so we can flip
 	// it to plain leave via the edit endpoint.
@@ -386,8 +386,8 @@ func TestHandleLeaveEdit_RawHTTPRejectsLeaveTypeEscalation(t *testing.T) {
 	otherID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
 
-	startDate := time.Now().Format("2006-01-02")
-	endDate := time.Now().AddDate(0, 0, 1).Format("2006-01-02")
+	startDate := time.Now().UTC().Format("2006-01-02")
+	endDate := time.Now().UTC().AddDate(0, 0, 1).Format("2006-01-02")
 	leaveID, err := db.CreateLeaveRecord(ctx, ownerID, startDate, endDate, database.LeaveTypeLeave)
 	require.NoError(t, err)
 

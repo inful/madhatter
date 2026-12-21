@@ -180,7 +180,7 @@ func TestValidateSwapAssignments_SameAssignment_ReturnsErrSwapSameAssignment(t *
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	date := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
+	date := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
 	assignmentID, err := db.CreateRotaAssignment(ctx, date, aliceID, false, nil)
 	require.NoError(t, err)
 
@@ -198,7 +198,7 @@ func TestValidateSwapAssignments_RequesterNotFound_ReturnsErrRequesterAssignment
 	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
 
-	date := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
+	date := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
 	bobAssignmentID, err := db.CreateRotaAssignment(ctx, date, bobID, false, nil)
 	require.NoError(t, err)
 
@@ -214,7 +214,7 @@ func TestValidateSwapAssignments_TargetNotFound_ReturnsErrTargetAssignmentNotFou
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	date := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
+	date := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
 	aliceAssignmentID, err := db.CreateRotaAssignment(ctx, date, aliceID, false, nil)
 	require.NoError(t, err)
 
@@ -274,8 +274,8 @@ func TestValidateSwapAssignments_RequesterDatePassed_ReturnsErrSwapRequesterDate
 		bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 		require.NoError(t, err)
 
-		pastDate := time.Now().AddDate(0, 0, -3).Format("2006-01-02")
-		futureDate := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
+		pastDate := time.Now().UTC().AddDate(0, 0, -3).Format("2006-01-02")
+		futureDate := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
 		aliceAssignmentID, err := db.CreateRotaAssignment(ctx, pastDate, aliceID, false, nil)
 		require.NoError(t, err)
 		bobAssignmentID, err := db.CreateRotaAssignment(ctx, futureDate, bobID, false, nil)
@@ -297,8 +297,8 @@ func TestValidateSwapAssignments_TargetDatePassed_ReturnsErrSwapTargetDatePassed
 		bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 		require.NoError(t, err)
 
-		futureDate := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
-		pastDate := time.Now().AddDate(0, 0, -3).Format("2006-01-02")
+		futureDate := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
+		pastDate := time.Now().UTC().AddDate(0, 0, -3).Format("2006-01-02")
 		aliceAssignmentID, err := db.CreateRotaAssignment(ctx, futureDate, aliceID, false, nil)
 		require.NoError(t, err)
 		bobAssignmentID, err := db.CreateRotaAssignment(ctx, pastDate, bobID, false, nil)
@@ -336,12 +336,12 @@ func TestValidateSwapAssignments_Valid_ReturnsAssignments(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestValidateSwapAssignmentDates_InvalidRequesterDate_ReturnsErrSwapRequesterDateInvalid(t *testing.T) {
-	err := validateSwapAssignmentDates("not-a-date", time.Now().AddDate(0, 0, 7).Format("2006-01-02"))
+	err := validateSwapAssignmentDates("not-a-date", time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02"))
 	require.ErrorIs(t, err, ErrSwapRequesterDateInvalid)
 }
 
 func TestValidateSwapAssignmentDates_InvalidTargetDate_ReturnsErrSwapTargetDateInvalid(t *testing.T) {
-	err := validateSwapAssignmentDates(time.Now().AddDate(0, 0, 7).Format("2006-01-02"), "not-a-date")
+	err := validateSwapAssignmentDates(time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02"), "not-a-date")
 	require.ErrorIs(t, err, ErrSwapTargetDateInvalid)
 }
 
@@ -351,8 +351,8 @@ func TestValidateSwapAssignmentDates_RequesterDateInPast_ReturnsErrSwapRequester
 		// boundary where local time and UTC differ by a day. synctest
 		// freezes time inside the bubble, so the comparison is also
 		// deterministic.
-		past := time.Now().AddDate(0, 0, -3).Format("2006-01-02")
-		future := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
+		past := time.Now().UTC().AddDate(0, 0, -3).Format("2006-01-02")
+		future := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
 		err := validateSwapAssignmentDates(past, future)
 		require.ErrorIs(t, err, ErrSwapRequesterDatePassed)
 	})
@@ -360,16 +360,16 @@ func TestValidateSwapAssignmentDates_RequesterDateInPast_ReturnsErrSwapRequester
 
 func TestValidateSwapAssignmentDates_TargetDateInPast_ReturnsErrSwapTargetDatePassed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		future := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
-		past := time.Now().AddDate(0, 0, -3).Format("2006-01-02")
+		future := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
+		past := time.Now().UTC().AddDate(0, 0, -3).Format("2006-01-02")
 		err := validateSwapAssignmentDates(future, past)
 		require.ErrorIs(t, err, ErrSwapTargetDatePassed)
 	})
 }
 
 func TestValidateSwapAssignmentDates_BothFuture_ReturnsNil(t *testing.T) {
-	future1 := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
-	future2 := time.Now().AddDate(0, 0, 14).Format("2006-01-02")
+	future1 := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
+	future2 := time.Now().UTC().AddDate(0, 0, 14).Format("2006-01-02")
 	err := validateSwapAssignmentDates(future1, future2)
 	require.NoError(t, err)
 }
@@ -386,7 +386,7 @@ func TestCheckNoOpenSwaps_NoOpenSwap_ReturnsNil(t *testing.T) {
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	date := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
+	date := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
 	assignmentID, err := db.CreateRotaAssignment(ctx, date, aliceID, false, nil)
 	require.NoError(t, err)
 

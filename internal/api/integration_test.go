@@ -205,7 +205,7 @@ func TestPresenceTodayEndpoint(t *testing.T) {
 	_, err = server.db.AddTeamMember(ctx, "Charlie", "charlie@example.com", nil)
 	require.NoError(t, err)
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 
 	// Bob is away today.
 	_, err = server.db.CreateLeaveRecord(ctx, bobID, today, today, database.LeaveTypeLeave)
@@ -253,7 +253,7 @@ func TestPresenceTodayEndpoint_RecurringWFHMember(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, server.db.SetTeamMemberPermanentWFH(ctx, aliceID))
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	_, err = server.db.CreateRotaAssignment(ctx, today, aliceID, false, nil)
 	require.NoError(t, err)
 

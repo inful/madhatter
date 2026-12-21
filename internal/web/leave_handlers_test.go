@@ -611,7 +611,7 @@ func TestHandleLeaveEdit_NonAdminEditsOwnLeave(t *testing.T) {
 // each one rebuilding the call shape.
 func postSickLeaveForm(t *testing.T, h *Handler, form url.Values, userEmail string, isAdmin bool) *httptest.ResponseRecorder {
 	t.Helper()
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost,
 		"/leave/report-sick", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -640,7 +640,7 @@ func TestHandleLeaveReportSick_NonAdminRegistersForOther(t *testing.T) {
 	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	form := url.Values{}
 	form.Set("member_id", bobID)
 	form.Set("start_date", today)
@@ -678,7 +678,7 @@ func TestHandleLeaveReportSick_AdminCanAlsoUse(t *testing.T) {
 	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	form := url.Values{}
 	form.Set("member_id", bobID)
 	form.Set("start_date", today)
@@ -710,8 +710,8 @@ func TestHandleLeaveReportSick_FutureDateRejected(t *testing.T) {
 	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
 
-	tomorrow := time.Now().AddDate(0, 0, 1).Format("2006-01-02")
-	today := time.Now().Format("2006-01-02")
+	tomorrow := time.Now().UTC().AddDate(0, 0, 1).Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	form := url.Values{}
 	form.Set("member_id", bobID)
 	form.Set("start_date", tomorrow)
@@ -752,8 +752,8 @@ func TestHandleLeaveReportSick_PastDateRejected(t *testing.T) {
 	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
 
-	yesterday := time.Now().AddDate(0, 0, -1).Format("2006-01-02")
-	today := time.Now().Format("2006-01-02")
+	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	form := url.Values{}
 	form.Set("member_id", bobID)
 	form.Set("start_date", yesterday)
@@ -786,14 +786,14 @@ func TestHandleLeaveReportSick_RangeRejected(t *testing.T) {
 	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	form := url.Values{}
 	form.Set("member_id", bobID)
 	// start_date == end_date == today, but a tampered "end_date"
 	// outside today would slip past the duplicate guard. The lock
 	// test below uses start_date == today, end_date == today+1.
 	form.Set("start_date", today)
-	form.Set("end_date", time.Now().AddDate(0, 0, 2).Format("2006-01-02"))
+	form.Set("end_date", time.Now().UTC().AddDate(0, 0, 2).Format("2006-01-02"))
 	form.Set("leave_type", database.LeaveTypeLeave)
 
 	rr := postSickLeaveForm(t, h, form, "alice@example.com", false)
@@ -821,7 +821,7 @@ func TestHandleLeaveReportSick_DuplicateRejected(t *testing.T) {
 	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	// Pre-seed a leave row for Bob/today.
 	_, err = db.CreateLeaveRecord(ctx, bobID, today, today, database.LeaveTypeLeave)
 	require.NoError(t, err)
@@ -858,7 +858,7 @@ func TestHandleLeaveReportSick_EmptyMemberRejected(t *testing.T) {
 	_, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	form := url.Values{}
 	form.Set("member_id", "")
 	form.Set("start_date", today)
@@ -887,7 +887,7 @@ func TestHandleLeaveReportSick_UnknownMemberRejected(t *testing.T) {
 	_, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	form := url.Values{}
 	form.Set("member_id", "not-a-real-member-id")
 	form.Set("start_date", today)
@@ -921,7 +921,7 @@ func TestHandleLeaveReportSick_RawHTTPRejectsMissingSession(t *testing.T) {
 	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	form := url.Values{}
 	form.Set("member_id", bobID)
 	form.Set("start_date", today)
@@ -964,8 +964,8 @@ func TestHandleLeaveReportSick_RawHTTPLeavesNoRowOnBadDate(t *testing.T) {
 	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
 
-	tomorrow := time.Now().AddDate(0, 0, 1).Format("2006-01-02")
-	today := time.Now().Format("2006-01-02")
+	tomorrow := time.Now().UTC().AddDate(0, 0, 1).Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	body := "member_id=" + bobID +
 		"&start_date=" + tomorrow +
 		"&end_date=" + tomorrow
@@ -1019,7 +1019,7 @@ func TestHandleLeaveReportSick_GetFormRendersWithTodayLocked(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rr.Code)
 	body := rr.Body.String()
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	assert.Contains(t, body, today,
 		"GET form must render today's date so the user can see the lock")
 	assert.Contains(t, body, `name="member_id"`,
@@ -1047,7 +1047,7 @@ func TestHandleLeaveReportSick_ConferenceOverride(t *testing.T) {
 	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	form := url.Values{}
 	form.Set("member_id", bobID)
 	form.Set("start_date", today)

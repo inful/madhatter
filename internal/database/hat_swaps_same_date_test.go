@@ -27,7 +27,7 @@ func TestValidateSwapAssignments_SameDate_ReturnsErrSwapSameDate(t *testing.T) {
 	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
 
-	date := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
+	date := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
 	aliceAssignmentID, err := db.CreateRotaAssignment(ctx, date, aliceID, false, nil)
 	require.NoError(t, err)
 	// A cover row on the same day: the second row of that date.
@@ -51,7 +51,7 @@ func TestCreateHatSwap_SameDateRejected(t *testing.T) {
 	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
 
-	date := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
+	date := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
 	aliceAssignmentID, err := db.CreateRotaAssignment(ctx, date, aliceID, false, nil)
 	require.NoError(t, err)
 	bobAssignmentID, err := db.CreateRotaAssignment(ctx, date, bobID, true, nil)

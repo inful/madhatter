@@ -197,13 +197,15 @@ func ValidateHolidayDate(dateStr string) error {
 	}
 
 	// Check if date is not too far in the past (more than 1 year ago)
-	oneYearAgo := time.Now().AddDate(-1, 0, 0)
+	// UTC: the holiday dates are UTC dates, and the app's day is the
+	// UTC day.
+	oneYearAgo := time.Now().UTC().AddDate(-1, 0, 0)
 	if date.Before(oneYearAgo) {
 		return fmt.Errorf("date %s is more than 1 year in the past", dateStr)
 	}
 
 	// Check if date is not too far in the future (more than 2 years ahead)
-	twoYearsAhead := time.Now().AddDate(yearsAhead, 0, 0)
+	twoYearsAhead := time.Now().UTC().AddDate(yearsAhead, 0, 0)
 	if date.After(twoYearsAhead) {
 		return fmt.Errorf("date %s is more than 2 years in the future", dateStr)
 	}

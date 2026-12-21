@@ -18,8 +18,8 @@ func TestCreateLeaveRecord_Success(t *testing.T) {
 	require.NoError(t, err)
 
 	// Use dynamic dates
-	startDate := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
-	endDate := time.Now().AddDate(0, 0, 9).Format("2006-01-02")
+	startDate := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
+	endDate := time.Now().UTC().AddDate(0, 0, 9).Format("2006-01-02")
 
 	// Act
 	leaveID, err := db.CreateLeaveRecord(ctx, memberID, startDate, endDate, LeaveTypeLeave)
@@ -46,8 +46,8 @@ func TestCreateLeaveRecord_InvalidMember(t *testing.T) {
 	ctx := context.Background()
 
 	// Use dynamic dates
-	startDate := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
-	endDate := time.Now().AddDate(0, 0, 9).Format("2006-01-02")
+	startDate := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
+	endDate := time.Now().UTC().AddDate(0, 0, 9).Format("2006-01-02")
 
 	// Act
 	_, err := db.CreateLeaveRecord(ctx, "nonexistent", startDate, endDate, LeaveTypeLeave)
@@ -135,8 +135,8 @@ func TestUpdateLeaveStatus(t *testing.T) {
 	memberID, _ := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 
 	// Use dynamic dates
-	startDate := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
-	endDate := time.Now().AddDate(0, 0, 9).Format("2006-01-02")
+	startDate := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
+	endDate := time.Now().UTC().AddDate(0, 0, 9).Format("2006-01-02")
 
 	leaveID, _ := db.CreateLeaveRecord(ctx, memberID, startDate, endDate, LeaveTypeLeave)
 
@@ -159,8 +159,8 @@ func TestGetLeaveByID(t *testing.T) {
 	memberID, _ := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 
 	// Use dynamic dates
-	startDate := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
-	endDate := time.Now().AddDate(0, 0, 9).Format("2006-01-02")
+	startDate := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
+	endDate := time.Now().UTC().AddDate(0, 0, 9).Format("2006-01-02")
 
 	leaveID, _ := db.CreateLeaveRecord(ctx, memberID, startDate, endDate, LeaveTypeLeave)
 

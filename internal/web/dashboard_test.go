@@ -28,7 +28,7 @@ func TestLoadCurrentHAT_NormalCase(t *testing.T) {
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	_, err = db.CreateRotaAssignment(ctx, today, aliceID, false, nil)
 	require.NoError(t, err)
 
@@ -61,7 +61,7 @@ func TestLoadCurrentHAT_WithCoverOnLeave(t *testing.T) {
 	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	_, err = db.CreateRotaAssignment(ctx, today, aliceID, false, nil)
 	require.NoError(t, err)
 	_, err = db.CreateRotaAssignment(ctx, today, bobID, true, nil)
@@ -103,7 +103,7 @@ func TestLoadCurrentHAT_UncoveredWhenNoCoverFound(t *testing.T) {
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	_, err = db.CreateRotaAssignment(ctx, today, aliceID, false, nil)
 	require.NoError(t, err)
 
@@ -136,7 +136,7 @@ func TestLoadCurrentHAT_IgnoresRejectedLeave(t *testing.T) {
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	_, err = db.CreateRotaAssignment(ctx, today, aliceID, false, nil)
 	require.NoError(t, err)
 
@@ -237,7 +237,7 @@ func TestLoadChairsData_NoCap_OmitsRow(t *testing.T) {
 	require.NoError(t, err)
 
 	data := map[string]any{}
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	h.loadChairsData(ctx, data, today)
 
 	for _, key := range []string{"ChairsOnSite", "ChairsTotal", "ChairsPercent", "ChairsColor"} {
@@ -268,7 +268,7 @@ func TestLoadChairsData_ServiceDisabled_StillRendersWhenCapSet(t *testing.T) {
 	require.NoError(t, err)
 
 	data := map[string]any{}
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	h.loadChairsData(ctx, data, today)
 
 	assert.Equal(t, 1, data["ChairsOnSite"], "1 active member")
@@ -294,7 +294,7 @@ func TestLoadChairsData_CapZeroWithServiceStillOmitsRow(t *testing.T) {
 	require.NoError(t, err)
 
 	data := map[string]any{}
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	h.loadChairsData(ctx, data, today)
 
 	_, present := data["ChairsTotal"]
@@ -316,7 +316,7 @@ func TestLoadChairsData_AllOnSite_RendersSuccess(t *testing.T) {
 	}
 
 	data := map[string]any{}
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	h.loadChairsData(ctx, data, today)
 
 	assert.Equal(t, 3, data["ChairsOnSite"],
@@ -378,7 +378,7 @@ func TestLoadChairsData_AtCap_RendersWarning(t *testing.T) {
 	}
 
 	data := map[string]any{}
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	h.loadChairsData(ctx, data, today)
 
 	assert.Equal(t, 3, data["ChairsOnSite"])
@@ -404,7 +404,7 @@ func TestLoadChairsData_OverCap_RendersDanger(t *testing.T) {
 	}
 
 	data := map[string]any{}
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	h.loadChairsData(ctx, data, today)
 
 	assert.Equal(t, 4, data["ChairsOnSite"],
@@ -433,12 +433,12 @@ func TestLoadChairsData_StaleLeaveIgnored(t *testing.T) {
 	// Carol's leave was rejected — she's in the office today.
 	carolID, err := db.GetMemberByEmail(ctx, "carol@example.com")
 	require.NoError(t, err)
-	leaveID, err := db.CreateLeaveRecord(ctx, carolID.ID, time.Now().Format("2006-01-02"), time.Now().Format("2006-01-02"), database.LeaveTypeLeave)
+	leaveID, err := db.CreateLeaveRecord(ctx, carolID.ID, time.Now().UTC().Format("2006-01-02"), time.Now().UTC().Format("2006-01-02"), database.LeaveTypeLeave)
 	require.NoError(t, err)
 	require.NoError(t, db.UpdateLeaveStatus(ctx, leaveID, "rejected"))
 
 	data := map[string]any{}
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	h.loadChairsData(ctx, data, today)
 
 	assert.Equal(t, 3, data["ChairsOnSite"],
@@ -492,7 +492,7 @@ func TestLoadChairsData_NegativeOnSiteClampsToZero(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	for _, name := range []string{"alice", "bob"} {
 		member, err := db.GetMemberByEmail(ctx, name+"@example.com")
 		require.NoError(t, err)
@@ -646,7 +646,7 @@ func TestLoadChairsData_NoPresenceSnapshotFallsBackToRecompute(t *testing.T) {
 	}
 
 	data := map[string]any{}
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	h.loadChairsData(ctx, data, today)
 
 	assert.Equal(t, 3, data["ChairsOnSite"],
@@ -673,7 +673,7 @@ func TestLoadChairsData_EmptyPresenceSnapshotFallsBackToRecompute(t *testing.T) 
 	data := map[string]any{
 		"UpcomingPresence": []presenceDay{}, // empty — no business day
 	}
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().UTC().Format("2006-01-02")
 	h.loadChairsData(ctx, data, today)
 
 	assert.Equal(t, 2, data["ChairsOnSite"],

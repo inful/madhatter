@@ -22,8 +22,8 @@ func TestCreateLeaveProposal_DefaultsToProposed(t *testing.T) {
 	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	start := time.Now().AddDate(0, 1, 0).Format("2006-01-02")
-	end := time.Now().AddDate(0, 1, 3).Format("2006-01-02")
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	end := time.Now().UTC().AddDate(0, 1, 3).Format("2006-01-02")
 
 	// Act
 	id, err := db.CreateLeaveProposal(ctx, LeaveProposal{

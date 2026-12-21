@@ -82,8 +82,8 @@ func TestScheduleMaintenance_GetScheduleGap(t *testing.T) {
 		start, end, err := maintenance.GetScheduleGap(ctx)
 		require.NoError(t, err)
 
-		today := time.Now().Format("2006-01-02")
-		expectedEnd := time.Now().AddDate(0, 0, 14).Format("2006-01-02")
+		today := time.Now().UTC().Format("2006-01-02")
+		expectedEnd := time.Now().UTC().AddDate(0, 0, 14).Format("2006-01-02")
 
 		assert.Equal(t, today, start)
 		assert.Equal(t, expectedEnd, end)
@@ -278,8 +278,13 @@ func TestScheduleMaintenance_HandleLeaveChange_LeaveCreatesCover(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, members)
 
-	// Find a weekday in the schedule (skip weekends)
-	targetDate := time.Now()
+	// Find a weekday in the schedule (skip weekends).
+	//
+	// UTC: the app's day is the UTC day, so a fixture that means
+	// "the next working day" has to be the UTC one -- otherwise the
+	// test breaks for the hours between the local date and the UTC
+	// date.
+	targetDate := time.Now().UTC()
 	for targetDate.Weekday() == time.Saturday || targetDate.Weekday() == time.Sunday {
 		targetDate = targetDate.AddDate(0, 0, 1)
 	}
@@ -334,8 +339,8 @@ func TestScheduleMaintenance_HandleLeaveChange_DeleteRemovesCover(t *testing.T) 
 	require.NoError(t, err)
 	require.NotEmpty(t, members)
 
-	// Find a weekday in the schedule
-	targetDate := time.Now()
+	// Find a weekday in the schedule (UTC: the app's day).
+	targetDate := time.Now().UTC()
 	for targetDate.Weekday() == time.Saturday || targetDate.Weekday() == time.Sunday {
 		targetDate = targetDate.AddDate(0, 0, 1)
 	}

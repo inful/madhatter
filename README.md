@@ -323,6 +323,18 @@ What is reported (see [`internal/errreport/errreport.go`](internal/errreport/err
   then re-raised, so the worker still takes the process down — a silently
   stopped worker is the worse failure — but the tracker sees the crash
   the orchestrator restarts the container for.
+- **Failures in the browser**: JavaScript errors, unhandled promise
+  rejections and HTMX request failures. The page posts them to
+  `POST /errreport`, which forwards them to the tracker with the tag
+  `source=frontend`, so a browser failure is tellable apart from a
+  server failure at a glance. The event carries the browser's own
+  details — the message, the file and line it broke at, the page it
+  happened on and the browser's stack — and the id of the signed-in
+  colleague, so the operator knows whose browser broke. The endpoint is
+  public — a failure on the login page happens before there is a
+  session — so it is bounded by a per-client rate limit (10 req/min),
+  an 8 KB body cap and a fixed set of forwarded fields: only those
+  fields are forwarded, never a cookie or a form value.
 
 Exactly one event is produced per failure — a handler that reported its
 own error is not reported again by the status check.

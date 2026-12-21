@@ -28,6 +28,126 @@ func nextBusinessDay(t *testing.T) time.Time {
 	return day
 }
 
+// TestHandleLeaveChange_FarFutureLeaveWritesNothingOutsideTheWindow
+// pins that a leave outside the rota's rolling window does not write
+// rota rows and does not move the R1 rotation anchor.
+//
+// The rota fills a rolling window. Writing a row beyond it leaves a
+// gap between the last filled day and the new row, and the anchor
+// moves to that row: every day generated after that is then derived
+// by walking backwards from the far-future anchor, so the member
+// order stops being a continuation of the days already on the board.
+//
+// A leave outside the window is applied when the window reaches it —
+// the end state is the same, only the moment differs.
+func TestHandleLeaveChange_FarFutureLeaveWritesNothingOutsideTheWindow(t *testing.T) {
+	db, cleanup := setupFileTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	_, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	_, err = db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	require.NoError(t, err)
+	_, err = db.AddTeamMember(ctx, "Carol", "carol@example.com", nil)
+	require.NoError(t, err)
+
+	engine := NewEngine(db)
+	sm := NewScheduleMaintenance(db)
+
+	start := nextBusinessDay(t)
+	require.NoError(t, engine.GenerateSchedule(ctx, start, start.AddDate(0, 0, 6)))
+
+	anchorBefore, _, _, err := db.GetR1RotationState(ctx)
+	require.NoError(t, err)
+	require.False(t, anchorBefore.IsZero(), "the schedule must have seeded the anchor")
+
+	// A leave six months out — well beyond the rota's window.
+	farStart := start.AddDate(0, 6, 0)
+	farEnd := farStart.AddDate(0, 0, 2)
+	leaveID, err := db.CreateLeaveRecord(ctx, aliceID(t, db),
+		farStart.Format("2006-01-02"), farEnd.Format("2006-01-02"), database.LeaveTypeLeave)
+	require.NoError(t, err)
+
+	require.NoError(t, sm.HandleLeaveChange(ctx, leaveID))
+
+	for d := farStart; !d.After(farEnd); d = d.AddDate(0, 0, 1) {
+		rows, rowsErr := db.GetAssignmentsByDate(ctx, d.Format("2006-01-02"))
+		require.NoError(t, rowsErr)
+		require.Empty(t, rows, "a leave outside the window must not write rota rows for %s", d.Format("2006-01-02"))
+	}
+
+	anchorAfter, _, _, err := db.GetR1RotationState(ctx)
+	require.NoError(t, err)
+	require.Equal(t, anchorBefore.UTC().Truncate(24*time.Hour), anchorAfter.UTC().Truncate(24*time.Hour),
+		"a leave outside the window must not move the rotation anchor")
+}
+
+// aliceID returns the id of the member seeded as Alice.
+func aliceID(t *testing.T, db *database.DB) string {
+	t.Helper()
+	members, err := db.GetActiveTeamMembers(t.Context())
+	require.NoError(t, err)
+	for _, m := range members {
+		if m.Name == "Alice" {
+			return m.ID
+		}
+	}
+	t.Fatal("Alice is not in the team")
+	return ""
+}
+
+// TestHandleLeaveChange_FarFutureLeaveIsCoveredWhenTheWindowReachesIt
+// pins that deferring the fill does not lose the leave: when the rota
+// reaches the leave's dates, the days are staffed, exactly as if the
+// leave had been approved on the day it starts.
+//
+// The rota's model: the duty member for a day is the rotation slot,
+// and a member who is away on their own slot gets a cover. So the
+// days are staffed whether or not this particular leave collides with
+// the leaver's rotation slot.
+func TestHandleLeaveChange_FarFutureLeaveIsCoveredWhenTheWindowReachesIt(t *testing.T) {
+	db, cleanup := setupFileTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	_, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	_, err = db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	require.NoError(t, err)
+	_, err = db.AddTeamMember(ctx, "Carol", "carol@example.com", nil)
+	require.NoError(t, err)
+
+	engine := NewEngine(db)
+	sm := NewScheduleMaintenance(db)
+
+	start := nextBusinessDay(t)
+	require.NoError(t, engine.GenerateSchedule(ctx, start, start.AddDate(0, 0, 6)))
+
+	farStart := start.AddDate(0, 6, 0)
+	farEnd := farStart.AddDate(0, 0, 2)
+	alice := aliceID(t, db)
+	leaveID, err := db.CreateLeaveRecord(ctx, alice,
+		farStart.Format("2006-01-02"), farEnd.Format("2006-01-02"), database.LeaveTypeLeave)
+	require.NoError(t, err)
+
+	require.NoError(t, sm.HandleLeaveChange(ctx, leaveID))
+
+	// The rota reaches the leave's dates: the ordinary fill runs for
+	// that window, and the cover pass assigns the cover.
+	require.NoError(t, engine.GenerateSchedule(ctx, farStart, farEnd))
+	require.NoError(t, sm.engine.AssignCoversForActiveLeaves(ctx))
+
+	for d := farStart; !d.After(farEnd); d = d.AddDate(0, 0, 1) {
+		if d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
+			continue
+		}
+		rows, err := db.GetAssignmentsByDate(ctx, d.Format("2006-01-02"))
+		require.NoError(t, err)
+		require.NotEmpty(t, rows, "the day %s must be staffed", d.Format("2006-01-02"))
+	}
+}
+
 // TestHandleLeaveChange_RefillsTheDayTheReconcilerEmptied pins that a
 // duty day keeps somebody on it.
 //

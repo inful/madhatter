@@ -135,6 +135,17 @@ type Session struct {
 	CreatedAt sql.NullTime `json:"created_at"`
 }
 
+type SignificantDate struct {
+	ID          string         `json:"id"`
+	Title       string         `json:"title"`
+	Description string         `json:"description"`
+	Date        time.Time      `json:"date"`
+	Recurrence  string         `json:"recurrence"`
+	LeadDays    sql.NullInt64  `json:"lead_days"`
+	CreatedBy   sql.NullString `json:"created_by"`
+	CreatedAt   time.Time      `json:"created_at"`
+}
+
 type TeamMember struct {
 	ID                     string        `json:"id"`
 	Name                   string        `json:"name"`

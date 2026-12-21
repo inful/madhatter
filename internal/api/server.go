@@ -29,6 +29,7 @@ import (
 	logchannel "github.com/inful/madhatter/internal/notify/channels/log"
 	"github.com/inful/madhatter/internal/ratelimit"
 	"github.com/inful/madhatter/internal/rota"
+	"github.com/inful/madhatter/internal/significantdates"
 	"github.com/inful/madhatter/internal/wfh"
 )
 
@@ -66,9 +67,13 @@ type Server struct {
 	holidayService *holiday.Service
 	wfhService     *wfh.Service
 	wfhScheduler   *wfh.Scheduler
-	notifier       *notify.ChannelNotifier
-	notifyWorker   *notify.Worker
-	tokenRateLimit *ratelimit.Limiter
+	// significantDates owns the workplace dates people must not miss.
+	// It is built with the web handler (see registerWebRoutes) and
+	// shared with the API's own calendar feed.
+	significantDates *significantdates.Service
+	notifier         *notify.ChannelNotifier
+	notifyWorker     *notify.Worker
+	tokenRateLimit   *ratelimit.Limiter
 	//nolint:containedctx // Context is used for graceful shutdown
 	cleanupCtx    context.Context
 	cleanupCancel context.CancelFunc

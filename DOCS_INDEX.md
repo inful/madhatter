@@ -18,6 +18,7 @@ Status legend: **Current** — verified against the code on 2026-09-28 · **Hist
 | Understand the notification pipeline | [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md) |
 | Understand the seat-cap / Assigned WFH picker | [docs/ASSIGNED_WFH.md](docs/ASSIGNED_WFH.md) |
 | Request leave, or work through the leave queue | [docs/LEAVE_PROPOSALS.md](docs/LEAVE_PROPOSALS.md) |
+| Manage the dates people must not miss (the leave deadline, the office closing) | [docs/SIGNIFICANT_DATES.md](docs/SIGNIFICANT_DATES.md) |
 | Understand how the HAT rota and its covers are shared out over time | [docs/ROTATION_FAIRNESS.md](docs/ROTATION_FAIRNESS.md) |
 | See what is wrong with the current interface, and what to do about it | [docs/INTERFACE_REVIEW.md](docs/INTERFACE_REVIEW.md) |
 | Find a SQLC query and the right caller pattern | [internal/database/sqlc/queries/USAGE.md](internal/database/sqlc/queries/USAGE.md) |
@@ -36,6 +37,7 @@ Status legend: **Current** — verified against the code on 2026-09-28 · **Hist
 | [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md) | Operators + devs | 257 | 2026-09-28 | Current |
 | [docs/ASSIGNED_WFH.md](docs/ASSIGNED_WFH.md) | Users + admins | 175 | 2026-09-04 | Current |
 | [docs/LEAVE_PROPOSALS.md](docs/LEAVE_PROPOSALS.md) | Users + admins + ops | 156 | 2026-12-14 | Current |
+| [docs/SIGNIFICANT_DATES.md](docs/SIGNIFICANT_DATES.md) | Users + admins + ops | 122 | 2026-12-21 | Current |
 | [docs/ROTATION_FAIRNESS.md](docs/ROTATION_FAIRNESS.md) | Operators + devs | 860 | 2026-12-19 | Current |
 | [docs/INTERFACE_REVIEW.md](docs/INTERFACE_REVIEW.md) | Operators + devs | 153 | 2026-12-19 | Current |
 | [plans/assigned-wfh-plan.md](plans/assigned-wfh-plan.md) | Mixed | 700 | 2026-09-03 | Live (status-tracked plan) |

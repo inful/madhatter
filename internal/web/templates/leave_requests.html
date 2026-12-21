@@ -82,6 +82,9 @@
 {{template "page_header" (dict "Title" "Leave Requests" "Icon" "fas fa-list-check" "BackHref" "/" "BackLabel" "Dashboard")}}
 {{template "leave_pages_nav" .}}
 
+{{/* The significant dates that are due soon — the shared block. */}}
+{{template "significant_dates_list" .}}
+
 <div class="notification is-info is-light mb-4">
     <i class="fas fa-info-circle mr-2"></i>
     Every leave request, whoever asked for it and whatever became of it. {{.PendingCount}} waiting for a decision, {{.ApprovedCount}} approved, {{.DeniedCount}} declined.

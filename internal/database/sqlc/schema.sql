@@ -385,3 +385,24 @@ CREATE TABLE IF NOT EXISTS wfh_assignment_swaps (
 CREATE INDEX IF NOT EXISTS idx_wfh_assignment_swaps_target    ON wfh_assignment_swaps(target_member_id, status);
 CREATE INDEX IF NOT EXISTS idx_wfh_assignment_swaps_date      ON wfh_assignment_swaps(swap_date);
 CREATE INDEX IF NOT EXISTS idx_wfh_assignment_swaps_requester ON wfh_assignment_swaps(requester_wfh_request_id);
+
+-- Significant dates: the workplace dates people must not miss — the
+-- deadline for proposing leave for a given period, the day the office
+-- closes for maintenance, the day a conference starts. An admin
+-- manages them at runtime; the app shows them where people act on
+-- them. date is the occurrence date for a one-shot item and the first
+-- occurrence for a yearly one; recurrence is 'none' or 'yearly';
+-- lead_days is NULL when the item uses the global default
+-- (SIGNIFICANT_DATES_AHEAD_DAYS). See migration 000036.
+CREATE TABLE IF NOT EXISTS significant_dates (
+    id          TEXT PRIMARY KEY,
+    title       TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    date        DATE NOT NULL,
+    recurrence  TEXT NOT NULL DEFAULT 'none' CHECK (recurrence IN ('none', 'yearly')),
+    lead_days   INTEGER,
+    created_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_significant_dates_date ON significant_dates(date);

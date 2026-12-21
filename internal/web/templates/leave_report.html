@@ -8,6 +8,10 @@
 {{template "user_card" .}}
 {{template "page_header" (dict "Title" "Request Leave" "Icon" "fas fa-user-clock" "BackHref" "/" "BackLabel" "Dashboard")}}
 
+{{/* The significant dates that are due soon — the shared block. The
+     leave deadline is the one people must not miss here. */}}
+{{template "significant_dates_list" .}}
+
 <div class="card">
     <header class="card-header">
         <p class="card-header-title">

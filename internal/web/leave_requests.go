@@ -134,6 +134,11 @@ func (h *Handler) handleLeaveRequests(w http.ResponseWriter, r *http.Request) {
 		"ApprovedCount": countRequestsByStatus(rows, database.LeaveProposalStatusApproved),
 		"DeniedCount":   countRequestsByStatus(rows, database.LeaveProposalStatusDenied),
 	}
+
+	// The significant dates that are due soon: the list is where a
+	// colleague checks whether a request still had time to be made.
+	h.loadSignificantDates(ctx, data)
+
 	if err := h.tmpl.ExecuteTemplate(w, "leave_requests.html", data); err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 	}

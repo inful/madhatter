@@ -1,0 +1,199 @@
+{{/*
+    The shared block: the significant dates that are due soon. It is
+    included by the dashboard, the leave-proposal form and the leave
+    requests list — the three places where a colleague acts on a date
+    they must not miss (the deadline for proposing leave, for one).
+
+    The templates share one namespace, so one definition serves every
+    page. The data map key is "SignificantDates" and holds the visible
+    occurrences; when nothing is due the block renders nothing at all.
+*/}}
+{{define "significant_dates_list"}}
+{{if .SignificantDates}}
+<section class="card significant-dates mb-4">
+    <header class="card-header">
+        <p class="card-header-title">
+            <i class="fas fa-bell mr-2"></i> Dates that matter
+        </p>
+    </header>
+    <div class="card-content">
+        <ul class="significant-dates-list">
+            {{range .SignificantDates}}
+            <li class="significant-date">
+                <span class="significant-date-title">{{.Title}}</span>
+                <time class="significant-date-date" datetime="{{.Date}}">{{.Date}}</time>
+                {{if .Description}}<span class="significant-date-description">{{.Description}}</span>{{end}}
+            </li>
+            {{end}}
+        </ul>
+    </div>
+</section>
+{{end}}
+{{end}}
+
+{{define "significant_dates.html"}}
+{{template "base" .}}
+{{end}}
+
+{{define "significant_dates_title"}}Significant Dates{{end}}
+
+{{define "significant_dates_styles"}}
+{{end}}
+
+{{define "significant_dates_scripts"}}
+{{end}}
+
+{{define "significant_dates_content"}}
+{{template "user_card" .}}
+{{template "page_header" (dict "Title" "Significant Dates" "Icon" "fas fa-bell")}}
+
+{{if .Error}}
+<div class="notification is-danger is-light mb-4">
+    <i class="fas fa-exclamation-triangle mr-2"></i> {{.Error}}
+</div>
+{{end}}
+
+<div class="notification is-info is-light mb-4">
+    <i class="fas fa-info-circle mr-2"></i>
+    A significant date is a workplace date people must not miss — the
+    deadline for proposing leave, the day the office closes. It shows
+    up on the dashboard, on the leave form and in the calendar feed
+    <strong>{{.AheadDays}} days</strong> before it falls due, and
+    disappears once it has passed. A yearly date comes back on the
+    same day every year without being entered again.
+</div>
+
+<div class="card mb-4">
+    <header class="card-header">
+        <p class="card-header-title">
+            <i class="fas fa-plus mr-2"></i> Add a date
+        </p>
+    </header>
+    <div class="card-content">
+        <form method="POST" action="/admin/dates">
+            <input type="hidden" name="csrf_token" value="{{ csrfToken $ }}">
+            <div class="field">
+                <label class="label" for="sd-title">Title</label>
+                <div class="control">
+                    <input class="input" id="sd-title" type="text" name="title" placeholder="Leave deadline for the January period" required>
+                </div>
+            </div>
+            <div class="field">
+                <label class="label" for="sd-description">Description</label>
+                <div class="control">
+                    <input class="input" id="sd-description" type="text" name="description" placeholder="Ask before this day to have your leave considered.">
+                </div>
+            </div>
+            <div class="columns">
+                <div class="column">
+                    <div class="field">
+                        <label class="label" for="sd-date">Date</label>
+                        <div class="control">
+                            <input class="input" id="sd-date" type="date" name="date" required>
+                        </div>
+                    </div>
+                </div>
+                <div class="column">
+                    <div class="field">
+                        <label class="label" for="sd-recurrence">Repeats</label>
+                        <div class="control">
+                            <div class="select is-fullwidth">
+                                <select id="sd-recurrence" name="recurrence">
+                                    <option value="none">Once</option>
+                                    <option value="yearly">Every year</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="column">
+                    <div class="field">
+                        <label class="label" for="sd-lead">Lead days</label>
+                        <div class="control">
+                            <input class="input" id="sd-lead" type="number" name="lead_days" min="0" placeholder="{{.AheadDays}}">
+                        </div>
+                        <p class="help">Empty = the default ({{.AheadDays}} days).</p>
+                    </div>
+                </div>
+            </div>
+            <div class="field">
+                <div class="control">
+                    <button type="submit" class="button is-primary">
+                        <i class="fas fa-plus mr-2"></i> Add the date
+                    </button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <header class="card-header">
+        <p class="card-header-title">
+            <i class="fas fa-list mr-2"></i> All dates
+        </p>
+    </header>
+    <div class="card-content">
+        {{if .AllSignificantDates}}
+        {{range .AllSignificantDates}}
+        <div class="significant-date-item mb-4">
+            <h3 class="title is-6">{{.Title}}</h3>
+            <form method="POST" action="/admin/dates/{{.ID}}">
+                <input type="hidden" name="csrf_token" value="{{ csrfToken $ }}">
+                <div class="columns is-multiline">
+                    <div class="column is-half">
+                        <div class="field">
+                            <label class="label is-small" for="sd-title-{{.ID}}">Title</label>
+                            <input class="input is-small" id="sd-title-{{.ID}}" type="text" name="title" value="{{.Title}}">
+                        </div>
+                    </div>
+                    <div class="column is-half">
+                        <div class="field">
+                            <label class="label is-small" for="sd-date-{{.ID}}">Date</label>
+                            <input class="input is-small" id="sd-date-{{.ID}}" type="date" name="date" value="{{.Date}}">
+                        </div>
+                    </div>
+                    <div class="column is-full">
+                        <div class="field">
+                            <label class="label is-small" for="sd-description-{{.ID}}">Description</label>
+                            <input class="input is-small" id="sd-description-{{.ID}}" type="text" name="description" value="{{.Description}}">
+                        </div>
+                    </div>
+                    <div class="column is-half">
+                        <div class="field">
+                            <label class="label is-small" for="sd-recurrence-{{.ID}}">Repeats</label>
+                            <div class="select is-small is-fullwidth">
+                                <select id="sd-recurrence-{{.ID}}" name="recurrence">
+                                    <option value="none" {{if eq .Recurrence "none"}}selected{{end}}>Once</option>
+                                    <option value="yearly" {{if eq .Recurrence "yearly"}}selected{{end}}>Every year</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="column is-half">
+                        <div class="field">
+                            <label class="label is-small" for="sd-lead-{{.ID}}">Lead days</label>
+                            <input class="input is-small" id="sd-lead-{{.ID}}" type="number" name="lead_days" min="0" value="{{if .LeadDays}}{{.LeadDays}}{{end}}" placeholder="{{$.AheadDays}}">
+                            <p class="help">Empty = the default ({{$.AheadDays}} days).</p>
+                        </div>
+                    </div>
+                </div>
+                <button type="submit" class="button is-small is-primary">
+                    <i class="fas fa-save mr-1"></i> Save
+                </button>
+            </form>
+            <form method="POST" action="/admin/dates/{{.ID}}/delete"
+                  data-confirm="Delete this significant date?">
+                <input type="hidden" name="csrf_token" value="{{ csrfToken $ }}">
+                <button type="submit" class="button is-small is-danger is-light">
+                    <i class="fas fa-trash-alt mr-1"></i> Delete
+                </button>
+            </form>
+        </div>
+        {{end}}
+        {{else}}
+        <p class="has-text-grey">No significant dates yet.</p>
+        {{end}}
+    </div>
+</div>
+{{end}}

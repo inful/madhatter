@@ -93,6 +93,7 @@ type Querier interface {
 	CreateOutboxEntry(ctx context.Context, arg CreateOutboxEntryParams) (sql.Result, error)
 	CreateRotaAssignment(ctx context.Context, arg CreateRotaAssignmentParams) (sql.Result, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
+	CreateSignificantDate(ctx context.Context, arg CreateSignificantDateParams) error
 	// Insert a new pending swap request. Caller is responsible
 	// for the 409-conflict check (any pending swap for the same
 	// requester_wfh_request_id); the application enforces it
@@ -138,6 +139,7 @@ type Querier interface {
 	DeleteLeaveRecord(ctx context.Context, id string) error
 	DeleteRotaAssignment(ctx context.Context, id string) error
 	DeleteSession(ctx context.Context, token string) error
+	DeleteSignificantDate(ctx context.Context, id string) error
 	DeleteStaleSubscriptions(ctx context.Context, arg DeleteStaleSubscriptionsParams) (sql.Result, error)
 	DeleteTeamMember(ctx context.Context, id string) error
 	DeleteUser(ctx context.Context, id string) error
@@ -386,6 +388,11 @@ type Querier interface {
 	// Users awaiting admin approval. Excludes admin-deactivated
 	// users (those have deactivated_at set).
 	ListPendingUsers(ctx context.Context) ([]User, error)
+	// Significant dates: the workplace dates people must not miss. The
+	// admin page lists every item; the pages ask for the visible ones
+	// and the calendar feed asks for the ones inside its window.
+	//
+	ListSignificantDates(ctx context.Context) ([]SignificantDate, error)
 	// Every user, whoever decided what. The leave requests page names the
 	// admin who decided a request, so it needs the whole list once.
 	//
@@ -437,6 +444,7 @@ type Querier interface {
 	// HandleLeaveChange is safe. The reassign path never reads or
 	// writes the ad-hoc state.
 	UpdateReassignmentAnchor(ctx context.Context, arg UpdateReassignmentAnchorParams) error
+	UpdateSignificantDate(ctx context.Context, arg UpdateSignificantDateParams) error
 	// State transition for accept / reject / cancel. Caller
 	// passes the new status string and a resolved_at
 	// timestamp. status='cancelled' is used by both the requester

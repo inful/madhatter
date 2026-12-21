@@ -4,6 +4,7 @@ import (
 	"os"
 
 	"github.com/inful/madhatter/internal/notify"
+	"github.com/inful/madhatter/internal/significantdates"
 	"github.com/inful/madhatter/internal/web"
 )
 
@@ -20,6 +21,12 @@ func (s *Server) registerWebRoutes(development bool) error {
 		// approval and an API edit walk the same leave set at once.
 		Maintenance: s.maintenance,
 	}
+	// The significant dates: the workplace dates people must not
+	// miss. The service is built here — this is where the web handler
+	// is built, and the CLI never builds one — and shared with the
+	// API's own calendar feed.
+	s.significantDates = significantdates.NewService(s.db, significantdates.LoadConfigFromEnv())
+	cfg.SignificantDatesService = s.significantDates
 	if s.holidayService != nil {
 		cfg.HolidayChecker = s.holidayService.ShouldSkipDate
 		cfg.HolidayLookup = web.NewHolidayLookup(s.holidayService)

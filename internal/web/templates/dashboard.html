@@ -7,6 +7,9 @@
 {{define "dashboard_content"}}
 {{template "page_header" (dict "Title" "Dashboard" "Icon" "fas fa-calendar-check")}}
 
+{{/* The significant dates that are due soon — the shared block. */}}
+{{template "significant_dates_list" .}}
+
 {{/*
     The onboarding card. Shown while the team is new — no leave, no
     WFH day, no rota history — when the dashboard has nothing to show

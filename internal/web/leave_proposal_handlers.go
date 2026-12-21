@@ -183,6 +183,11 @@ func (h *Handler) renderLeaveProposalError(w http.ResponseWriter, r *http.Reques
 	}
 	data["SelectedLeaveType"] = leaveType
 
+	// The significant dates that are due soon. The re-render after a
+	// refused proposal is a path that is easy to miss, and the block
+	// would be silently absent there.
+	h.loadSignificantDates(ctx, data)
+
 	w.WriteHeader(http.StatusBadRequest)
 	if err := h.tmpl.ExecuteTemplate(w, "leave_report.html", data); err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)

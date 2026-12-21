@@ -55,7 +55,7 @@ func (db *DB) CreateLeaveRecord(ctx context.Context, memberID, startDate, endDat
 	// Verify member exists
 	_, err := db.queries.GetMemberByID(ctx, memberID)
 	if err != nil {
-		return "", errors.New("member not found")
+		return "", ErrMemberNotFound
 	}
 
 	id := uuid.New().String()
@@ -303,7 +303,7 @@ func (db *DB) UpdateLeaveRecord(ctx context.Context, leaveID, memberID, startDat
 	// Verify member exists
 	_, err := db.queries.GetMemberByID(ctx, memberID)
 	if err != nil {
-		return errors.New("member not found")
+		return ErrMemberNotFound
 	}
 
 	// Parse and validate dates

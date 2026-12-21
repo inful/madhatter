@@ -38,6 +38,10 @@ func (h *Handler) handleWFHList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	data := h.wfhBaseData(r, "wfh_list")
 
+	// The outcome of the last action on this page: a WFH request was
+	// filed, and the reader is told so.
+	applyOutcomeFlash(r, data)
+
 	user := mustGetUser(ctx)
 	memberID := h.resolveMemberID(ctx, user.Email)
 	if memberID == "" {
@@ -168,6 +172,7 @@ func (h *Handler) handleWFHRequestPost(w http.ResponseWriter, r *http.Request, d
 		Kind:      FlashKindReportWFHRequested,
 		Status:    "approved",
 		StartDate: date,
+		Reason:    "WFH request submitted for " + date + ".",
 	})
 }
 
@@ -517,6 +522,10 @@ func (h *Handler) handleWFHAdminPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := h.wfhBaseData(r, "wfh_manage")
+
+	// The outcome of the last action on this page: a day was
+	// reassigned, or the request to reassign one was refused.
+	applyOutcomeFlash(r, data)
 	applyPurgeFlash(data, r)
 	applyMarkFlash(data, r)
 	data["Requests"] = h.loadAdminWFHWindow(ctx)

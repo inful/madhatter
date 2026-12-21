@@ -87,7 +87,7 @@ func (db *DB) CreateLeaveProposal(ctx context.Context, p LeaveProposal) (string,
 	}
 
 	if _, err := db.queries.GetMemberByID(ctx, p.MemberID); err != nil {
-		return "", errors.New("member not found")
+		return "", ErrMemberNotFound
 	}
 
 	startTime, endTime, err := parseLeaveDates(p.StartDate, p.EndDate)

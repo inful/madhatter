@@ -529,7 +529,7 @@ func (h *Handler) handleLeaveReportSickPost(w http.ResponseWriter, r *http.Reque
 	leaveID, err := h.db.CreateLeaveRecord(ctx, memberID, today, today, database.LeaveTypeLeave, user.UserID)
 	if err != nil {
 		h.renderLeaveReportSickForm(w, r, data, sickLeaveFormValues{
-			ErrMsg:   err.Error(),
+			ErrMsg:   sickLeaveMessage(err),
 			MemberID: memberID,
 			Today:    today,
 		})
@@ -542,6 +542,20 @@ func (h *Handler) handleLeaveReportSickPost(w http.ResponseWriter, r *http.Reque
 	}
 
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// sickLeaveMessage maps the failure of the sick-leave write onto the
+// message the form shows.
+//
+// The raw error would put the database's own words on the page, which
+// tells the reader the schema and nothing about what to do next.
+func sickLeaveMessage(err error) string {
+	switch {
+	case errors.Is(err, database.ErrMemberNotFound):
+		return "The team member is not on file."
+	default:
+		return "The absence could not be recorded — please try again."
+	}
 }
 
 // ensureSickLeaveWritable validates a sick-leave POST body end-to-end
@@ -579,7 +593,7 @@ func (h *Handler) ensureSickLeaveWritable(w http.ResponseWriter, r *http.Request
 	dup, err := h.hasSickLeaveDuplicate(ctx, memberID, today)
 	if err != nil {
 		h.renderLeaveReportSickForm(w, r, data, sickLeaveFormValues{
-			ErrMsg: err.Error(), MemberID: memberID, Today: today,
+			ErrMsg: sickLeaveMessage(err), MemberID: memberID, Today: today,
 		})
 		return false
 	}

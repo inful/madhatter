@@ -86,7 +86,10 @@ func (h *Handler) handleTeamPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	SetFlash(w, r, "/team", Flash{Kind: FlashKindReportMemberAdded})
+	SetFlash(w, r, "/team", Flash{
+		Kind:   FlashKindReportMemberAdded,
+		Reason: "Team member added.",
+	})
 }
 
 //nolint:cyclop // Team page handler orchestrates reads/sync/render branches.
@@ -115,6 +118,10 @@ func (h *Handler) handleTeam(w http.ResponseWriter, r *http.Request) {
 		data["User"] = user
 		data["IsAdmin"] = auth.IsAdminSession(user)
 	}
+
+	// The outcome of the last action on this page: the team member
+	// was added, and the reader is told so.
+	applyOutcomeFlash(r, data)
 
 	// The name filter. The rota list is a wall of forms, so finding
 	// one person meant scrolling the page.

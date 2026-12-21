@@ -21,7 +21,7 @@ func (db *DB) CreateRotaAssignment(ctx context.Context, date, memberID string, i
 	// Verify member exists
 	_, err := db.queries.GetMemberByID(ctx, memberID)
 	if err != nil {
-		return "", errors.New("member not found")
+		return "", ErrMemberNotFound
 	}
 
 	id := uuid.New().String()

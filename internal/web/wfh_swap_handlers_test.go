@@ -83,11 +83,11 @@ func TestHandleWFHSwapCreate_409ConflictGuard(t *testing.T) {
 	rr := httptest.NewRecorder()
 	h.handleWFHSwapCreate(rr, req)
 	require.Equal(t, http.StatusSeeOther, rr.Code, "first submit should redirect")
-	assert.Contains(t, rr.Header().Get("Location"), "swap_requested",
+	assert.Contains(t, rr.Header().Get("Location"), "wfh_swap=requested",
 		"first submit should land on the swap_requested flash")
 
 	// Second submit hits the 409 conflict guard — redirects
-	// to /wfh?flash=swap_exists.
+	// to /wfh with the "exists" outcome.
 	form2 := url.Values{}
 	form2.Set("target_member_id", bobID)
 	req2 := httptest.NewRequestWithContext(ctx, http.MethodPost, "/wfh/"+assignedID+"/swap",
@@ -98,8 +98,8 @@ func TestHandleWFHSwapCreate_409ConflictGuard(t *testing.T) {
 	rr2 := httptest.NewRecorder()
 	h.handleWFHSwapCreate(rr2, req2)
 	assert.Equal(t, http.StatusSeeOther, rr2.Code)
-	assert.Contains(t, rr2.Header().Get("Location"), "swap_exists",
-		"second submit must redirect with swap_exists flash")
+	assert.Contains(t, rr2.Header().Get("Location"), "wfh_swap=exists",
+		"second submit must redirect with the swap_exists outcome")
 }
 
 // TestHandleWFHSwapAcceptAndReject_StateTransitions pins the

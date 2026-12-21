@@ -195,7 +195,9 @@ func TestPopFlash_RoundTrip(t *testing.T) {
 						FlashKindLeaveProposalCancelled,
 						FlashKindReportScheduleGenerated,
 						FlashKindReportSwapRequested,
-						FlashKindReportWFHRequested:
+						FlashKindReportWFHRequested,
+						FlashKindWFHReassign,
+						FlashKindWFHSwap:
 						expectedStatus = "ok"
 					case FlashKindPurgeWFHPeriods:
 						t.Errorf("purge case is handled in the outer if-branch; switch should not be reached")

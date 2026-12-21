@@ -90,6 +90,10 @@ func (h *Handler) handleSwaps(w http.ResponseWriter, r *http.Request) {
 		"MemberID": memberID,
 	}
 
+	// The outcome of the last action on this page: a swap was
+	// requested, and the reader is told so.
+	applyOutcomeFlash(r, data)
+
 	if memberID == "" {
 		delete(data, "MemberID")
 		data["Error"] = errNotTeamMember
@@ -140,7 +144,7 @@ func (h *Handler) handleSwapRequestPost(w http.ResponseWriter, r *http.Request, 
 	}
 
 	if _, err = h.db.CreateHatSwap(ctx, requesterAssignmentID, targetAssignmentID, reqAssignment.MemberID, tgtAssignment.MemberID); err != nil {
-		h.renderSwapsPage(w, r, data, memberID, err.Error())
+		h.renderSwapsPage(w, r, data, memberID, swapValidationErrorMessage(err))
 		return
 	}
 
@@ -158,6 +162,7 @@ func (h *Handler) handleSwapRequestPost(w http.ResponseWriter, r *http.Request, 
 	SetFlash(w, r, "/swaps", Flash{
 		Kind:   FlashKindReportSwapRequested,
 		Member: h.memberName(ctx, tgtAssignment.MemberID),
+		Reason: "Swap requested with " + h.memberName(ctx, tgtAssignment.MemberID) + ".",
 	})
 }
 

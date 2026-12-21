@@ -89,6 +89,19 @@ const (
 	// FlashKindSignalOnSiteToday but with a date payload rather
 	// than an implicit "today".
 	FlashKindSignalOnSiteFuture FlashKind = "wfh_signal_on_site_future"
+
+	// FlashKindWFHReassign surfaces the outcome of the admin's
+	// "Reassign" button on /admin/wfh. The Status carries the
+	// sub-status ("missing", "error", "ok") and the Reason the
+	// message.
+	FlashKindWFHReassign FlashKind = "wfh_reassign"
+
+	// FlashKindWFHSwap surfaces the outcome of a WFH swap: the
+	// request, the acceptance, the rejection, the cancellation and
+	// the refusal to open a second swap for the same day. The Status
+	// carries the sub-status ("requested", "exists", "accepted",
+	// "rejected", "cancelled") and the Reason the message.
+	FlashKindWFHSwap FlashKind = "wfh_swap"
 )
 
 // Flash is the typed payload carried in the post-redirect query
@@ -180,6 +193,11 @@ func kindValueFor(f Flash) string {
 		FlashKindReportScheduleGenerated,
 		FlashKindReportSwapRequested,
 		FlashKindReportWFHRequested:
+		return "ok"
+	case FlashKindWFHReassign,
+		FlashKindWFHSwap:
+		// The sub-status says what happened, so the default is only
+		// reached when a call site leaves it empty.
 		return "ok"
 	case FlashKindPurgeWFHPeriods:
 		// Purge's Status isn't a label — the row count IS the
@@ -273,5 +291,39 @@ func allFlashKinds() []FlashKind {
 		FlashKindReportScheduleGenerated,
 		FlashKindReportSwapRequested,
 		FlashKindReportWFHRequested,
+		FlashKindWFHReassign,
+		FlashKindWFHSwap,
+	}
+}
+
+// applyOutcomeFlash copies the outcome a redirect carried into the
+// data map, so the page shows what happened.
+//
+// The flash carries the message in its Reason field: the redirect
+// that produced the outcome wrote it, and the page that lands on it
+// shows it. The level comes from the status: "ok" is a success,
+// "warning" a heads-up, "error" a failure.
+//
+// This is the generic surface, for the pages with no banner of their
+// own. The dashboard, the leave queue and the admin WFH page read
+// the flash themselves.
+func applyOutcomeFlash(r *http.Request, data map[string]any) {
+	f := PopFlash(r)
+	if f == nil || f.Reason == "" {
+		return
+	}
+	data["OutcomeMessage"] = f.Reason
+	data["OutcomeLevel"] = outcomeLevel(f.Status)
+}
+
+// outcomeLevel maps a flash's status onto the level of the banner.
+func outcomeLevel(status string) string {
+	switch status {
+	case "error":
+		return "danger"
+	case "warning":
+		return "warning"
+	default:
+		return "success"
 	}
 }

@@ -94,7 +94,7 @@ func (h *Handler) handleLeaveProposalCreate(w http.ResponseWriter, r *http.Reque
 		// has to say who did it.
 		CreatedBy: user.UserID,
 	}); err != nil {
-		h.renderLeaveProposalError(w, r, err.Error(), memberID, startDate, endDate, leaveType)
+		h.renderLeaveProposalError(w, r, leaveProposalCreateMessage(err), memberID, startDate, endDate, leaveType)
 		return
 	}
 
@@ -501,6 +501,24 @@ func (h *Handler) handleLeaveProposalCancel(w http.ResponseWriter, r *http.Reque
 		StartDate: proposal.StartDate,
 		EndDate:   proposal.EndDate,
 	})
+}
+
+// leaveProposalCreateMessage maps the failure of the request insert
+// onto the message the form shows.
+//
+// The raw error would put the database's own words on the page --
+// "UNIQUE constraint failed: leave_proposals.member_id,
+// leave_proposals.start_date (2067)" -- which tells the reader the
+// schema and nothing about what to do next.
+func leaveProposalCreateMessage(err error) string {
+	switch {
+	case errors.Is(err, database.ErrMemberNotFound):
+		return "The team member is not on file."
+	case errors.Is(err, database.ErrLeaveOverlap):
+		return "These dates overlap an existing absence."
+	default:
+		return "The request could not be filed — please try again."
+	}
 }
 
 // writeProposalError maps a domain error onto its HTTP status.

@@ -158,14 +158,13 @@ func (h *Handler) applyDashboardFlashKind(data map[string]any, f *Flash) {
 		applySwapRequestedFlash(data, f)
 	case FlashKindReportWFHRequested:
 		applyWFHRequestedFlash(data, f)
-	case FlashKindPurgeWFHPeriods, FlashKindMarkAdminWFH:
-		// Admin-only surfaces; the /admin/wfh page consumes these
-		// directly via applyPurgeFlash / applyMarkFlash, so the
-		// dashboard doesn't need to surface them.
-	case FlashKindLeaveProposalApproved, FlashKindLeaveProposalDenied, FlashKindLeaveProposalCancelled:
-		// The leave pages consume these directly: the outcome of a
-		// decision lands on /admin/leave/queue, and a withdrawal on
-		// /leave/manage.
+	case FlashKindPurgeWFHPeriods, FlashKindMarkAdminWFH,
+		FlashKindLeaveProposalApproved, FlashKindLeaveProposalDenied, FlashKindLeaveProposalCancelled,
+		FlashKindWFHReassign, FlashKindWFHSwap:
+		// The kinds other pages consume: the purge and the admin WFH
+		// actions on /admin/wfh, the leave decisions on
+		// /admin/leave/queue, the withdrawal on /leave/manage, and
+		// the WFH swap outcomes on /wfh and /wfh/swap/inbox.
 	}
 }
 

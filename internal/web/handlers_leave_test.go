@@ -118,7 +118,7 @@ func TestLeaveCreationWithInvalidData(t *testing.T) {
 				"end_date":   {time.Now().AddDate(0, 0, 5).Format("2006-01-02")},
 			},
 			expectedStatus:   http.StatusBadRequest,
-			wantBodyContains: "memberID, startDate, and endDate are required",
+			wantBodyContains: "The request could not be filed",
 		},
 		{
 			name: "Missing start date",
@@ -146,7 +146,7 @@ func TestLeaveCreationWithInvalidData(t *testing.T) {
 				"end_date":   {time.Now().AddDate(0, 0, 5).Format("2006-01-02")},
 			},
 			expectedStatus:   http.StatusBadRequest,
-			wantBodyContains: "member not found",
+			wantBodyContains: "The team member is not on file",
 		},
 		{
 			name: "End date before start date",

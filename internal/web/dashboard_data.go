@@ -20,7 +20,7 @@ import (
 const (
 	currentUserStatusOnLeave    = "Away"
 	currentUserStatusConference = "Conference"
-	currentUserStatusWFH        = "Working from home"
+	currentUserStatusWFH        = "WFH"
 	currentUserStatusOnSite     = "On-site"
 
 	// signalOnSiteFutureWindowDays bounds the forward-dated

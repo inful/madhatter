@@ -610,6 +610,27 @@ func TestGanttColumnTemplate(t *testing.T) {
 	require.Empty(t, ganttColumnTemplate(nil))
 }
 
+// TestGanttBars_WFHBarIsTitledWFH pins the WFH bar's tooltip: it
+// names the state the way the rest of the pages do — with the
+// abbreviation. The chart is the only place that spells a state out
+// in its own tooltip, and a long phrase there does not fit the bar.
+func TestGanttBars_WFHBarIsTitledWFH(t *testing.T) {
+	from := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	axis := ganttAxisFor(t, ganttZoomDay, from, 12)
+
+	inputs := planningInputs{
+		members: []database.TeamMember{{ID: "alice", Name: "Alice"}},
+		wfh:     []database.WFHRequest{{MemberID: "alice", Date: "2026-12-16"}},
+	}
+
+	bars := ganttBars(inputs, nil, axis)
+
+	require.Len(t, bars["alice"], 1, "Alice has one WFH bar")
+	require.Equal(t, ganttStateWFH, bars["alice"][0].State)
+	require.Equal(t, "WFH: 2026-12-16", bars["alice"][0].Title,
+		"the tooltip names the state with the abbreviation the pages use")
+}
+
 // ganttLane is the lane of one member.
 func ganttLane(t *testing.T, gantt *leaveGantt, memberID string) ganttRow {
 	t.Helper()

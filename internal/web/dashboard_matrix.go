@@ -97,7 +97,7 @@ func buildScheduleMatrix(presence []presenceDay, floor int) scheduleMatrix {
 				}
 			case isWFHMember(day, member.ID):
 				cell.Status = "wfh"
-				cell.Label = "Working from home"
+				cell.Label = "WFH"
 				// Flag admin-marked WFH so the template renders the
 				// chip in the distinct purple-blue color. The flag
 				// travels with the cell; the presenceDay owns the

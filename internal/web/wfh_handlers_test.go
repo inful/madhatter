@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/inful/madhatter/internal/auth"
@@ -918,66 +919,64 @@ func TestHandleWFHReportToday_RawHTTPRejectsEscalation(t *testing.T) {
 // handler must NOT create a row, must redirect, and must surface the
 // error via the same flash banner mechanism as the happy path.
 func TestHandleWFHReportToday_QuotaExhausted_FlashesError(t *testing.T) {
-	ctx := context.Background()
-	db, cleanup := setupSwapTestDB(t)
-	defer cleanup()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		db, cleanup := setupSwapTestDB(t)
+		t.Cleanup(cleanup)
 
-	svc := wfh.NewService(db, wfh.Config{
-		Enabled:             true,
-		MinOnsitePercentage: 50,
-		MinOnsiteAbsolute:   1,
-		MaxDaysPerPeriod:    2,
-		PeriodDays:          7,
-		PeriodAnchor:        "2026-01-05",
-		SettlementDays:      2,
-		RequestHorizonDays:  90,
+		// A Monday, so today is a business day (the report-today flow
+		// refuses weekends) and the current period — anchored to
+		// 2026-01-05, a Monday — still has two future business days in
+		// it. The test no longer depends on the day it runs on.
+		testutil.PinClock(t, time.Date(2026, 3, 2, 9, 0, 0, 0, time.Local))
+
+		svc := wfh.NewService(db, wfh.Config{
+			Enabled:             true,
+			MinOnsitePercentage: 50,
+			MinOnsiteAbsolute:   1,
+			MaxDaysPerPeriod:    2,
+			PeriodDays:          7,
+			PeriodAnchor:        "2026-01-05",
+			SettlementDays:      2,
+			RequestHorizonDays:  90,
+		})
+
+		h, err := NewHandler(db, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
+		require.NoError(t, err)
+		h.wfhService = svc
+
+		aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+		require.NoError(t, err)
+		_, err = db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+		require.NoError(t, err)
+
+		// Burn the quota on the next two business days — both inside the
+		// same period as today, and both business days, which the data
+		// layer insists on.
+		for _, day := range testutil.NextBusinessDays(time.Now().UTC(), 2) {
+			req, cErr := db.CreateWFHRequest(ctx, aliceID, day.Format("2006-01-02"))
+			require.NoError(t, cErr)
+			require.NoError(t, db.UpdateWFHRequestStatus(ctx, req.ID, database.WFHStatusApproved))
+		}
+
+		post := httptest.NewRequestWithContext(ctx, http.MethodPost, "/wfh/report-today", nil)
+		post = withUser(post, "alice@example.com", "Alice", false)
+		rr := httptest.NewRecorder()
+		h.handleWFHReportToday(rr, post)
+
+		require.Equal(t, http.StatusSeeOther, rr.Code)
+		loc := rr.Header().Get("Location")
+		assert.Contains(t, loc, "wfh_reported=error",
+			"quota-exhausted must surface as an error flash")
+		assert.Contains(t, loc, "reason=",
+			"the error flash must carry a human-readable reason")
+
+		// No row for today was created.
+		todayStr := time.Now().UTC().Format("2006-01-02")
+		rows, err := db.GetWFHRequestsByDate(ctx, todayStr)
+		require.NoError(t, err)
+		assert.Empty(t, rows, "quota-exhausted must not create a wfh_requests row for today")
 	})
-
-	h, err := NewHandler(db, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
-	require.NoError(t, err)
-	h.wfhService = svc
-
-	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
-	require.NoError(t, err)
-	_, err = db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
-	require.NoError(t, err)
-
-	// Burn the quota on two future-dated business days inside the
-	// same period as today. Today is the third.
-	//
-	// Saturday-flake fix: on a Saturday the only future-dated day in
-	// today's period is Sunday (which is in the period but not a
-	// business day) — there's no way to "burn" two business days in
-	// today's period from a Saturday anchor. Skip the test on
-	// Saturday; on weekdays this works because today is in the
-	// middle of the period with two future business days ahead.
-	if now := time.Now().UTC().Weekday(); now == time.Saturday || now == time.Sunday {
-		t.Skip("test scenario requires a weekday anchor (Sat/Sun have no future business days in the current period)")
-	}
-	for _, offset := range []int{1, 2} {
-		date := time.Now().UTC().AddDate(0, 0, offset).Format("2006-01-02")
-		req, cErr := db.CreateWFHRequest(ctx, aliceID, date)
-		require.NoError(t, cErr)
-		require.NoError(t, db.UpdateWFHRequestStatus(ctx, req.ID, database.WFHStatusApproved))
-	}
-
-	post := httptest.NewRequestWithContext(ctx, http.MethodPost, "/wfh/report-today", nil)
-	post = withUser(post, "alice@example.com", "Alice", false)
-	rr := httptest.NewRecorder()
-	h.handleWFHReportToday(rr, post)
-
-	require.Equal(t, http.StatusSeeOther, rr.Code)
-	loc := rr.Header().Get("Location")
-	assert.Contains(t, loc, "wfh_reported=error",
-		"quota-exhausted must surface as an error flash")
-	assert.Contains(t, loc, "reason=",
-		"the error flash must carry a human-readable reason")
-
-	// No row for today was created.
-	todayStr := time.Now().UTC().Format("2006-01-02")
-	rows, err := db.GetWFHRequestsByDate(ctx, todayStr)
-	require.NoError(t, err)
-	assert.Empty(t, rows, "quota-exhausted must not create a wfh_requests row for today")
 }
 
 // -- Selected-date-aware quota banner --------------------------------------
@@ -1053,77 +1052,78 @@ func TestRenderWFHRequestForm_CurrentPeriodBannerIsActiveByDefault(t *testing.T)
 // request for next month?" — the form must answer YES by showing the
 // next-period banner with Remaining=2 and the submit button enabled.
 func TestRenderWFHRequestForm_NextPeriodBannerActiveWhenQueryParamDateIsInNextPeriod(t *testing.T) {
-	ctx := context.Background()
-	db, cleanup := setupSwapTestDB(t)
-	defer cleanup()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		db, cleanup := setupSwapTestDB(t)
+		t.Cleanup(cleanup)
 
-	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
-	require.NoError(t, err)
+		memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+		require.NoError(t, err)
 
-	h := newRenderFormTestHandler(t, db, wfh.Config{
-		Enabled:             true,
-		MinOnsitePercentage: 50,
-		MinOnsiteAbsolute:   1,
-		MaxDaysPerPeriod:    2,
-		PeriodDays:          7,
-		PeriodAnchor:        "2026-01-05",
-		SettlementDays:      2,
-		RequestHorizonDays:  90,
+		h := newRenderFormTestHandler(t, db, wfh.Config{
+			Enabled:             true,
+			MinOnsitePercentage: 50,
+			MinOnsiteAbsolute:   1,
+			MaxDaysPerPeriod:    2,
+			PeriodDays:          7,
+			PeriodAnchor:        "2026-01-05",
+			SettlementDays:      2,
+			RequestHorizonDays:  90,
+		})
+
+		// A Monday, so the current period — anchored to 2026-01-05, a
+		// Monday — runs to the following Sunday and the rows below are
+		// weekdays inside it. The test no longer depends on the day it
+		// happens to run on.
+		testutil.PinClock(t, time.Date(2026, 3, 2, 9, 0, 0, 0, time.Local))
+
+		// Fill the current period to the max so the current-period
+		// banner shows Remaining=0 and the next-period banner shows
+		// Remaining=2 (untouched). The two WFH rows must land in the
+		// current period (anchor-aligned to 2026-01-05 a Monday) and
+		// must be business days — CreateWFHRequest's date guard
+		// refuses a weekend, which is what the period's last two days
+		// (Saturday and Sunday) always are. The next two business days
+		// after today are weekdays, and a seven-day period that starts
+		// today always holds them.
+		today := time.Now().UTC()
+		quotaDays := testutil.NextBusinessDays(today, 2)
+		_, err = db.CreateWFHRequest(ctx, memberID,
+			quotaDays[0].Format("2006-01-02"))
+		require.NoError(t, err)
+		_, err = db.CreateWFHRequest(ctx, memberID,
+			quotaDays[1].Format("2006-01-02"))
+		require.NoError(t, err)
+
+		// A date 1 day past currentEnd is in the next period
+		// (PeriodDays=7). Using today+14 would skip into a later
+		// period — the test is about the cross-period UX, not the
+		// offset.
+		_, currentEnd, err := h.wfhService.ComputePeriodBounds(today)
+		require.NoError(t, err)
+		nextPeriodDate := currentEnd.AddDate(0, 0, 1).Format("2006-01-02")
+
+		rr := httptest.NewRecorder()
+		h.renderWFHRequestFormAt(rr,
+			httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/wfh/request?date="+nextPeriodDate, nil),
+			map[string]any{"Template": "wfh_request"}, memberID, "", nextPeriodDate)
+		out := rr.Body.String()
+
+		require.Regexp(t,
+			`<div[^>]*\bid="wfh-period-next"[^>]*\bclass="[^"]*is-active"`,
+			out, "next-period banner must be is-active when selected date is in next period")
+		require.NotRegexp(t,
+			`<div[^>]*\bid="wfh-period-today"[^>]*\bclass="[^"]*is-active"`,
+			out, "current-period banner must NOT be is-active when selected date is in next period")
+
+		assert.Contains(t, out, `value="`+nextPeriodDate+`"`,
+			"selected date must be preserved in the input value attribute")
+
+		// Next-period quota is full (2 remaining), so the submit button
+		// must NOT be disabled despite the current period being exhausted.
+		assert.NotContains(t, out, `id="wfh-submit"[^>]*disabled`,
+			"submit must be enabled when the selected date's period has unused quota")
 	})
-
-	// Fill the current period to the max so the current-period
-	// banner shows Remaining=0 and the next-period banner shows
-	// Remaining=2 (untouched). The two WFH rows must land in the
-	// current period (anchor-aligned to 2026-01-05 a Monday) and
-	// must be in the FUTURE so CreateWFHRequest's date guard
-	// doesn't reject them. We pick the last two days of the
-	// current period.
-	//
-	// Saturday-flake fix: the last two days of the current period
-	// are Saturday and Sunday, and on a Saturday the Saturday is
-	// "today" (in the past at the time the test runs) and the
-	// Sunday is in the future. The Saturday gets rejected by
-	// validateRequestDate. Skip on Saturday; on a weekday this
-	// picks two valid future dates.
-	today := time.Now().UTC()
-	if today.Weekday() == time.Saturday || today.Weekday() == time.Sunday {
-		t.Skip("test scenario requires a weekday anchor (current period's last two days are weekend)")
-	}
-	_, currentEnd, err := h.wfhService.ComputePeriodBounds(today)
-	require.NoError(t, err)
-	_, err = db.CreateWFHRequest(ctx, memberID,
-		currentEnd.AddDate(0, 0, -2).Format("2006-01-02"))
-	require.NoError(t, err)
-	_, err = db.CreateWFHRequest(ctx, memberID,
-		currentEnd.AddDate(0, 0, -1).Format("2006-01-02"))
-	require.NoError(t, err)
-
-	// A date 1 day past currentEnd is in the next period
-	// (PeriodDays=7). Using today+14 would skip into a later
-	// period — the test is about the cross-period UX, not the
-	// offset.
-	nextPeriodDate := currentEnd.AddDate(0, 0, 1).Format("2006-01-02")
-
-	rr := httptest.NewRecorder()
-	h.renderWFHRequestFormAt(rr,
-		httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/wfh/request?date="+nextPeriodDate, nil),
-		map[string]any{"Template": "wfh_request"}, memberID, "", nextPeriodDate)
-	out := rr.Body.String()
-
-	require.Regexp(t,
-		`<div[^>]*\bid="wfh-period-next"[^>]*\bclass="[^"]*is-active"`,
-		out, "next-period banner must be is-active when selected date is in next period")
-	require.NotRegexp(t,
-		`<div[^>]*\bid="wfh-period-today"[^>]*\bclass="[^"]*is-active"`,
-		out, "current-period banner must NOT be is-active when selected date is in next period")
-
-	assert.Contains(t, out, `value="`+nextPeriodDate+`"`,
-		"selected date must be preserved in the input value attribute")
-
-	// Next-period quota is full (2 remaining), so the submit button
-	// must NOT be disabled despite the current period being exhausted.
-	assert.NotContains(t, out, `id="wfh-submit"[^>]*disabled`,
-		"submit must be enabled when the selected date's period has unused quota")
 }
 
 // TestRenderWFHRequestForm_SubmitStaysEnabledWhenCurrentPeriodExhausted
@@ -1138,67 +1138,68 @@ func TestRenderWFHRequestForm_NextPeriodBannerActiveWhenQueryParamDateIsInNextPe
 // quota exhaustion is a per-period condition the user can
 // sidestep by picking a different date.
 func TestRenderWFHRequestForm_SubmitStaysEnabledWhenCurrentPeriodExhausted(t *testing.T) {
-	ctx := context.Background()
-	db, cleanup := setupSwapTestDB(t)
-	defer cleanup()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		db, cleanup := setupSwapTestDB(t)
+		t.Cleanup(cleanup)
 
-	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
-	require.NoError(t, err)
+		memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+		require.NoError(t, err)
 
-	h := newRenderFormTestHandler(t, db, wfh.Config{
-		Enabled:             true,
-		MinOnsitePercentage: 50,
-		MinOnsiteAbsolute:   1,
-		MaxDaysPerPeriod:    2,
-		PeriodDays:          7,
-		PeriodAnchor:        "2026-01-05",
-		SettlementDays:      2,
-		RequestHorizonDays:  90,
+		h := newRenderFormTestHandler(t, db, wfh.Config{
+			Enabled:             true,
+			MinOnsitePercentage: 50,
+			MinOnsiteAbsolute:   1,
+			MaxDaysPerPeriod:    2,
+			PeriodDays:          7,
+			PeriodAnchor:        "2026-01-05",
+			SettlementDays:      2,
+			RequestHorizonDays:  90,
+		})
+
+		// A Monday, so the current period — anchored to 2026-01-05, a
+		// Monday — runs to the following Sunday and the rows below are
+		// weekdays inside it. The test no longer depends on the day it
+		// happens to run on.
+		testutil.PinClock(t, time.Date(2026, 3, 2, 9, 0, 0, 0, time.Local))
+
+		// Fill the current period to the max with future dates so
+		// CreateWFHRequest's date guard accepts the rows. The next two
+		// business days after today are weekdays, and a seven-day period
+		// that starts today always holds them.
+		today := time.Now().UTC()
+		quotaDays := testutil.NextBusinessDays(today, 2)
+		_, err = db.CreateWFHRequest(ctx, memberID,
+			quotaDays[0].Format("2006-01-02"))
+		require.NoError(t, err)
+		_, err = db.CreateWFHRequest(ctx, memberID,
+			quotaDays[1].Format("2006-01-02"))
+		require.NoError(t, err)
+
+		rr := httptest.NewRecorder()
+		h.renderWFHRequestFormAt(rr,
+			httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/wfh/request", nil),
+			map[string]any{"Template": "wfh_request"}, memberID, "", "")
+		out := rr.Body.String()
+
+		// The submit button must render WITHOUT the disabled attribute
+		// even when today's quota is exhausted. Match the opening tag
+		// up to the '>' and assert no disabled keyword inside.
+		btnIdx := strings.Index(out, `id="wfh-submit" type="submit"`)
+		require.GreaterOrEqual(t, btnIdx, 0, "wfh-submit button must render")
+		endIdx := strings.Index(out[btnIdx:], ">")
+		require.GreaterOrEqual(t, endIdx, 0)
+		opening := out[btnIdx : btnIdx+endIdx+1]
+		assert.NotContains(t, opening, "disabled",
+			"submit must render enabled when current-period quota is exhausted; server-side CheckQuota is the authoritative guard for over-cap requests")
+
+		// The current-period banner must still report 0 remaining —
+		// confirms the quota data is wired through to the template,
+		// not just the disabled attribute being hard-coded.
+		require.Regexp(t,
+			`id="wfh-period-today"[^>]*data-remaining="0"`,
+			out, "current-period banner must report data-remaining=0")
 	})
-
-	// Fill the current period to the max with future dates so
-	// CreateWFHRequest's date guard accepts the rows. Pick the
-	// last two days of the current period.
-	//
-	// Saturday-flake fix: same as NextPeriodBannerActiveWhenQuery…
-	// above — on a Saturday the period's last two days are weekend
-	// and can't both be future. Skip on weekend.
-	today := time.Now().UTC()
-	if today.Weekday() == time.Saturday || today.Weekday() == time.Sunday {
-		t.Skip("test scenario requires a weekday anchor (current period's last two days are weekend)")
-	}
-	_, currentEnd, err := h.wfhService.ComputePeriodBounds(today)
-	require.NoError(t, err)
-	_, err = db.CreateWFHRequest(ctx, memberID,
-		currentEnd.AddDate(0, 0, -2).Format("2006-01-02"))
-	require.NoError(t, err)
-	_, err = db.CreateWFHRequest(ctx, memberID,
-		currentEnd.AddDate(0, 0, -1).Format("2006-01-02"))
-	require.NoError(t, err)
-
-	rr := httptest.NewRecorder()
-	h.renderWFHRequestFormAt(rr,
-		httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/wfh/request", nil),
-		map[string]any{"Template": "wfh_request"}, memberID, "", "")
-	out := rr.Body.String()
-
-	// The submit button must render WITHOUT the disabled attribute
-	// even when today's quota is exhausted. Match the opening tag
-	// up to the '>' and assert no disabled keyword inside.
-	btnIdx := strings.Index(out, `id="wfh-submit" type="submit"`)
-	require.GreaterOrEqual(t, btnIdx, 0, "wfh-submit button must render")
-	endIdx := strings.Index(out[btnIdx:], ">")
-	require.GreaterOrEqual(t, endIdx, 0)
-	opening := out[btnIdx : btnIdx+endIdx+1]
-	assert.NotContains(t, opening, "disabled",
-		"submit must render enabled when current-period quota is exhausted; server-side CheckQuota is the authoritative guard for over-cap requests")
-
-	// The current-period banner must still report 0 remaining —
-	// confirms the quota data is wired through to the template,
-	// not just the disabled attribute being hard-coded.
-	require.Regexp(t,
-		`id="wfh-period-today"[^>]*data-remaining="0"`,
-		out, "current-period banner must report data-remaining=0")
 }
 
 // TestRenderWFHRequestForm_HolidaySelectDisablesSubmit pins the holiday

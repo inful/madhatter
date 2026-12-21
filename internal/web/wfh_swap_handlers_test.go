@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/testutil"
 	"github.com/inful/madhatter/internal/wfh"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,7 +30,7 @@ func TestHandleWFHSwapForm_OnlyAssignedOrSwapReachable(t *testing.T) {
 	mid, err := db.AddTeamMember(ctx, "alice@example.com", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	voluntaryDate := time.Now().UTC().AddDate(0, 0, 5).Format("2006-01-02")
+	voluntaryDate := testutil.NextBusinessDay(time.Now().UTC().AddDate(0, 0, 5)).Format("2006-01-02")
 	voluntary, err := db.CreateWFHRequest(ctx, mid, voluntaryDate)
 	require.NoError(t, err)
 

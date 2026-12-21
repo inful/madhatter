@@ -7,6 +7,7 @@ import (
 
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -37,10 +38,12 @@ func TestPresenceSources_MatchThePerDayQueries(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	today := time.Now().UTC().Truncate(24 * time.Hour)
-	day1 := today.Format("2006-01-02")
-	day2 := today.AddDate(0, 0, 1).Format("2006-01-02")
-	day3 := today.AddDate(0, 0, 2).Format("2006-01-02")
+	// Three business days: the WFH row the fixture creates goes on one
+	// of them, and the data layer refuses a weekend request.
+	days := testutil.NextBusinessDays(time.Now().UTC(), 3)
+	day1 := days[0].Format("2006-01-02")
+	day2 := days[1].Format("2006-01-02")
+	day3 := days[2].Format("2006-01-02")
 
 	// Assignments on three days.
 	for _, d := range []string{day1, day2, day3} {

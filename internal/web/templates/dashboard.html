@@ -255,11 +255,11 @@
                 or template path that builds a partial data map.
             */}}
             {{if not (or .TodayIsWeekend .TodayIsHoliday)}}
-                {{if eq .CurrentUserPresenceStatus "Working from home"}}
+                {{if eq .CurrentUserPresenceStatus "WFH"}}
                     {{if .IsAdminMarkedWFH}}
-                        <span class="tag is-link is-light" title="Marked by admin as WFH"><i class="fas fa-home mr-1"></i> Working from home</span>
+                        <span class="tag is-link is-light" title="Marked by admin as WFH"><i class="fas fa-home mr-1"></i> WFH</span>
                     {{else}}
-                        <span class="tag is-info is-light"><i class="fas fa-home mr-1"></i> Working from home</span>
+                        <span class="tag is-info is-light"><i class="fas fa-home mr-1"></i> WFH</span>
                     {{end}}
                 {{else if eq .CurrentUserPresenceStatus "Conference"}}
                     <span class="tag is-link is-light" title="Conference leave — tagged as a conference day"><i class="fas fa-people-group mr-1"></i> Conference</span>
@@ -499,7 +499,7 @@
             <div class="table-container schedule-matrix-wrap">
                 <table class="table is-fullwidth is-bordered is-hoverable schedule-matrix-table">
                     <caption class="is-sr-only">
-                        Team schedule for the next two weeks. Rows are team members, columns are business days. Each cell shows the member's status for that day: on-site, working from home, away, or no data. A HAT assignment marker indicates the team member is on call that day.
+                        Team schedule for the next two weeks. Rows are team members, columns are business days. Each cell shows the member's status for that day: on-site, WFH, away, or no data. A HAT assignment marker indicates the team member is on call that day.
                     </caption>
                     <thead>
                         <tr>
@@ -586,8 +586,8 @@
             */}}
             <dl class="status-legend mt-3">
                 <dt><span class="status-chip status-onsite"><i class="fas fa-building mr-1"></i> On-site</span></dt>
-                <dt><span class="status-chip status-wfh"><i class="fas fa-home mr-1"></i> Working from home</span></dt>
-                <dt><span class="status-chip status-wfh-admin"><i class="fas fa-home mr-1"></i> Working from home (admin)</span></dt>
+                <dt><span class="status-chip status-wfh"><i class="fas fa-home mr-1"></i> WFH</span></dt>
+                <dt><span class="status-chip status-wfh-admin"><i class="fas fa-home mr-1"></i> WFH (admin)</span></dt>
                 <dt><span class="status-chip status-away"><i class="fas fa-plane-departure mr-1"></i> Away</span></dt>
                 <dt><span class="status-chip status-away conference-leave"><i class="fas fa-people-group mr-1"></i> Conference</span></dt>
                 <dt><span class="status-chip status-none"><i class="fas fa-minus mr-1"></i> No data</span></dt>

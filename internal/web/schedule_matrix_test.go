@@ -145,7 +145,7 @@ func TestBuildScheduleMatrix(t *testing.T) {
 		require.Len(t, got.Rows, 1, "Alice appears once even though she is named in two days")
 		require.Len(t, got.Rows[0].Cells, 2)
 		assert.Equal(t, "wfh", got.Rows[0].Cells[0].Status)
-		assert.Equal(t, "Working from home", got.Rows[0].Cells[0].Label)
+		assert.Equal(t, "WFH", got.Rows[0].Cells[0].Label)
 		assert.Equal(t, "onsite", got.Rows[0].Cells[1].Status)
 	})
 

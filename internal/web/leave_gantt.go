@@ -478,7 +478,7 @@ func ganttBars(inputs planningInputs, requests []database.LeaveProposal, axis ga
 		}
 		addGanttBar(bars, wfh.MemberID, ganttBar{
 			State: ganttStateWFH,
-			Title: ganttTitle("Working from home", day, day),
+			Title: ganttTitle("WFH", day, day),
 			Left:  ganttLeft(wfh.Date, axis),
 			Width: ganttWidth(wfh.Date, wfh.Date, axis),
 		})

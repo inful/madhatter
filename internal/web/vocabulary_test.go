@@ -21,11 +21,19 @@ import (
 //   - the WFH pages said "pending", "approved", "denied" and
 //     "withdrawn" in lower case.
 //
-// The set is now: On-site, Working from home, Away, Conference, and
+// The set is now: On-site, WFH, Away, Conference, and for a request
 // Waiting for a decision / Approved / Declined / Withdrawn. This
 // test is the drift guard: the retired words must not come back.
 //
-// The patterns are the visible-text forms (">On leave<"), so a
+// The WFH state wears its abbreviation, so the long form is retired
+// with it. The pattern is the bare phrase rather than a visible-text
+// form (">Working from home<"): the label appears in several shapes
+// — a chip, a legend entry, a bold list item, the template's own
+// comparison — and no single visible-text form covers them all.
+// The prose that spells the state out says it in lower case
+// ("you're working from home"), so it does not match.
+//
+// The other patterns are the visible-text forms (">On leave<"), so a
 // comment that mentions the old word does not fail the build.
 func TestVocabulary_OneSetAcrossThePages(t *testing.T) {
 	retired := []string{
@@ -36,6 +44,7 @@ func TestVocabulary_OneSetAcrossThePages(t *testing.T) {
 		">@conference<",
 		"Waiting for an admin",
 		"waiting for an admin",
+		"Working from home",
 	}
 
 	entries, err := os.ReadDir("templates")

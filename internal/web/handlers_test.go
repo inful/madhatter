@@ -614,7 +614,7 @@ func TestDashboard_WFHTodayButton_HiddenWhenNotEligible(t *testing.T) {
 			name: "user is currently WFH",
 			data: map[string]any{
 				"CanReportWFHToday":         true,
-				"CurrentUserPresenceStatus": "Working from home",
+				"CurrentUserPresenceStatus": "WFH",
 			},
 		},
 		{
@@ -1732,7 +1732,7 @@ func TestDashboard_AdminMarkedWFHChip_RendersIsLinkClass(t *testing.T) {
 			"User":                      map[string]any{"Email": "alice@example.com", "Name": "Alice"},
 			"IsAdmin":                   false,
 			"Template":                  "dashboard",
-			"CurrentUserPresenceStatus": "Working from home",
+			"CurrentUserPresenceStatus": currentUserStatusWFH,
 			"IsAdminMarkedWFH":          true,
 		}
 
@@ -1741,10 +1741,10 @@ func TestDashboard_AdminMarkedWFHChip_RendersIsLinkClass(t *testing.T) {
 
 		body := w.Body.String()
 		assert.Contains(t, body,
-			`<span class="tag is-link is-light" title="Marked by admin as WFH"><i class="fas fa-home mr-1"></i> Working from home</span>`,
+			`<span class="tag is-link is-light" title="Marked by admin as WFH"><i class="fas fa-home mr-1"></i> WFH</span>`,
 			"admin-marked WFH chip must render with is-link class and the hover tooltip")
 		assert.NotContains(t, body,
-			`<span class="tag is-info is-light"><i class="fas fa-home mr-1"></i> Working from home</span>`,
+			`<span class="tag is-info is-light"><i class="fas fa-home mr-1"></i> WFH</span>`,
 			"the regular is-info span form must not render when the chip is admin-marked")
 	})
 
@@ -1753,7 +1753,7 @@ func TestDashboard_AdminMarkedWFHChip_RendersIsLinkClass(t *testing.T) {
 			"User":                      map[string]any{"Email": "alice@example.com", "Name": "Alice"},
 			"IsAdmin":                   false,
 			"Template":                  "dashboard",
-			"CurrentUserPresenceStatus": "Working from home",
+			"CurrentUserPresenceStatus": currentUserStatusWFH,
 			"IsAdminMarkedWFH":          false,
 		}
 
@@ -1762,7 +1762,7 @@ func TestDashboard_AdminMarkedWFHChip_RendersIsLinkClass(t *testing.T) {
 
 		body := w.Body.String()
 		assert.Contains(t, body,
-			`<span class="tag is-info is-light"><i class="fas fa-home mr-1"></i> Working from home</span>`,
+			`<span class="tag is-info is-light"><i class="fas fa-home mr-1"></i> WFH</span>`,
 			"user-requested WFH chip must render with is-info class (the original behavior)")
 		assert.NotContains(t, body,
 			`is-link is-light" title="Marked by admin as WFH"`,

@@ -47,13 +47,18 @@ func TestLogout_ClearsSessionCookie(t *testing.T) {
 	// SameSite=Lax), so the test submits the form the user menu
 	// renders; the handler deletes the cookie + session row, then
 	// redirects to /login.
+	//
+	// chromedp.Submit, not form.requestSubmit() inside an
+	// Evaluate: requestSubmit() fires the submit event, and the
+	// delegated submit handler in common.js can open a modal
+	// window.confirm() — a modal blocks the renderer, so the CDP
+	// evaluate never answers and the test hangs until the go-test
+	// timeout. chromedp.Submit calls form.submit(), which does not
+	// fire the submit event, so nothing can block the round trip.
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(harness.BaseURL+"/"),
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
-		chromedp.Evaluate(
-			`(()=>{const f=document.querySelector('form[action="/auth/logout"]');if(!f)return 'no-form';f.requestSubmit();return 'submitted';})()`,
-			nil,
-		),
+		chromedp.Submit(`form[action="/auth/logout"]`, chromedp.ByQuery),
 		// Logout redirects to /login; wait for that.
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
 		chromedp.Sleep(300*time.Millisecond),
@@ -163,9 +168,14 @@ func TestRecurringWFH_TogglePersistsDays(t *testing.T) {
 
 	// Select the form inside the row that contains "dev@example.com"
 	// (the seeded dev user) and check Mon/Wed/Fr inside it. Other days stay
-	// unchecked. Submit via JS (form.requestSubmit) to avoid
-	// chromedp's selector limitations on :has() / :checked. Then
-	// re-load and confirm those three are now `checked`.
+	// unchecked. The selection needs JavaScript — chromedp's selector
+	// engine cannot express "the form whose surrounding markup
+	// contains dev@example.com" — so the JS finds the form, ticks the
+	// boxes and marks the form with a data attribute. The submit
+	// itself goes through chromedp.Submit, which calls form.submit():
+	// that does not fire the submit event, so nothing the page does
+	// on submit can block the CDP evaluate round trip. Then re-load
+	// and confirm those three are now `checked`.
 	if err := chromedp.Run(ctx,
 		// Find the recurring-days form whose surrounding markup
 		// contains the dev email. The team page is rendered as
@@ -178,26 +188,20 @@ func TestRecurringWFH_TogglePersistsDays(t *testing.T) {
 				`let n=r;while(n){if(n.textContent?.indexOf('dev@example.com')>=0)return true;`+
 				`n=n.parentElement;}return false;});`+
 				`if(!target)return 'no-row';`+
+				// Mark the form so the selector below can pick
+				// this one out of the repeated per-member forms.
+				`target.setAttribute('data-e2e-target','recurring-days');`+
 				`['recurring_wfh_monday','recurring_wfh_wednesday','recurring_wfh_friday'].forEach(n=>{`+
 				`const c=target.querySelector('input[name="'+n+'"]');if(c){c.checked=true;`+
 				`c.dispatchEvent(new Event('change',{bubbles:true}));}});`+
 				`return 'ok';})()`,
 			nil,
 		),
-		// Submit by walking the same selector at the JS level — this
-		// avoids chromedp's stricter selector engine and the form
-		// submission race on the redirect.
-		chromedp.Evaluate(
-			`(()=>{`+
-				`const rows=[...document.querySelectorAll('form.recurring-days-form')];`+
-				`const target=rows.find(r=>{`+
-				`let n=r;while(n){if(n.textContent?.indexOf('dev@example.com')>=0)return true;`+
-				`n=n.parentElement;}return false;});`+
-				`if(!target)return 'no-row';`+
-				`target.requestSubmit();`+
-				`return 'ok';})()`,
-			nil,
-		),
+		// Submit the marked form through chromedp's own submit
+		// action. The ticked boxes ride along in the POST body;
+		// form.submit() only skips the submit event, not the
+		// control values.
+		chromedp.Submit(`form[data-e2e-target="recurring-days"]`, chromedp.ByQuery),
 		// The handler 303-redirects back to /team. Wait for the
 		// redirect to land and the table to re-render.
 		chromedp.WaitReady(`form.recurring-days-form`, chromedp.ByQuery),
@@ -207,9 +211,13 @@ func TestRecurringWFH_TogglePersistsDays(t *testing.T) {
 	}
 
 	// Verify the three target days are now rendered as checked, and
-	// the other two are still unchecked.
+	// the other two are still unchecked. Re-load /team first so the
+	// state comes from the server render and not from the boxes the
+	// test ticked in the browser.
 	var checkedState map[string]bool
 	if err := chromedp.Run(ctx,
+		chromedp.Navigate(harness.BaseURL+"/team"),
+		chromedp.WaitReady(`form.recurring-days-form`, chromedp.ByQuery),
 		chromedp.Evaluate(
 			`(()=>{`+
 				`const rows=[...document.querySelectorAll('form.recurring-days-form')];`+
@@ -521,15 +529,20 @@ func TestDashboard_OnSiteOverride_FlipsStatusBadge(t *testing.T) {
 		t.Skip("no approved WFH row today — the dashboard correctly hides the override button; can't exercise the click path here. Seeding is in the service-layer tests.")
 	}
 
-	// Click via JS form.requestSubmit, then assert the redirect
-	// landed at / with the success flash in the URL.
+	// Click the override button via chromedp.Submit, then assert the
+	// redirect landed at / with the success flash in the URL.
+	//
+	// The form carries data-confirm, and the delegated submit handler
+	// in common.js turns that into a window.confirm() modal. A modal
+	// blocks the renderer, so a form.requestSubmit() from inside an
+	// Evaluate never gets an answer back — the CDP round trip waits
+	// forever and the test hangs until the go-test timeout.
+	// chromedp.Submit calls form.submit(), which does not fire the
+	// submit event, so the confirm gate never opens.
 	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(
-			`(()=>{const f=document.querySelector('form[action="/wfh/today/on-site"]');if(!f)return 'no-form';f.requestSubmit();return 'submitted';})()`,
-			nil,
-		),
+		chromedp.Submit(`form[action="/wfh/today/on-site"]`, chromedp.ByQuery),
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
-		chromedp.Sleep(300*time.Millisecond),
+		chromedp.Sleep(500*time.Millisecond),
 	); err != nil {
 		t.Fatalf("click override button: %v", err)
 	}

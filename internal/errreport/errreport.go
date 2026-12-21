@@ -28,8 +28,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"runtime/debug"
+	"strings"
 	"sync/atomic"
 
 	"github.com/getsentry/sentry-go"
@@ -257,16 +259,73 @@ func report(ctx context.Context, err error, flag *reportFlag) {
 // event for a failed API call. A tracker is a place a credential
 // should not sit in, so the header is removed here.
 //
-// The request is only copied when it actually carries the header,
-// so the common (cookie-authenticated web) request pays nothing.
+// The URL is scrubbed too. The calendar feed carries the
+// subscription token in its path and the unsubscribe link carries it
+// in its query string, so a 500 or a panic on either path copied a
+// live credential into the tracker — a third-party system the app
+// cannot audit or delete from.
+//
+// The request is only copied when it actually carries something to
+// scrub, so the common (cookie-authenticated web) request pays
+// nothing.
 func scrubCredentials(r *http.Request) *http.Request {
-	if r.Header.Get("Authorization") == "" && r.Header.Get("Proxy-Authorization") == "" {
+	hasAuth := r.Header.Get("Authorization") != "" || r.Header.Get("Proxy-Authorization") != ""
+	if !hasAuth && !hasTokenInURL(r) {
 		return r
 	}
 	scrubbed := r.Clone(r.Context())
 	scrubbed.Header.Del("Authorization")
 	scrubbed.Header.Del("Proxy-Authorization")
+	scrubbed.URL.Path = scrubTokenInPath(scrubbed.URL.Path)
+	scrubbed.URL.RawQuery = scrubTokenInQuery(scrubbed.URL.RawQuery)
 	return scrubbed
+}
+
+// calendarPathSegment is the path prefix whose next segment is a
+// calendar subscription token.
+const calendarPathSegment = "/calendar/"
+
+// hasTokenInURL reports whether the request carries a token in its
+// path or its query string.
+func hasTokenInURL(r *http.Request) bool {
+	if r.URL == nil {
+		return false
+	}
+	if strings.Contains(r.URL.Path, calendarPathSegment) {
+		return true
+	}
+	return strings.Contains(r.URL.RawQuery, "token=")
+}
+
+// scrubTokenInPath replaces the subscription token in a calendar feed
+// path with a placeholder.
+func scrubTokenInPath(path string) string {
+	idx := strings.Index(path, calendarPathSegment)
+	if idx < 0 {
+		return path
+	}
+	rest := path[idx+len(calendarPathSegment):]
+	slash := strings.Index(rest, "/")
+	if slash < 0 {
+		return path[:idx+len(calendarPathSegment)] + "redacted"
+	}
+	return path[:idx+len(calendarPathSegment)] + "redacted" + rest[slash:]
+}
+
+// scrubTokenInQuery removes the token parameter from a query string.
+func scrubTokenInQuery(raw string) string {
+	if raw == "" {
+		return raw
+	}
+	values, err := url.ParseQuery(raw)
+	if err != nil {
+		return raw
+	}
+	if _, present := values["token"]; !present {
+		return raw
+	}
+	values.Del("token")
+	return values.Encode()
 }
 
 // statusRecorder remembers the status code the handler wrote, so

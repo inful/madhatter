@@ -42,6 +42,24 @@ func internalError(ctx context.Context, msg string, err error) huma.StatusError 
 	return huma.Error500InternalServerError(msg)
 }
 
+// plainError answers a plain (non-HUMA) handler's failure.
+//
+// The API's other handlers return a huma error, which carries the
+// message alone. The calendar feed routes are plain chi handlers --
+// they are public and live outside the HUMA surface -- so they need
+// a responder of their own: the cause goes to the log and the error
+// tracker, the body carries the message alone.
+//
+// It is the same rule the web layer's httpError follows, and for the
+// same reason: a raw database error tells the caller the schema.
+func plainError(ctx context.Context, w http.ResponseWriter, status int, msg string, err error) {
+	if err != nil {
+		slog.ErrorContext(ctx, msg, "status", status, "error", err)
+		errreport.Capture(ctx, err)
+	}
+	http.Error(w, msg, status)
+}
+
 // badRequest logs a caller-fixable failure and returns the 400 the
 // client gets. The body carries the message and nothing else: the
 // detail behind it is a validation error, and echoing it would put

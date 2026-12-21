@@ -39,10 +39,10 @@ const (
 	// keeps working without changes.
 	FlashKindPurgeWFHPeriods FlashKind = "wfh_purged"
 
-	// FlashKindMarkAdminWFH surfaces the admin mark / unmark
-	// result on the /admin/wfh page. The Member field carries the
-	// affected member's name. The kind value is the sub-status:
-	// "ok", "error", "already", "unmarked".
+	// FlashKindMarkAdminWFH surfaces the admin set / clear result on
+	// the /admin/wfh page. The Reason field carries the message; the
+	// kind value is the sub-status: "ok", "cleared", "already",
+	// "error".
 	FlashKindMarkAdminWFH FlashKind = "wfh_marked"
 
 	// FlashKindReportMemberAdded surfaces the success of /team POST
@@ -94,7 +94,7 @@ const (
 // Flash is the typed payload carried in the post-redirect query
 // string. The page template that consumes the flash renders
 // based on Kind; Status carries the kind-specific sub-status
-// (e.g. "ok" / "error" / "already" / "unmarked"); Reason /
+// (e.g. "ok" / "error" / "already" / "cleared"); Reason /
 // Member / Count / Cutoff / StartDate / EndDate are kind-specific
 // extras, all optional. Only the fields that are set are written
 // to the URL — empty fields are omitted so the query string stays

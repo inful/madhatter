@@ -100,7 +100,7 @@ func (h *Handler) initDashboardFlashKeys(data map[string]any) {
 
 // applyDashboardFlash pops the request's flash and copies the
 // relevant fields into the data map. Admin-only kinds (purge /
-// mark / unmark) are silently skipped — the admin WFH page
+// set / clear) are silently skipped — the admin WFH page
 // consumes those via its own apply*Flash helpers, so the
 // dashboard doesn't double-render them.
 func (h *Handler) applyDashboardFlash(r *http.Request, data map[string]any) {

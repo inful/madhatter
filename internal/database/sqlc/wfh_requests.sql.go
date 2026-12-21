@@ -11,6 +11,25 @@ import (
 	"time"
 )
 
+const clearAdminWFHForDate = `-- name: ClearAdminWFHForDate :execresult
+UPDATE wfh_requests
+SET status = 'withdrawn', withdrawn_by = ?, withdrawn_at = CURRENT_TIMESTAMP
+WHERE id = ?
+`
+
+type ClearAdminWFHForDateParams struct {
+	WithdrawnBy sql.NullString `json:"withdrawn_by"`
+	ID          string         `json:"id"`
+}
+
+// The admin clear path: withdraw the row whatever state it is in.
+// Unlike the ordinary withdraw, this clears a dead row too (withdrawn,
+// denied, pending) and a picker-assigned one, so an admin can undo
+// any WFH day without opening the database.
+func (q *Queries) ClearAdminWFHForDate(ctx context.Context, arg ClearAdminWFHForDateParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, clearAdminWFHForDate, arg.WithdrawnBy, arg.ID)
+}
+
 const countApprovedWFHByDate = `-- name: CountApprovedWFHByDate :one
 SELECT COUNT(*) AS count
 FROM wfh_requests
@@ -208,7 +227,7 @@ func (q *Queries) GetAllWFHRequests(ctx context.Context) ([]WfhRequest, error) {
 const getApprovedWFHRequestsByDateOrderedBySettled = `-- name: GetApprovedWFHRequestsByDateOrderedBySettled :many
 SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
-WHERE status = ? AND julianday(date) = julianday(?)
+WHERE status = ? AND julianday(date) = julianday(?) AND is_admin_marked = 0
 ORDER BY settled_at DESC
 `
 
@@ -220,6 +239,9 @@ type GetApprovedWFHRequestsByDateOrderedBySettledParams struct {
 // The approved WFH rows for one date, most recently settled first.
 // The leave approval path uses this order to free the newest grant
 // first when a day dips below the on-site floor.
+//
+// The rows an admin set are left out: a correction the system undoes
+// on the next leave approval is not a correction.
 //
 // The column order matches the table, so sqlc returns the shared
 // WfhRequest model instead of a row type per query.
@@ -863,6 +885,40 @@ WHERE id = ?
 
 func (q *Queries) ResurrectWFHRequest(ctx context.Context, id string) (sql.Result, error) {
 	return q.db.ExecContext(ctx, resurrectWFHRequest, id)
+}
+
+const setAdminWFHForDate = `-- name: SetAdminWFHForDate :execresult
+UPDATE wfh_requests
+SET status = 'approved',
+    settled_at = ?,
+    withdrawn_by = NULL,
+    withdrawn_at = NULL,
+    is_admin_marked = 1,
+    marked_by = ?,
+    marked_at = ?,
+    origin = 'ad_hoc'
+WHERE id = ?
+`
+
+type SetAdminWFHForDateParams struct {
+	SettledAt sql.NullTime   `json:"settled_at"`
+	MarkedBy  sql.NullString `json:"marked_by"`
+	MarkedAt  sql.NullTime   `json:"marked_at"`
+	ID        string         `json:"id"`
+}
+
+// The admin set path: resurrect a row that is in any state to an
+// approved, admin-marked row. The admin is recording reality, so the
+// row becomes the member's own WFH day again: origin is reset to
+// 'ad_hoc' so it counts towards their quota. is_recurring is left
+// alone, so a recurring row stays a recurring row.
+func (q *Queries) SetAdminWFHForDate(ctx context.Context, arg SetAdminWFHForDateParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, setAdminWFHForDate,
+		arg.SettledAt,
+		arg.MarkedBy,
+		arg.MarkedAt,
+		arg.ID,
+	)
 }
 
 const updateWFHRequestStatus = `-- name: UpdateWFHRequestStatus :execresult

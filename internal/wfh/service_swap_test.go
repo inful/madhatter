@@ -92,7 +92,7 @@ func TestService_AdminReassignWFH(t *testing.T) {
 	// Seed a real admin user so the FK on wfh_requests.withdrawn_by
 	// is satisfied (the schema references users(id)). The fixture
 	// matches what the production handler passes through.
-	adminID := seedAdminUser(t, ctx, db, "admin-reassign", "Admin", "admin-reassign@example.com")
+	adminID := seedAdminUser(t, ctx, db, "admin-reassign", "admin-reassign@example.com")
 
 	date := time.Now().UTC().AddDate(0, 0, 5).Format("2006-01-02")
 	assignedID := "assigned-reassign-test"
@@ -136,7 +136,7 @@ func TestService_AdminReassignWFH_RejectsVoluntary(t *testing.T) {
 	require.NoError(t, err)
 	bobID, err := db.AddTeamMember(ctx, "bob@example.com", "bob@example.com", nil)
 	require.NoError(t, err)
-	adminID := seedAdminUser(t, ctx, db, "admin-reassign-2", "Admin", "admin-reassign-2@example.com")
+	adminID := seedAdminUser(t, ctx, db, "admin-reassign-2", "admin-reassign-2@example.com")
 
 	date := testutil.NextBusinessDay(time.Now().UTC().AddDate(0, 0, 5)).Format("2006-01-02")
 	voluntary, err := db.CreateWFHRequest(ctx, aliceID, date)

@@ -49,7 +49,7 @@ func TestEveryDestructiveActionIsConfirmed(t *testing.T) {
 		{"calendar_subscriptions.html", "/calendar/subscriptions/cleanup"},
 		{"leave_management.html", "/leave/{{.Leave.ID}}/delete"},
 		{"wfh_list.html", "/wfh/{{.ID}}/withdraw"},
-		{"wfh_manage.html", "/admin/wfh/{{.ID}}/unmark"},
+		{"wfh_manage.html", "/admin/wfh/clear"},
 		{"wfh_purge.html", "/admin/wfh/purge"},
 		{"swaps.html", "/swaps/{{.ID}}/delete"},
 	}

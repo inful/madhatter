@@ -1612,7 +1612,7 @@ func TestMatrixCSSHasNoDeadRules(t *testing.T) {
 // The app's only confirmation mechanism is the data-confirm
 // attribute on a <form>: common.js listens for the submit and asks
 // window.confirm() before letting the form through. Six actions use
-// it (delete a member, delete leave, withdraw WFH, unmark WFH, purge
+// it (delete a member, delete leave, withdraw WFH, clear WFH, purge
 // the past periods, delete a swap). Three that are just as
 // irreversible did not:
 //
@@ -1712,7 +1712,7 @@ func TestWFHRequestPage_LoadsTheQuotaBannerScript(t *testing.T) {
 
 // TestDashboard_AdminMarkedWFHChip_RendersIsLinkClass pins the
 // admin-marked WFH chip color in the Today card. When the user's
-// WFH today was inserted by an admin via /admin/wfh/mark
+// WFH today was inserted by an admin via /admin/wfh/set
 // (IsAdminMarkedWFH=true), the chip renders in the distinct
 // is-link purple-blue color. A regular user-requested WFH renders
 // in the existing is-info blue. The two states are visually

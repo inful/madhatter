@@ -99,7 +99,7 @@ type presenceDay struct {
 	WFH       []database.TeamMember
 	Away      []presenceLeave
 	// AdminMarkedMemberIDs is the set of member IDs whose WFH today
-	// was recorded by an admin via /admin/wfh/mark (the override
+	// was recorded by an admin via /admin/wfh/set (the override
 	// path), as opposed to a self-requested WFH. The schedule matrix
 	// uses this to render admin-marked cells in the purple-blue
 	// chip color, distinct from the user-requested WFH color.
@@ -160,7 +160,7 @@ type scheduleMatrixCell struct {
 	// leaves are visually distinct from plain leave.
 	LeaveType string
 	// IsAdminMarkedWFH is true when the cell is WFH and the row's
-	// WFH for this date was recorded by an admin via /admin/wfh/mark.
+	// WFH for this date was recorded by an admin via /admin/wfh/set.
 	// The template uses it to swap the chip's Bulma class from
 	// is-info (blue) to is-link (purple-blue).
 	IsAdminMarkedWFH bool

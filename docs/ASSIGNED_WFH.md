@@ -71,6 +71,29 @@ is in [`plans/assigned-wfh-plan.md`](../plans/assigned-wfh-plan.md).
   involuntary assignment, but they can still volunteer via swap.
 - **Reassign an Assigned WFH** from `/admin/wfh`. The "Reassign" button
   opens a small picker. The cap is preserved.
+- **Set or clear a member's WFH** from `/admin/wfh`. The "Set WFH" form
+  takes a member and a date, or a member and a range of dates:
+  - **Set** (`POST /admin/wfh/set`) records the day as the member's own
+    WFH, whatever state the row was in. A withdrawn, denied or pending
+    row is brought back to approved; a row that was never there is
+    created. The weekends and the holidays are refused for a single
+    date and skipped inside a range, because they are not working days.
+    A date in the past is allowed: correcting the record is the point.
+  - **Clear** (`POST /admin/wfh/clear`) withdraws the day, frees the
+    quota slot, and reaches the rows the ordinary withdraw refuses (a
+    dead row, a picker-assigned row).
+  - The set **bypasses the quota and the on-site floor**: the admin is
+    taking responsibility for the action. The day still counts
+    afterwards, so the dashboard and the quota show the truth. An
+    admin-set day also **survives a leave approval** — the leave floor
+    never frees it — which means it can push the team below the floor.
+    That is the admin's call.
+  - The list on `/admin/wfh` shows the **last 90 days and the next 90**
+    in every state, minus the member's contractual recurring days. The
+    dead rows are what an admin needs to find: a recurring row that was
+    withdrawn by an older version takes the member's contractual day
+    away, and re-toggling their recurring weekday does not bring it
+    back.
 
 ## How the picker decides
 

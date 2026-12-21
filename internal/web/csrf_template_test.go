@@ -121,7 +121,6 @@ func TestAllFormTemplatesHaveCSRFToken(t *testing.T) {
 		"leave_report.html",
 		"schedule_generate.html",
 		"leave_report_sick.html",
-		"wfh_mark.html",
 	}
 	for _, name := range required {
 		t.Run(name, func(t *testing.T) {

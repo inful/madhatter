@@ -441,6 +441,61 @@ func TestWithdrawWFHConflictingWithLeave_KeepsTheLeaveesOwnDayWhenTheyNeverComeO
 		"their WFH day must stay approved")
 }
 
+// adminMarkedWFH creates an approved, admin-marked WFH row: the shape
+// the admin override leaves on disk.
+func adminMarkedWFH(t *testing.T, db *database.DB, memberID, date string, settledAt time.Time) {
+	t.Helper()
+
+	_, err := db.ExecContext(context.Background(),
+		`INSERT INTO wfh_requests (id, member_id, date, status, is_admin_marked, origin, settled_at) VALUES (?, ?, ?, 'approved', 1, 'ad_hoc', ?)`,
+		uuid.New().String(), memberID, date, settledAt)
+	require.NoError(t, err)
+}
+
+func TestWithdrawWFHConflictingWithLeave_KeepsAdminMarkedRows(t *testing.T) {
+	// Arrange — the leave approval drops the team below the on-site
+	// floor, and the newest grant is a day an admin set. The floor must
+	// not take it: a correction the system undoes on the next leave
+	// approval is not a correction.
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	svc := NewService(db, testConfig())
+	actor := createActorUser(t, db)
+
+	alice := addWFHMember(t, db, "Alice")
+	bob := addWFHMember(t, db, "Bob")
+	carol := addWFHMember(t, db, "Carol")
+
+	day := leaveConflictDay(t)
+
+	// Bob's day was set by an admin and is the most recently settled
+	// row, so it would be the one the floor frees first.
+	adminMarkedWFH(t, db, bob, day, time.Now().UTC().Add(time.Hour))
+	require.NoError(t, db.CreateApprovedRecurringWFHRequest(ctx, carol, day, time.Now().UTC().Add(-time.Hour)))
+
+	_, err := db.CreateLeaveRecord(ctx, alice, day, day, database.LeaveTypeLeave)
+	require.NoError(t, err)
+
+	leave := database.LeaveRecord{
+		MemberID:  alice,
+		StartDate: mustParseDate(t, day),
+		EndDate:   mustParseDate(t, day),
+	}
+
+	// Act
+	withdrawn, err := svc.WithdrawWFHConflictingWithLeave(ctx, leave, actor, "Admin")
+	require.NoError(t, err)
+
+	// Assert — the other day is freed instead, and the admin's day
+	// stays approved.
+	require.Len(t, withdrawn, 1)
+	require.Equal(t, carol, withdrawn[0].MemberID)
+	require.Equal(t, database.WFHStatusApproved, wfhStatusOn(t, db, bob, day),
+		"an admin-set day must survive the leave approval")
+}
+
 // wfhStatusOn is the status of the member's WFH row on the date.
 func wfhStatusOn(t *testing.T, db *database.DB, memberID, date string) string {
 	t.Helper()

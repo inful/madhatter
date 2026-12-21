@@ -234,18 +234,17 @@ func (h *Handler) registerRoutes() {
 		r.Get("/admin/leave/queue", h.handleLeaveProposalQueue)
 		r.Post("/leave/proposals/{id}/approve", h.handleLeaveProposalApprove)
 		r.Post("/leave/proposals/{id}/deny", h.handleLeaveProposalDeny)
-		r.Post("/admin/wfh/{id}/withdraw", h.handleWFHAdminWithdraw)
 		r.Post("/admin/wfh/{id}/reassign", h.handleWFHAdminReassign)
 		r.Post("/admin/wfh/settle", h.handleWFHAdminSettle)
 		r.Get("/admin/wfh/purge", h.handleWFHPurge)
 		r.Post("/admin/wfh/purge", h.handleWFHPurge)
-		// Admin override: mark a member as WFH today even though
-		// they didn't request it. The "unmark" action reuses the
-		// existing withdraw path but is guarded so it can only act
-		// on rows with is_admin_marked=1.
-		r.Get("/admin/wfh/mark", h.handleAdminMarkWFHPage)
-		r.Post("/admin/wfh/mark", h.handleAdminMarkWFH)
-		r.Post("/admin/wfh/{id}/unmark", h.handleAdminMarkWFHUnmark)
+		// Admin override: set a member's WFH for a day or a range of
+		// days, and clear it again. The set replaces the old
+		// today-only "mark" action, and the clear replaces both the
+		// id-based withdraw and the "unmark" route: one write path
+		// instead of three.
+		r.Post("/admin/wfh/set", h.handleAdminWFHSet)
+		r.Post("/admin/wfh/clear", h.handleAdminWFHClear)
 	})
 }
 

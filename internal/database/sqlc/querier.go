@@ -52,6 +52,11 @@ type Querier interface {
 	// string compare against CURRENT_TIMESTAMP no expired row ever
 	// matched, so this delete was a no-op and expired tokens accumulated.
 	CleanupExpiredTokens(ctx context.Context) (sql.Result, error)
+	// The admin clear path: withdraw the row whatever state it is in.
+	// Unlike the ordinary withdraw, this clears a dead row too (withdrawn,
+	// denied, pending) and a picker-assigned one, so an admin can undo
+	// any WFH day without opening the database.
+	ClearAdminWFHForDate(ctx context.Context, arg ClearAdminWFHForDateParams) (sql.Result, error)
 	CompleteEndedLeaveRecords(ctx context.Context, arg CompleteEndedLeaveRecordsParams) error
 	CountAdmins(ctx context.Context) (int64, error)
 	CountApprovedWFHByDate(ctx context.Context, julianday interface{}) (int64, error)
@@ -186,6 +191,9 @@ type Querier interface {
 	// The approved WFH rows for one date, most recently settled first.
 	// The leave approval path uses this order to free the newest grant
 	// first when a day dips below the on-site floor.
+	//
+	// The rows an admin set are left out: a correction the system undoes
+	// on the next leave approval is not a correction.
 	//
 	// The column order matches the table, so sqlc returns the shared
 	// WfhRequest model instead of a row type per query.
@@ -399,6 +407,12 @@ type Querier interface {
 	ReactivateUser(ctx context.Context, id string) (User, error)
 	RecordWFHCoPresencePair(ctx context.Context, arg RecordWFHCoPresencePairParams) (sql.Result, error)
 	ResurrectWFHRequest(ctx context.Context, id string) (sql.Result, error)
+	// The admin set path: resurrect a row that is in any state to an
+	// approved, admin-marked row. The admin is recording reality, so the
+	// row becomes the member's own WFH day again: origin is reset to
+	// 'ad_hoc' so it counts towards their quota. is_recurring is left
+	// alone, so a recurring row stays a recurring row.
+	SetAdminWFHForDate(ctx context.Context, arg SetAdminWFHForDateParams) (sql.Result, error)
 	// Upserts the email-enabled flag for a member. Pass 1 to enable,
 	// 0 to disable. disabled_at is set/cleared by the application
 	// before calling this query.

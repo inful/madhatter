@@ -1115,7 +1115,12 @@ func (s *Service) SetWFHForDate(ctx context.Context, memberID, date, actorUserID
 	if err := s.validateWFHMember(ctx, memberID); err != nil {
 		return database.WFHRequest{}, err
 	}
-	return s.setWFHOnDate(ctx, memberID, date, actorUserID, actorName)
+	req, oldStatus, err := s.setWFHOnDate(ctx, memberID, date, actorUserID)
+	if err != nil {
+		return database.WFHRequest{}, err
+	}
+	s.fireWFHStateChanged(ctx, req, oldStatus, database.WFHStatusApproved, actorName)
+	return req, nil
 }
 
 // SetWFHForRange records that memberID worked from home on every
@@ -1127,6 +1132,11 @@ func (s *Service) SetWFHForDate(ctx context.Context, memberID, date, actorUserID
 // WFH, so there is nothing to change.
 //
 // The range may not span more days than maxAdminRangeDays.
+//
+// The member gets ONE message for the whole range, not one per day: a
+// five-day trip is one email, not five. The message names the first
+// and the last day; the days in between are the working days inside
+// the span, and the member's own WFH page lists them.
 func (s *Service) SetWFHForRange(ctx context.Context, memberID, from, to, actorUserID, actorName string) ([]string, error) {
 	if !s.cfg.Enabled {
 		return nil, database.ErrWFHDisabled
@@ -1145,7 +1155,7 @@ func (s *Service) SetWFHForRange(ctx context.Context, memberID, from, to, actorU
 			continue
 		}
 		date := d.Format("2006-01-02")
-		if _, err := s.SetWFHForDate(ctx, memberID, date, actorUserID, actorName); err != nil {
+		if _, _, err := s.setWFHOnDate(ctx, memberID, date, actorUserID); err != nil {
 			if errors.Is(err, database.ErrWFHDuplicateRequest) {
 				continue
 			}
@@ -1153,7 +1163,28 @@ func (s *Service) SetWFHForRange(ctx context.Context, memberID, from, to, actorU
 		}
 		set = append(set, date)
 	}
+	if len(set) > 0 {
+		s.fireWFHStateChangedForRange(ctx, memberID, set[0], set[len(set)-1], actorName)
+	}
 	return set, nil
+}
+
+// fireWFHStateChangedForRange notifies a range of WFH days with one
+// message, the way a cover assignment does. The old status is left
+// empty: the days in a range can each have had a different one, and
+// the message is about the range, not about one row's history.
+func (s *Service) fireWFHStateChangedForRange(ctx context.Context, memberID, from, to, actorName string) {
+	if s.notifier == nil {
+		return
+	}
+	s.notifier.WFHStateChanged(ctx, notify.WFHEvent{
+		MemberID:   memberID,
+		MemberName: s.resolveMemberName(ctx, memberID),
+		Date:       from,
+		EndDate:    to,
+		NewStatus:  database.WFHStatusApproved,
+		ActorName:  actorName,
+	})
 }
 
 // ClearWFHForDate withdraws the member's WFH on date. The row's
@@ -1188,38 +1219,42 @@ func (s *Service) ClearWFHForDate(ctx context.Context, memberID, date, actorUser
 //
 // A duplicate insert (two admins, the same date) is not an error:
 // the service re-reads the row and takes it over.
-func (s *Service) setWFHOnDate(ctx context.Context, memberID, date, actorUserID, actorName string) (database.WFHRequest, error) {
+// setWFHOnDate writes the row for (member, date) and returns it
+// with the status the row had before (empty when there was no row).
+//
+// It does not notify: one day and a range of days notify differently,
+// so the caller decides.
+func (s *Service) setWFHOnDate(ctx context.Context, memberID, date, actorUserID string) (database.WFHRequest, string, error) {
 	existing, err := s.db.GetWFHRequestByMemberAndDate(ctx, memberID, date)
 	if err == nil {
 		if existing.Status == database.WFHStatusApproved {
-			return database.WFHRequest{}, database.ErrWFHDuplicateRequest
+			return database.WFHRequest{}, "", database.ErrWFHDuplicateRequest
 		}
-		return s.resurrectWFH(ctx, existing, actorUserID, actorName)
+		return s.resurrectWFH(ctx, existing, actorUserID)
 	}
 	if !errors.Is(err, database.ErrWFHNotFound) {
-		return database.WFHRequest{}, err
+		return database.WFHRequest{}, "", err
 	}
 
 	id := uuid.NewString()
 	if err = s.db.MarkAdminWFH(ctx, id, memberID, date, actorUserID); err != nil {
 		if !errors.Is(err, database.ErrWFHDuplicateRequest) {
-			return database.WFHRequest{}, err
+			return database.WFHRequest{}, "", err
 		}
 		// Another admin set the same day between our read and our
 		// insert: re-read the row and take it over.
 		row, readErr := s.db.GetWFHRequestByMemberAndDate(ctx, memberID, date)
 		if readErr != nil {
-			return database.WFHRequest{}, readErr
+			return database.WFHRequest{}, "", readErr
 		}
-		return s.resurrectWFH(ctx, row, actorUserID, actorName)
+		return s.resurrectWFH(ctx, row, actorUserID)
 	}
 
 	req, err := s.db.GetWFHRequestByID(ctx, id)
 	if err != nil {
-		return database.WFHRequest{}, err
+		return database.WFHRequest{}, "", err
 	}
-	s.fireWFHStateChanged(ctx, *req, "", database.WFHStatusApproved, actorName)
-	return *req, nil
+	return *req, "", nil
 }
 
 // resurrectWFH turns a row that is not approved into an approved,
@@ -1227,16 +1262,18 @@ func (s *Service) setWFHOnDate(ctx context.Context, memberID, date, actorUserID,
 // becomes WFH again. The recurring flag is left alone — a recurring
 // row stays a recurring row — but the origin becomes the member's
 // own 'ad_hoc', so the day counts towards their quota.
-func (s *Service) resurrectWFH(ctx context.Context, existing *database.WFHRequest, actorUserID, actorName string) (database.WFHRequest, error) {
+//
+// It returns the row with the status it had before, and does not
+// notify: the caller decides.
+func (s *Service) resurrectWFH(ctx context.Context, existing *database.WFHRequest, actorUserID string) (database.WFHRequest, string, error) {
 	if err := s.db.SetAdminWFHForDate(ctx, existing.ID, actorUserID); err != nil {
-		return database.WFHRequest{}, err
+		return database.WFHRequest{}, "", err
 	}
 	req, err := s.db.GetWFHRequestByID(ctx, existing.ID)
 	if err != nil {
-		return database.WFHRequest{}, err
+		return database.WFHRequest{}, "", err
 	}
-	s.fireWFHStateChanged(ctx, *req, existing.Status, database.WFHStatusApproved, actorName)
-	return *req, nil
+	return *req, existing.Status, nil
 }
 
 // validateWFHSetDate parses the date an admin sets and refuses the

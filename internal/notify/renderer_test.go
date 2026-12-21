@@ -8,6 +8,42 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestRenderer_WFHRangeRendersOneMessage pins that a range of WFH
+// days renders as one message naming the first and the last day, and
+// that a single day keeps the wording it has always had.
+//
+// The range's days are the working days inside the span, so the copy
+// says "from ... to ..." rather than claiming that every day in
+// between is a WFH day.
+func TestRenderer_WFHRangeRendersOneMessage(t *testing.T) {
+	r, err := newRenderer("https://rota.example.com", nil)
+	require.NoError(t, err)
+
+	subject, body, err := r.render(EventWFHStateChange, WFHEvent{
+		Date:      "2026-03-02",
+		EndDate:   "2026-03-06",
+		NewStatus: "approved",
+		ActorName: "Admin",
+	}, "member-1")
+	require.NoError(t, err)
+
+	assert.Contains(t, subject, "2026-03-02")
+	assert.Contains(t, subject, "2026-03-06")
+	assert.Contains(t, body, "2026-03-02")
+	assert.Contains(t, body, "2026-03-06")
+	assert.Contains(t, body, "Admin")
+
+	// A single day keeps the old wording: no second date.
+	_, body, err = r.render(EventWFHStateChange, WFHEvent{
+		Date:      "2026-03-02",
+		NewStatus: "approved",
+		ActorName: "Admin",
+	}, "member-1")
+	require.NoError(t, err)
+	assert.Contains(t, body, "Your Work-From-Home request for 2026-03-02 has been approved.")
+	assert.NotContains(t, body, "2026-03-06")
+}
+
 //nolint:goconst // test fixtures intentionally reuse sample names and dates
 func TestRenderer_RendersAllEventKinds(t *testing.T) {
 	r, err := newRenderer("https://rota.example.com", nil)

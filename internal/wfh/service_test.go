@@ -1481,6 +1481,62 @@ func TestSetWFHForDate_QuotaNotConsulted(t *testing.T) {
 	})
 }
 
+// TestSetWFHForRange_NotifiesOnceForTheRange pins that a range of
+// days produces one message, not one per day: a five-day trip is one
+// email, not five.
+//
+// The message names the first and the last day. The days in between
+// are the working days inside the span, so the copy does not claim
+// that every day between them is a WFH day.
+func TestSetWFHForRange_NotifiesOnceForTheRange(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	svc := NewService(db, testConfig())
+	notifier := &recordingNotifier{}
+	svc.SetNotifier(notifier)
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	adminID := seedAdminUser(t, ctx, db, "admin-1", "admin@example.com")
+
+	// Monday to Friday: five working days.
+	set, err := svc.SetWFHForRange(ctx, aliceID, "2026-03-02", "2026-03-06", adminID, "Admin")
+	require.NoError(t, err)
+	require.Len(t, set, 5, "five working days")
+
+	require.Len(t, notifier.events, 1, "a range must produce exactly one notification")
+	event := notifier.events[0]
+	assert.Equal(t, "2026-03-02", event.Date, "the message starts at the first day")
+	assert.Equal(t, "2026-03-06", event.EndDate, "the message ends at the last day")
+	assert.Equal(t, database.WFHStatusApproved, event.NewStatus)
+	assert.Equal(t, "Admin", event.ActorName)
+	assert.Equal(t, aliceID, event.MemberID)
+}
+
+// TestSetWFHForDate_NotifiesForTheDayOnly pins that a single day
+// still produces one message, with no range on it.
+func TestSetWFHForDate_NotifiesForTheDayOnly(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	svc := NewService(db, testConfig())
+	notifier := &recordingNotifier{}
+	svc.SetNotifier(notifier)
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	adminID := seedAdminUser(t, ctx, db, "admin-1", "admin@example.com")
+
+	_, err = svc.SetWFHForDate(ctx, aliceID, "2026-03-02", adminID, "Admin")
+	require.NoError(t, err)
+
+	require.Len(t, notifier.events, 1)
+	event := notifier.events[0]
+	assert.Equal(t, "2026-03-02", event.Date)
+	assert.Empty(t, event.EndDate, "a single day carries no range")
+}
+
 // TestSetWFHForRange_SkipsWeekendsAndHolidays pins the traveling
 // employee: a range covers the working days only. The weekend inside
 // the range is not a mistake — a trip spans it — and a holiday is not

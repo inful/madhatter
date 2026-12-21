@@ -24,10 +24,16 @@ type WFHEvent struct {
 	MemberID   string
 	MemberName string
 	Date       string // "2006-01-02"
-	OldStatus  string
-	NewStatus  string
-	ActorName  string // "system" for settlement, admin name for admin withdraw
-	Reason     string // populated for denial notifications; empty otherwise
+	// EndDate is the last day of a range of days. It is empty for a
+	// single-day event, and the template then renders the
+	// single-day wording. A range is one message: the renderer
+	// produces one message covering the whole span, the way
+	// CoverEvent does — we do not send a separate email per day.
+	EndDate   string // "2006-01-02"; empty for a single-day event
+	OldStatus string
+	NewStatus string
+	ActorName string // "system" for settlement, admin name for admin withdraw
+	Reason    string // populated for denial notifications; empty otherwise
 }
 
 // CoverEvent is the data for a "you have been assigned a HAT day" email.

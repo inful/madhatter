@@ -80,7 +80,7 @@ func (h *Handler) handleLeaveProposalCreate(w http.ResponseWriter, r *http.Reque
 	leaveType := r.FormValue("leave_type")
 
 	if err := h.validateLeaveProposal(ctx, memberID, startDate, endDate, isAdmin); err != nil {
-		h.renderLeaveProposalError(w, r, err.Error(), memberID, startDate, endDate, leaveType)
+		h.renderLeaveProposalError(w, r, leaveProposalMessage(err), memberID, startDate, endDate, leaveType)
 		return
 	}
 
@@ -112,18 +112,8 @@ func (h *Handler) handleLeaveProposalCreate(w http.ResponseWriter, r *http.Reque
 // Admins may backdate a request (recording an absence that already
 // happened); members may not.
 func (h *Handler) validateLeaveProposal(ctx context.Context, memberID, startDate, endDate string, isAdmin bool) error {
-	if err := validateLeaveDates(startDate, endDate); err != nil {
+	if err := validateLeaveRange(startDate, endDate, isAdmin, h.leavePlanningHorizonMonths()); err != nil {
 		return err
-	}
-
-	today := time.Now().UTC().Format("2006-01-02")
-	if !isAdmin && startDate < today {
-		return errLeaveProposalInPast
-	}
-
-	horizon := time.Now().UTC().AddDate(0, h.leavePlanningHorizonMonths(), 0).Format("2006-01-02")
-	if startDate > horizon {
-		return errLeaveProposalBeyondHorizon
 	}
 
 	// The member must not already be away for those dates, and must
@@ -451,7 +441,10 @@ func (h *Handler) handleLeaveProposalDeny(w http.ResponseWriter, r *http.Request
 // The reason goes into the database and into the email the proposer
 // reads. A megabyte of text in an email is not a reason, it is a way
 // to fill the outbox.
-const maxDenialReasonLength = 500
+//
+// The length matches the maxlength the form declares, so the browser
+// refuses the same text the server does.
+const maxDenialReasonLength = 200
 
 // handleLeaveProposalCancel withdraws a request. The proposer may
 // cancel their own; an admin may cancel anyone's.
@@ -518,6 +511,29 @@ func leaveProposalCreateMessage(err error) string {
 		return "These dates overlap an existing absence."
 	default:
 		return "The request could not be filed — please try again."
+	}
+}
+
+// leaveProposalMessage maps a refusal from the range rules onto the
+// message the form shows.
+//
+// The rules have their own wording, and that wording is what the
+// reader needs. A failure on our side -- a locked database, a
+// constraint -- gets a fixed message instead, so the page never shows
+// the database's own words.
+func leaveProposalMessage(err error) string {
+	switch {
+	case errors.Is(err, errLeaveInvalidStartDate),
+		errors.Is(err, errLeaveInvalidEndDate),
+		errors.Is(err, errLeaveEndBeforeStart),
+		errors.Is(err, errLeaveTooLong),
+		errors.Is(err, errLeaveProposalInPast),
+		errors.Is(err, errLeaveProposalBeyondHorizon),
+		errors.Is(err, errLeaveProposalOverlapLeave),
+		errors.Is(err, errLeaveProposalOverlapProps):
+		return err.Error()
+	default:
+		return "The request could not be checked — please try again."
 	}
 }
 

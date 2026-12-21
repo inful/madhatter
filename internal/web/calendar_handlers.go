@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/calendar"
+	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/envutil"
 	"github.com/inful/madhatter/internal/significantdates"
 )
@@ -44,6 +46,12 @@ func (h *Handler) handleCalendarAdminPost(w http.ResponseWriter, r *http.Request
 
 	token, err := h.db.CreateCalendarSubscription(r.Context(), r.PostForm.Get("member_id"))
 	if err != nil {
+		// A member id that is not on file is the admin's mistake, not a
+		// server fault: they picked a member who has left.
+		if errors.Is(err, database.ErrMemberNotFound) {
+			httpError(w, r, http.StatusBadRequest, "That team member is not on file.", err)
+			return
+		}
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}

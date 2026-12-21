@@ -725,29 +725,33 @@ func TestScheduleMatrixHasScrollHintFade(t *testing.T) {
 	// The rules themselves live in that stylesheet.
 	css := readSharedMatrixCSS(t)
 
-	// The fade must be a pseudo-element on the new wrapper
+	// The shadow must be a pseudo-element on the new wrapper
 	// (.table-overflow, shared with the leave requests table) — not
-	// on the wrap itself. If the fade lives on the wrap, it's a child
+	// on the wrap itself. If the shadow lives on the wrap, it's a child
 	// of the overflow-x: auto scrolling container and scrolls along
 	// with the table, which looks weird: the user expects the
 	// gradient to mark the right edge of what they can see, not the
 	// right edge of off-screen content. Anchoring to the wrapper
-	// keeps the fade at the visible right edge regardless of scroll
+	// keeps the shadow at the visible right edge regardless of scroll
 	// position.
 	assert.Contains(t, css, ".table-overflow::after",
-		"scroll hint fade must be a pseudo-element on the wrapper, not on the scrolling wrap")
+		"scroll hint shadow must be a pseudo-element on the wrapper, not on the scrolling wrap")
 	assert.NotContains(t, css, ".schedule-matrix-wrap::after",
-		"scroll hint fade must NOT be on the matrix wrap — that anchor scrolls with the content")
+		"scroll hint shadow must NOT be on the matrix wrap — that anchor scrolls with the content")
 	assert.Contains(t, css, ".table-overflow {",
-		"the wrapper must be defined as the fade anchor")
+		"the wrapper must be defined as the shadow anchor")
 	assert.Contains(t, css, "linear-gradient(to left,",
-		"fade must run from right (opaque) to left (transparent)")
-	assert.Contains(t, css, "rgba(255, 255, 255, 0.95)",
-		"fade must start near-white to match the table background")
-	assert.Contains(t, css, "rgba(255, 255, 255, 0)",
-		"fade must end transparent so the table content shows through")
+		"shadow must run from right (opaque) to left (transparent)")
+	// The shadow is grey, not a white fade-out. The matrix's own cells
+	// are white, so a white fade over them was invisible: the clipped
+	// last column read as a broken table rather than as something to
+	// scroll to. The shadow has to be visible against the table.
+	assert.NotContains(t, css, "rgba(255, 255, 255, 0.95)",
+		"a near-white fade is invisible over the white table — the hint must be a shadow")
+	assert.Contains(t, css, "rgba(45, 55, 72, 0.18)",
+		"shadow must darken towards the clipped edge so it reads against the white table")
 	assert.Contains(t, css, "pointer-events: none",
-		"fade must not block clicks on the rightmost table cells")
+		"shadow must not block clicks on the rightmost table cells")
 }
 
 // readSharedMatrixCSS reads the matrix stylesheet that both the

@@ -64,6 +64,7 @@
     </header>
     <div class="card-content">
         {{if .Subscriptions}}
+        <div class="table-overflow">
         <div class="table-container">
             <table class="table is-fullwidth is-hoverable">
                 <caption class="is-sr-only">
@@ -94,6 +95,7 @@
                     {{end}}
                 </tbody>
             </table>
+        </div>
         </div>
         {{else}}
         <p class="has-text-grey">No subscriptions found.</p>

@@ -1077,77 +1077,191 @@ func (s *Service) adminReassignResultID(ctx context.Context, replacementMemberID
 	return replacementReq.ID, nil
 }
 
-// MarkWFH is the admin override path: an admin records that a member
-// worked from home today even though the member did not request it.
-// The mark is a "correction" — the system said on-site, reality is WFH,
-// the admin is recording reality. Two consequences of the override:
+// maxAdminRangeDays is the longest span an admin may set in one go.
+// A typo in the "from" field must not create a year of rows. It is
+// the same horizon the codebase uses for a member's own requests, but
+// it is a constant of its own: the admin path is not bound by
+// WFH_REQUEST_HORIZON_DAYS, which is the member's submission rule.
+const maxAdminRangeDays = 90
+
+// SetWFHForDate records that memberID worked from home on date. The
+// row may not exist yet, or it may exist in any state: a withdrawn
+// or denied row is resurrected to approved, keeping its recurring
+// flag and recording the admin who set it.
 //
-//   - The mark BYPASSES the per-member quota (WFH_MAX_DAYS_PER_PERIOD)
+// Two consequences of the override:
+//
+//   - The set BYPASSES the per-member quota (WFH_MAX_DAYS_PER_PERIOD)
 //     and the daily capacity floor (MinOnsiteCount). The admin is
 //     taking responsibility for the action; the safety rails do not
 //     block the override.
 //
-//   - The mark IS still counted in the quota and the floor once
+//   - The day IS still counted in the quota and the floor once
 //     recorded. The row is approved, every downstream query (quota
 //     counter, on-site count, ICS feed) sees it. This keeps the
-//     dashboard math honest — if the mark is excluded from the math,
-//     the dashboard still shows the wrong state.
+//     dashboard math honest — if the set were excluded from the math,
+//     the dashboard would still show the wrong state.
 //
-// The mark is today-only (matching the existing ReportToday and
-// leave/report-sick patterns). The UNIQUE(member_id, date) constraint
-// on wfh_requests guarantees idempotency: a second mark for the same
-// (member, date) returns ErrWFHDuplicateRequest. Returns the
-// WFHRequest that was created. The caller (web handler) is expected
-// to translate that into a "already marked" flash message.
-func (s *Service) MarkWFH(ctx context.Context, memberID, date, actorUserID, actorName string) (database.WFHRequest, error) {
+// The date may be in the past — the motivating case is a correction
+// to what the system said — but a weekend or a holiday is refused:
+// there is no working day to record.
+func (s *Service) SetWFHForDate(ctx context.Context, memberID, date, actorUserID, actorName string) (database.WFHRequest, error) {
 	if !s.cfg.Enabled {
 		return database.WFHRequest{}, database.ErrWFHDisabled
 	}
-	dateTime, err := s.markWFHValidateDate(date)
+	if err := s.validateWFHSetDate(date); err != nil {
+		return database.WFHRequest{}, err
+	}
+	if err := s.validateWFHMember(ctx, memberID); err != nil {
+		return database.WFHRequest{}, err
+	}
+	return s.setWFHOnDate(ctx, memberID, date, actorUserID, actorName)
+}
+
+// SetWFHForRange records that memberID worked from home on every
+// working day between from and to, and returns the dates it set.
+//
+// The weekends and the holidays in the range are skipped: they are
+// not working days, and a trip spans them. A day that is already
+// WFH is skipped too — the admin asked for a day that is already
+// WFH, so there is nothing to change.
+//
+// The range may not span more days than maxAdminRangeDays.
+func (s *Service) SetWFHForRange(ctx context.Context, memberID, from, to, actorUserID, actorName string) ([]string, error) {
+	if !s.cfg.Enabled {
+		return nil, database.ErrWFHDisabled
+	}
+	if err := s.validateWFHMember(ctx, memberID); err != nil {
+		return nil, err
+	}
+	fromTime, toTime, err := parseWFHRange(from, to)
+	if err != nil {
+		return nil, err
+	}
+
+	set := []string{}
+	for d := fromTime; !d.After(toTime); d = d.AddDate(0, 0, 1) {
+		if dates.IsWeekend(d) || s.db.IsHoliday(d) {
+			continue
+		}
+		date := d.Format("2006-01-02")
+		if _, err := s.SetWFHForDate(ctx, memberID, date, actorUserID, actorName); err != nil {
+			if errors.Is(err, database.ErrWFHDuplicateRequest) {
+				continue
+			}
+			return set, err
+		}
+		set = append(set, date)
+	}
+	return set, nil
+}
+
+// ClearWFHForDate withdraws the member's WFH on date. The row's
+// audit trail keeps who withdrew it and when, and the withdrawal
+// frees the quota slot.
+//
+// This is the admin's undo: it clears a dead row — withdrawn,
+// denied, pending — and a picker-assigned one, whatever state the
+// row is in. The ordinary withdraw refuses those.
+func (s *Service) ClearWFHForDate(ctx context.Context, memberID, date, actorUserID, actorName string) (database.WFHRequest, error) {
+	if !s.cfg.Enabled {
+		return database.WFHRequest{}, database.ErrWFHDisabled
+	}
+	existing, err := s.db.GetWFHRequestByMemberAndDate(ctx, memberID, date)
 	if err != nil {
 		return database.WFHRequest{}, err
 	}
-	if s.db.IsHoliday(dateTime) {
-		return database.WFHRequest{}, database.ErrWFHOnHoliday
+	if err = s.db.ClearAdminWFHForDate(ctx, existing.ID, actorUserID); err != nil {
+		return database.WFHRequest{}, err
 	}
-	if err := s.markWFHValidateMember(ctx, memberID); err != nil {
+	req, err := s.db.GetWFHRequestByID(ctx, existing.ID)
+	if err != nil {
+		return database.WFHRequest{}, err
+	}
+	s.fireWFHStateChanged(ctx, *req, existing.Status, database.WFHStatusWithdrawn, actorName)
+	return *req, nil
+}
+
+// setWFHOnDate writes the row for (member, date): it resurrects a row
+// that exists in any state but approved, and inserts an approved,
+// admin-marked row when there is none.
+//
+// A duplicate insert (two admins, the same date) is not an error:
+// the service re-reads the row and takes it over.
+func (s *Service) setWFHOnDate(ctx context.Context, memberID, date, actorUserID, actorName string) (database.WFHRequest, error) {
+	existing, err := s.db.GetWFHRequestByMemberAndDate(ctx, memberID, date)
+	if err == nil {
+		if existing.Status == database.WFHStatusApproved {
+			return database.WFHRequest{}, database.ErrWFHDuplicateRequest
+		}
+		return s.resurrectWFH(ctx, existing, actorUserID, actorName)
+	}
+	if !errors.Is(err, database.ErrWFHNotFound) {
 		return database.WFHRequest{}, err
 	}
 
 	id := uuid.NewString()
-	if err := s.db.MarkAdminWFH(ctx, id, memberID, dateTime.Format("2006-01-02"), actorUserID); err != nil {
+	if err = s.db.MarkAdminWFH(ctx, id, memberID, date, actorUserID); err != nil {
+		if !errors.Is(err, database.ErrWFHDuplicateRequest) {
+			return database.WFHRequest{}, err
+		}
+		// Another admin set the same day between our read and our
+		// insert: re-read the row and take it over.
+		row, readErr := s.db.GetWFHRequestByMemberAndDate(ctx, memberID, date)
+		if readErr != nil {
+			return database.WFHRequest{}, readErr
+		}
+		return s.resurrectWFH(ctx, row, actorUserID, actorName)
+	}
+
+	req, err := s.db.GetWFHRequestByID(ctx, id)
+	if err != nil {
 		return database.WFHRequest{}, err
 	}
-
-	req := s.markWFHBuildRequest(id, memberID, dateTime, actorUserID)
-	s.markWFHNotify(ctx, req, actorName)
-	return req, nil
+	s.fireWFHStateChanged(ctx, *req, "", database.WFHStatusApproved, actorName)
+	return *req, nil
 }
 
-// markWFHValidateDate enforces the today-only contract for the mark
-// path. Pulled out of MarkWFH so the orchestrator function stays
-// below the cyclop limit. Accepts an empty string as "use today"
-// so the handler doesn't have to pre-fill the field.
-func (s *Service) markWFHValidateDate(date string) (time.Time, error) {
-	if date == "" {
-		date = todayUTC().Format("2006-01-02")
+// resurrectWFH turns a row that is not approved into an approved,
+// admin-marked row: the admin is recording reality, so the day
+// becomes WFH again. The recurring flag is left alone — a recurring
+// row stays a recurring row — but the origin becomes the member's
+// own 'ad_hoc', so the day counts towards their quota.
+func (s *Service) resurrectWFH(ctx context.Context, existing *database.WFHRequest, actorUserID, actorName string) (database.WFHRequest, error) {
+	if err := s.db.SetAdminWFHForDate(ctx, existing.ID, actorUserID); err != nil {
+		return database.WFHRequest{}, err
 	}
-	if date != todayUTC().Format("2006-01-02") {
-		return time.Time{}, database.ErrWFHInvalidDate
+	req, err := s.db.GetWFHRequestByID(ctx, existing.ID)
+	if err != nil {
+		return database.WFHRequest{}, err
 	}
+	s.fireWFHStateChanged(ctx, *req, existing.Status, database.WFHStatusApproved, actorName)
+	return *req, nil
+}
+
+// validateWFHSetDate parses the date an admin sets and refuses the
+// days that carry no work: a malformed date, a weekend and a
+// holiday. A date in the past is allowed — correcting the record is
+// the point of the admin path.
+func (s *Service) validateWFHSetDate(date string) error {
 	dateTime, err := time.Parse("2006-01-02", date)
 	if err != nil {
-		return time.Time{}, database.ErrWFHInvalidDate
+		return database.ErrWFHInvalidDate
 	}
-	return dateTime, nil
+	if dates.IsWeekend(dateTime) {
+		return database.ErrWFHOnWeekend
+	}
+	if s.db.IsHoliday(dateTime) {
+		return database.ErrWFHOnHoliday
+	}
+	return nil
 }
 
-// markWFHValidateMember ensures the target member exists before we
-// insert the row. A non-existent memberID is the most common admin
-// form misconfiguration (a deleted user still in the dropdown), so
-// we surface ErrWFHMemberNotFound distinctly from a generic DB
-// error so the handler can render a clear flash.
-func (s *Service) markWFHValidateMember(ctx context.Context, memberID string) error {
+// validateWFHMember ensures the target member exists before a row is
+// written. A non-existent member id is the most common admin form
+// misconfiguration (a deleted user still in the dropdown), so it
+// surfaces as ErrWFHMemberNotFound rather than a generic DB error.
+func (s *Service) validateWFHMember(ctx context.Context, memberID string) error {
 	if _, err := s.db.GetMemberByID(ctx, memberID); err != nil {
 		if errors.Is(err, database.ErrWFHMemberNotFound) || errors.Is(err, sql.ErrNoRows) {
 			return database.ErrWFHMemberNotFound
@@ -1157,42 +1271,25 @@ func (s *Service) markWFHValidateMember(ctx context.Context, memberID string) er
 	return nil
 }
 
-// markWFHBuildRequest constructs the in-memory representation of
-// the new row, including the audit fields. The marked_at timestamp
-// is captured at this layer (not at insert time) so the value the
-// caller sees matches the value written to disk.
-func (s *Service) markWFHBuildRequest(id, memberID string, dateTime time.Time, actorUserID string) database.WFHRequest {
-	req := database.WFHRequest{
-		ID:            id,
-		MemberID:      memberID,
-		Date:          dateTime.Format("2006-01-02"),
-		Status:        database.WFHStatusApproved,
-		IsAdminMarked: true,
+// parseWFHRange parses the bounds of an admin range and refuses a
+// range that is malformed, reversed, or longer than the admin
+// horizon.
+func parseWFHRange(from, to string) (time.Time, time.Time, error) {
+	fromTime, err := time.Parse("2006-01-02", from)
+	if err != nil {
+		return time.Time{}, time.Time{}, database.ErrWFHInvalidDate
 	}
-	if actorUserID != "" {
-		s := actorUserID
-		req.MarkedBy = &s
+	toTime, err := time.Parse("2006-01-02", to)
+	if err != nil {
+		return time.Time{}, time.Time{}, database.ErrWFHInvalidDate
 	}
-	now := time.Now().UTC()
-	req.MarkedAt = &now
-	return req
-}
-
-// markWFHNotify fires the WFHEvent so the member is told who marked
-// them. nil notifier is a no-op (tests can omit the dependency).
-func (s *Service) markWFHNotify(ctx context.Context, req database.WFHRequest, actorName string) {
-	if s.notifier == nil {
-		return
+	if toTime.Before(fromTime) {
+		return time.Time{}, time.Time{}, database.ErrWFHInvalidDate
 	}
-	s.notifier.WFHStateChanged(ctx, notify.WFHEvent{
-		RequestID:  req.ID,
-		MemberID:   req.MemberID,
-		MemberName: s.resolveMemberName(ctx, req.MemberID),
-		Date:       req.Date,
-		OldStatus:  "",
-		NewStatus:  database.WFHStatusApproved,
-		ActorName:  actorName,
-	})
+	if int(toTime.Sub(fromTime).Hours()/hoursPerDay)+1 > maxAdminRangeDays {
+		return time.Time{}, time.Time{}, database.ErrWFHDateTooFar
+	}
+	return fromTime, toTime, nil
 }
 
 // reportTodayValidate returns today's date string after the feature-

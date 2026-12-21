@@ -30,18 +30,15 @@
 
 {{if eq .MarkFlashOutcome "ok"}}
 <div class="notification is-success is-light mb-4">
-    <i class="fas fa-check-circle mr-2"></i>
-    Marked <strong>{{.MarkFlashMember}}</strong> as WFH. The dashboard now shows the admin-marked WFH chip in purple-blue.
+    <i class="fas fa-check-circle mr-2"></i> {{.MarkFlashReason}}
 </div>
-{{else if eq .MarkFlashOutcome "unmarked"}}
+{{else if eq .MarkFlashOutcome "cleared"}}
 <div class="notification is-success is-light mb-4">
-    <i class="fas fa-check-circle mr-2"></i>
-    Unmarked the WFH for <strong>{{.MarkFlashMember}}</strong>. The quota slot is freed and the dashboard reflects the new state.
+    <i class="fas fa-undo mr-2"></i> {{.MarkFlashReason}}
 </div>
 {{else if eq .MarkFlashOutcome "already"}}
 <div class="notification is-warning is-light mb-4">
-    <i class="fas fa-exclamation-triangle mr-2"></i>
-    That member is already marked as WFH today. Withdraw the existing mark first if you want to replace it.
+    <i class="fas fa-exclamation-triangle mr-2"></i> {{.MarkFlashReason}}
 </div>
 {{else if eq .MarkFlashOutcome "error"}}
 <div class="notification is-danger is-light mb-4">
@@ -49,11 +46,59 @@
 </div>
 {{end}}
 
+<div class="card mb-4">
+    <header class="card-header">
+        <p class="card-header-title">
+            <i class="fas fa-user-shield mr-2"></i> Set WFH
+        </p>
+    </header>
+    <div class="card-content">
+        <form method="post" action="/admin/wfh/set">
+            <input type="hidden" name="csrf_token" value="{{ csrfToken $ }}">
+            <div class="columns">
+                <div class="column is-half">
+                    <div class="field">
+                        <label class="label" for="wfh-set-member">Member</label>
+                        <div class="control">
+                            <div class="select is-fullwidth">
+                                <select id="wfh-set-member" name="member_id" required>
+                                    <option value="">Choose a member&hellip;</option>
+                                    {{range .Members}}
+                                    <option value="{{.ID}}">{{.Name}}</option>
+                                    {{end}}
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="column">
+                    <div class="field">
+                        <label class="label" for="wfh-set-from">From</label>
+                        <div class="control">
+                            <input id="wfh-set-from" class="input" type="date" name="date_from" value="{{.Today}}">
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label class="label" for="wfh-set-to">To (optional)</label>
+                        <div class="control">
+                            <input id="wfh-set-to" class="input" type="date" name="date_to">
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <p class="is-size-7 has-text-grey mb-3">
+                A single date sets that day. A range sets every working day in it; the weekends and
+                the holidays are skipped, because they are not working days.
+            </p>
+            <button type="submit" class="button is-link">
+                <span class="icon"><i class="fas fa-user-shield"></i></span>
+                <span>Set WFH</span>
+            </button>
+        </form>
+    </div>
+</div>
+
 <div class="mb-4 is-flex is-justify-content-flex-end" style="gap: 0.5rem;">
-    <a href="/admin/wfh/mark" class="button is-link is-light">
-        <span class="icon"><i class="fas fa-user-shield"></i></span>
-        <span>Mark member WFH</span>
-    </a>
     {{if .PurgeEnabled}}
     <a href="/admin/wfh/purge" class="button is-warning is-light">
         <span class="icon"><i class="fas fa-trash-alt"></i></span>
@@ -99,8 +144,8 @@
                         <th scope="row">
                             <strong>{{.MemberName}}</strong>
                             {{if .IsAdminMarked}}
-                            <span class="tag is-link is-light is-small ml-2" title="This row was inserted by an admin via /admin/wfh/mark">
-                                <i class="fas fa-user-shield mr-1"></i> admin mark
+                            <span class="tag is-link is-light is-small ml-2" title="This row was set by an admin via /admin/wfh/set">
+                                <i class="fas fa-user-shield mr-1"></i> admin set
                             </span>
                             {{end}}
                         </th>
@@ -144,26 +189,17 @@
                             {{end}}
                         </td>
                         <td>
-                            {{if and .IsAdminMarked (eq .Status "approved")}}
-                            <form method="post" action="/admin/wfh/{{.ID}}/unmark" style="display:inline"
-                                  data-confirm="Unmark this admin-marked WFH? The row will be deleted and the quota slot freed.">
+                            {{if ne .Status "withdrawn"}}
+                            <form method="post" action="/admin/wfh/clear" style="display:inline"
+                                  data-confirm="Clear the WFH for {{.MemberName}} on {{.Date}}? The member is on-site again and the quota slot is freed.">
                             <input type="hidden" name="csrf_token" value="{{ csrfToken $ }}">
-                                <button type="submit" class="button is-small is-link is-light">
-                                    <span class="icon"><i class="fas fa-user-shield"></i></span>
-                                    <span>Unmark</span>
-                                </button>
-                            </form>
-                            {{else if .CanWithdraw}}
-                            <form method="post" action="/admin/wfh/{{.ID}}/withdraw" style="display:inline"
-                                  data-confirm="Withdraw this approved WFH request?">
-                            <input type="hidden" name="csrf_token" value="{{ csrfToken $ }}">
+                            <input type="hidden" name="member_id" value="{{.MemberID}}">
+                            <input type="hidden" name="date" value="{{.Date}}">
                                 <button type="submit" class="button is-small is-warning is-light">
                                     <span class="icon"><i class="fas fa-undo"></i></span>
-                                    <span>Withdraw</span>
+                                    <span>Clear</span>
                                 </button>
                             </form>
-                            {{else if eq .Status "approved"}}
-                            <span class="tag is-light is-small" title="The WFH day has already passed">Date passed</span>
                             {{end}}
                         </td>
                     </tr>
@@ -176,11 +212,12 @@
 
 <div class="notification is-info is-light mt-4">
     <i class="fas fa-info-circle mr-2"></i>
-    Approved WFH requests can be withdrawn at any time before the scheduled WFH day.
+    Clearing a WFH day puts the member back on site and frees their quota slot. The list shows the
+    last 90 days and the next 90; the member's contractual recurring days are not listed.
 </div>
 {{else}}
 <div class="notification is-info is-light empty-notice">
-    <i class="fas fa-info-circle mr-2"></i> No active WFH requests to manage right now. Past and recurring-WFH rows are hidden from this view; use <a href="/admin/wfh/purge">Purge past periods</a> to clean up the underlying table.
+    <i class="fas fa-info-circle mr-2"></i> No WFH rows in the last 90 days or the next 90. Older rows live in the table until a <a href="/admin/wfh/purge">past period purge</a> removes them.
 </div>
 {{end}}
 {{end}}

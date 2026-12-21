@@ -644,6 +644,39 @@ func (db *DB) MarkAdminWFH(ctx context.Context, id, memberID, date, adminUserID 
 	return err
 }
 
+// SetAdminWFHForDate resurrects an existing WFH row to an approved,
+// admin-marked row. The admin is recording reality, so the day becomes
+// WFH again whatever state the row was in — withdrawn, denied, pending
+// or cancelled. is_recurring is left alone: a recurring row stays a
+// recurring row. The audit fields record the admin who set it.
+//
+// This is the write half of the admin override; the caller decides
+// which row it applies to.
+func (db *DB) SetAdminWFHForDate(ctx context.Context, id, adminUserID string) error {
+	now := time.Now().UTC()
+	_, err := db.queries.SetAdminWFHForDate(ctx, sqlc.SetAdminWFHForDateParams{
+		SettledAt: sql.NullTime{Time: now, Valid: true},
+		MarkedBy:  sql.NullString{String: adminUserID, Valid: adminUserID != ""},
+		MarkedAt:  sql.NullTime{Time: now, Valid: true},
+		ID:        id,
+	})
+	return err
+}
+
+// ClearAdminWFHForDate withdraws a WFH row whatever state it is in —
+// including a dead row (withdrawn, denied, pending) and a
+// picker-assigned one. The ordinary withdraw refuses those; the admin
+// clear overrides them, because the admin is correcting the record.
+//
+// The audit trail keeps who cleared the day and when.
+func (db *DB) ClearAdminWFHForDate(ctx context.Context, id, adminUserID string) error {
+	_, err := db.queries.ClearAdminWFHForDate(ctx, sqlc.ClearAdminWFHForDateParams{
+		WithdrawnBy: sql.NullString{String: adminUserID, Valid: adminUserID != ""},
+		ID:          id,
+	})
+	return err
+}
+
 // IsAdminMarkedWFH returns true if a row with is_admin_marked=1
 // exists for the given (member_id, date). Used by the dashboard
 // presence builder to pick the right chip color.

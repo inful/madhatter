@@ -59,7 +59,7 @@ type WFHRequest struct {
 	// materializer from a member's contractual weekday schedule.
 	IsRecurring bool `json:"is_recurring"`
 	// IsAdminMarked is true when the row was inserted by an admin via
-	// the "Mark WFH" override (wfh.Service.MarkWFH). The chip in the
+	// the admin override (wfh.Service.SetWFHForDate). The chip in the
 	// dashboard renders in a distinct color so the team can see at a
 	// glance which days were admin-asserted rather than requested.
 	IsAdminMarked bool       `json:"is_admin_marked"`

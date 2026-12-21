@@ -19,15 +19,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// seedAdminUser inserts a user row that the admin-marked WFH
-// rows can reference via the marked_by foreign key. The seed
-// inserts directly via SQL to set is_active=1 (CreateUser is the
-// pending path that always sets is_active=0) and the user id is
-// whatever the caller asks for. Returns the user id.
-func seedAdminUser(t *testing.T, ctx context.Context, db *database.DB, id, name, email string) string {
+// seedAdminUser inserts a user row that the admin-set WFH rows can
+// reference via the marked_by foreign key. The seed inserts directly
+// via SQL to set is_active=1 (CreateUser is the pending path that
+// always sets is_active=0) and the user id is whatever the caller
+// asks for. Returns the user id.
+func seedAdminUser(t *testing.T, ctx context.Context, db *database.DB, id, email string) string {
 	t.Helper()
 	_, err := db.ExecContext(ctx, `INSERT INTO users (id, email, name, provider, provider_id, is_admin, is_active) VALUES (?, ?, ?, ?, ?, 1, 1)`,
-		id, email, name, "test", id)
+		id, email, "Admin", "test", id)
 	require.NoError(t, err)
 	return id
 }
@@ -1245,12 +1245,28 @@ func TestReportToday_HolidayFails(t *testing.T) {
 	assert.Empty(t, got.ID)
 }
 
-// TestMarkWFH_CreatesAdminMarkedRow is the happy path: an admin marks
-// a member as WFH for today, the row is created with is_admin_marked=1
-// and the audit columns (marked_by, marked_at) populated. The mark
-// is approved so every downstream query (quota, floor, ICS, dashboard
-// presence) picks it up unchanged.
-func TestMarkWFH_CreatesAdminMarkedRow(t *testing.T) {
+// seedWFHRow inserts a WFH row in a given state directly via SQL.
+//
+// The admin override has to cope with rows the request path cannot
+// produce — denied, withdrawn, recurring — so the fixture writes the
+// rows itself instead of going through the code under test.
+func seedWFHRow(t *testing.T, ctx context.Context, db *database.DB, id, memberID, date, status string, recurring bool) {
+	t.Helper()
+
+	rec := 0
+	if recurring {
+		rec = 1
+	}
+	_, err := db.ExecContext(ctx,
+		`INSERT INTO wfh_requests (id, member_id, date, status, is_recurring, origin) VALUES (?, ?, ?, ?, ?, 'ad_hoc')`,
+		id, memberID, date, status, rec)
+	require.NoError(t, err)
+}
+
+// TestSetWFHForDate_CreatesAdminMarkedRow is the happy path: an admin
+// sets a member's WFH for a date that has no row. The row is created
+// approved and admin-marked, and the audit columns carry the admin.
+func TestSetWFHForDate_CreatesAdminMarkedRow(t *testing.T) {
 	ctx := context.Background()
 	db, cleanup := setupWFHTestDB(t)
 	defer cleanup()
@@ -1259,29 +1275,19 @@ func TestMarkWFH_CreatesAdminMarkedRow(t *testing.T) {
 	notifier := &recordingNotifier{}
 	svc.SetNotifier(notifier)
 
-	// Saturday-flake fix: MarkWFH is today-only — the production
-	// handler rejects any date that doesn't equal today. On a
-	// Saturday the test computes today as Monday via
-	// NextBusinessDay, but the system compares against Saturday
-	// wall-clock today. Skip on weekends.
-	if now := time.Now().UTC().Weekday(); now == time.Saturday || now == time.Sunday {
-		t.Skip("MarkWFH is today-only; test requires today to be a business day")
-	}
-
-	today := testutil.NextBusinessDay(time.Now().UTC())
-	todayStr := today.Format("2006-01-02")
-
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
 	const adminID = "admin-1"
 	const adminName = "Admin"
-	seedAdminUser(t, ctx, db, adminID, adminName, adminName+"@example.com")
+	seedAdminUser(t, ctx, db, adminID, adminName+"@example.com")
 
-	got, err := svc.MarkWFH(ctx, aliceID, todayStr, adminID, adminName)
+	got, err := svc.SetWFHForDate(ctx, aliceID, "2026-03-02", adminID, adminName)
 	require.NoError(t, err)
 	assert.Equal(t, database.WFHStatusApproved, got.Status)
-	assert.True(t, got.IsAdminMarked, "MarkWFH must set IsAdminMarked=true")
+	assert.True(t, got.IsAdminMarked, "the set must mark the row as an admin override")
+	assert.Equal(t, "ad_hoc", got.Origin,
+		"an admin-set day is the member's own day, so it counts towards their quota")
 	require.NotNil(t, got.MarkedBy, "MarkedBy must be set so the audit trail is complete")
 	assert.Equal(t, adminID, *got.MarkedBy)
 	require.NotNil(t, got.MarkedAt, "MarkedAt must be set so the audit trail is complete")
@@ -1293,23 +1299,143 @@ func TestMarkWFH_CreatesAdminMarkedRow(t *testing.T) {
 	require.NotNil(t, reread.MarkedBy)
 	assert.Equal(t, adminID, *reread.MarkedBy)
 	assert.Equal(t, aliceID, reread.MemberID)
-	assert.Equal(t, todayStr, reread.Date)
+	assert.Equal(t, "2026-03-02", reread.Date)
 
 	// The notification fires with the admin's name as the actor.
 	require.Len(t, notifier.events, 1)
 	assert.Equal(t, aliceID, notifier.events[0].MemberID)
-	assert.Equal(t, todayStr, notifier.events[0].Date)
+	assert.Equal(t, "2026-03-02", notifier.events[0].Date)
 	assert.Equal(t, adminName, notifier.events[0].ActorName)
 	assert.Equal(t, database.WFHStatusApproved, notifier.events[0].NewStatus)
 }
 
-// TestMarkWFH_AllowedWhenQuotaExhausted pins the override: the mark
-// must succeed even when the member is at the WFH_MAX_DAYS_PER_PERIOD
-// quota. The admin is taking responsibility; the safety rail does
-// not block. The mark is still counted in the quota (so the
-// dashboard shows the actual state), and the quota display surfaces
-// the overage via the new OverQuotaBy field.
-func TestMarkWFH_AllowedWhenQuotaExhausted(t *testing.T) {
+// TestSetWFHForDate_ResurrectsDeadRow pins the resurrection: a row in
+// any state other than approved becomes an approved, admin-marked row
+// with the old withdrawal trail cleared.
+func TestSetWFHForDate_ResurrectsDeadRow(t *testing.T) {
+	for _, status := range []string{
+		database.WFHStatusWithdrawn,
+		database.WFHStatusDenied,
+		database.WFHStatusPending,
+		database.WFHStatusCancelled,
+	} {
+		t.Run(status, func(t *testing.T) {
+			ctx := context.Background()
+			db, cleanup := setupWFHTestDB(t)
+			defer cleanup()
+
+			svc := NewService(db, testConfig())
+			aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+			require.NoError(t, err)
+			seedWFHRow(t, ctx, db, "row-1", aliceID, "2026-03-02", status, false)
+
+			adminID := seedAdminUser(t, ctx, db, "admin-1", "admin@example.com")
+			got, err := svc.SetWFHForDate(ctx, aliceID, "2026-03-02", adminID, "Admin")
+			require.NoError(t, err)
+			assert.Equal(t, database.WFHStatusApproved, got.Status)
+			assert.True(t, got.IsAdminMarked)
+			assert.Equal(t, "ad_hoc", got.Origin)
+			assert.Nil(t, got.WithdrawnBy, "the old withdrawal trail must be cleared")
+			assert.Nil(t, got.WithdrawnAt)
+
+			reread, err := db.GetWFHRequestByID(ctx, got.ID)
+			require.NoError(t, err)
+			assert.Equal(t, database.WFHStatusApproved, reread.Status)
+			assert.Nil(t, reread.WithdrawnBy)
+			require.NotNil(t, reread.MarkedBy)
+			assert.Equal(t, adminID, *reread.MarkedBy)
+		})
+	}
+}
+
+// TestSetWFHForDate_KeepsRecurringFlag pins the contract: the
+// recurring flag survives, because the member's contract still holds
+// that weekday. The admin's set puts the day back without rewriting
+// the contract.
+func TestSetWFHForDate_KeepsRecurringFlag(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	svc := NewService(db, testConfig())
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	seedWFHRow(t, ctx, db, "rec-1", aliceID, "2026-03-02", database.WFHStatusWithdrawn, true)
+
+	adminID := seedAdminUser(t, ctx, db, "admin-1", "admin@example.com")
+	got, err := svc.SetWFHForDate(ctx, aliceID, "2026-03-02", adminID, "Admin")
+	require.NoError(t, err)
+	assert.Equal(t, database.WFHStatusApproved, got.Status)
+	assert.True(t, got.IsRecurring, "the recurring flag must survive the admin's set")
+}
+
+// TestSetWFHForDate_DuplicateOverApprovedRow pins the one state the
+// set refuses: the day is already WFH. The UI says "already set".
+func TestSetWFHForDate_DuplicateOverApprovedRow(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	svc := NewService(db, testConfig())
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	seedWFHRow(t, ctx, db, "row-1", aliceID, "2026-03-02", database.WFHStatusApproved, false)
+
+	adminID := seedAdminUser(t, ctx, db, "admin-1", "admin@example.com")
+	_, err = svc.SetWFHForDate(ctx, aliceID, "2026-03-02", adminID, "Admin")
+	require.ErrorIs(t, err, database.ErrWFHDuplicateRequest,
+		"a day that is already WFH must surface as a duplicate")
+}
+
+// TestSetWFHForDate_RefusesNonWorkingDays pins the days that carry no
+// work: a weekend, a holiday and a malformed date. There is no
+// working day to record, so the set is refused.
+func TestSetWFHForDate_RefusesNonWorkingDays(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	db.SetHolidayChecker(func(d time.Time) bool {
+		return d.Format("2006-01-02") == "2026-03-04"
+	})
+	t.Cleanup(func() { db.SetHolidayChecker(nil) })
+
+	svc := NewService(db, testConfig())
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	adminID := seedAdminUser(t, ctx, db, "admin-1", "admin@example.com")
+
+	_, err = svc.SetWFHForDate(ctx, aliceID, "2026-03-07", adminID, "Admin")
+	require.ErrorIs(t, err, database.ErrWFHOnWeekend, "2026-03-07 is a Saturday")
+
+	_, err = svc.SetWFHForDate(ctx, aliceID, "2026-03-04", adminID, "Admin")
+	require.ErrorIs(t, err, database.ErrWFHOnHoliday, "2026-03-04 is a holiday")
+
+	_, err = svc.SetWFHForDate(ctx, aliceID, "not-a-date", adminID, "Admin")
+	require.ErrorIs(t, err, database.ErrWFHInvalidDate)
+}
+
+// TestSetWFHForDate_UnknownMember pins the member check: a member id
+// that does not exist is refused, so a stale dropdown entry cannot
+// write a row.
+func TestSetWFHForDate_UnknownMember(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	svc := NewService(db, testConfig())
+	adminID := seedAdminUser(t, ctx, db, "admin-1", "admin@example.com")
+
+	_, err := svc.SetWFHForDate(ctx, "no-such-member", "2026-03-02", adminID, "Admin")
+	require.ErrorIs(t, err, database.ErrWFHMemberNotFound)
+}
+
+// TestSetWFHForDate_QuotaNotConsulted pins the override: the quota is
+// the member's own entitlement, checked where the member asks for
+// something. An admin recording reality is not a member asking, so the
+// set succeeds even at the quota — and the day still counts
+// afterwards, so the quota shows the truth.
+func TestSetWFHForDate_QuotaNotConsulted(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := context.Background()
 		db, cleanup := setupWFHTestDB(t)
@@ -1320,9 +1446,7 @@ func TestMarkWFH_AllowedWhenQuotaExhausted(t *testing.T) {
 		svc := NewService(db, cfg)
 
 		// A Monday, and the first day of a quota period, so the two
-		// rows below count in the period the mark lands in — the quota
-		// counts a member's days per period, and the period no longer
-		// depends on the day the suite runs on.
+		// rows below count in the period the set lands in.
 		testutil.PinClock(t, time.Date(2026, 3, 2, 9, 0, 0, 0, time.Local))
 		const todayStr = "2026-03-02"
 
@@ -1339,127 +1463,52 @@ func TestMarkWFH_AllowedWhenQuotaExhausted(t *testing.T) {
 			require.NoError(t, insertErr)
 		}
 
-		// Sanity: Alice is at 2/2 before the mark.
+		// Sanity: Alice is at 2/2 before the set.
 		pre, err := svc.GetQuotaStatus(ctx, aliceID)
 		require.NoError(t, err)
 		assert.Equal(t, 2, pre.Used)
-		assert.Equal(t, 0, pre.OverQuotaBy)
 
-		// Mark Alice for today. This would normally fail with
-		// ErrWFHQuotaExhausted; the override path must succeed.
-		adminID := seedAdminUser(t, ctx, db, "admin-1", "Admin", "admin@example.com")
-		got, err := svc.MarkWFH(ctx, aliceID, todayStr, adminID, "Admin")
-		require.NoError(t, err, "MarkWFH must succeed even when the quota is exhausted — it is an admin override")
+		adminID := seedAdminUser(t, ctx, db, "admin-1", "admin@example.com")
+		got, err := svc.SetWFHForDate(ctx, aliceID, todayStr, adminID, "Admin")
+		require.NoError(t, err, "the admin's set must succeed even when the quota is exhausted")
 		assert.True(t, got.IsAdminMarked)
 
 		// The quota display shows the overage.
 		post, err := svc.GetQuotaStatus(ctx, aliceID)
 		require.NoError(t, err)
-		assert.Equal(t, 3, post.Used, "the mark counts toward the quota")
+		assert.Equal(t, 3, post.Used, "the set counts toward the quota")
 		assert.Equal(t, 1, post.OverQuotaBy, "the dashboard surfaces the overage")
 	})
 }
 
-// TestMarkWFH_AllowedWhenFloorWouldBeViolated pins the second
-// override: marking every active member as WFH today drops the
-// on-site count to 0, below the floor. The mark must still succeed.
-// This is the over-the-floor override: a normal ReportToday would
-// be denied at settlement time, but the admin's mark bypasses the
-// check entirely.
-func TestMarkWFH_AllowedWhenFloorWouldBeViolated(t *testing.T) {
+// TestSetWFHForRange_SkipsWeekendsAndHolidays pins the traveling
+// employee: a range covers the working days only. The weekend inside
+// the range is not a mistake — a trip spans it — and a holiday is not
+// a working day either.
+func TestSetWFHForRange_SkipsWeekendsAndHolidays(t *testing.T) {
 	ctx := context.Background()
 	db, cleanup := setupWFHTestDB(t)
 	defer cleanup()
 
-	cfg := testConfig()
-	cfg.MinOnsitePercentage = 50
-	cfg.MinOnsiteAbsolute = 1
-	svc := NewService(db, cfg)
-
-	// Saturday-flake fix: see TestMarkWFH_CreatesAdminMarkedRow.
-	if now := time.Now().UTC().Weekday(); now == time.Saturday || now == time.Sunday {
-		t.Skip("MarkWFH is today-only; test requires today to be a business day")
-	}
-
-	today := testutil.NextBusinessDay(time.Now().UTC())
-	todayStr := today.Format("2006-01-02")
-
-	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
-	require.NoError(t, err)
-	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
-	require.NoError(t, err)
-	carolID, err := db.AddTeamMember(ctx, "Carol", "carol@example.com", nil)
-	require.NoError(t, err)
-
-	adminID := seedAdminUser(t, ctx, db, "admin-1", "Admin", "admin@example.com")
-
-	// Mark every active member. Three WFH rows, zero on-site,
-	// which is below the floor of max(50% of 3 = 2, 1) = 2.
-	for _, id := range []string{aliceID, bobID, carolID} {
-		got, markErr := svc.MarkWFH(ctx, id, todayStr, adminID, "Admin")
-		require.NoError(t, markErr, "MarkWFH must succeed even when the floor would be violated")
-		assert.True(t, got.IsAdminMarked)
-	}
-
-	// The dashboard sees all three as WFH today (the mark counts
-	// in the math), so the on-site count is 0 and the floor
-	// would be violated — but the override is already recorded.
-	approved, err := db.GetWFHRequestsByDateAndStatus(ctx, todayStr, database.WFHStatusApproved)
-	require.NoError(t, err)
-	assert.Len(t, approved, 3)
-}
-
-// TestMarkWFH_DuplicateReturnsExisting pins idempotency: a second
-// mark for the same (member, date) does not create a second row.
-// The service translates the UNIQUE-constraint error into
-// ErrWFHDuplicateRequest so the handler can render an "already
-// marked" flash instead of a 500.
-func TestMarkWFH_DuplicateReturnsExisting(t *testing.T) {
-	ctx := context.Background()
-	db, cleanup := setupWFHTestDB(t)
-	defer cleanup()
+	db.SetHolidayChecker(func(d time.Time) bool {
+		return d.Format("2006-01-02") == "2026-03-04"
+	})
+	t.Cleanup(func() { db.SetHolidayChecker(nil) })
 
 	svc := NewService(db, testConfig())
-
-	// Saturday-flake fix: see TestMarkWFH_CreatesAdminMarkedRow.
-	if now := time.Now().UTC().Weekday(); now == time.Saturday || now == time.Sunday {
-		t.Skip("MarkWFH is today-only; test requires today to be a business day")
-	}
-
-	today := testutil.NextBusinessDay(time.Now().UTC())
-	todayStr := today.Format("2006-01-02")
-
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
+	adminID := seedAdminUser(t, ctx, db, "admin-1", "admin@example.com")
 
-	adminID := seedAdminUser(t, ctx, db, "admin-1", "Admin", "admin@example.com")
-	seedAdminUser(t, ctx, db, "admin-2", "Other Admin", "admin2@example.com")
-
-	first, err := svc.MarkWFH(ctx, aliceID, todayStr, adminID, "Admin")
+	// Monday to Sunday: five working days, minus the holiday.
+	set, err := svc.SetWFHForRange(ctx, aliceID, "2026-03-02", "2026-03-08", adminID, "Admin")
 	require.NoError(t, err)
-
-	_, err = svc.MarkWFH(ctx, aliceID, todayStr, "admin-2", "Other Admin")
-	require.ErrorIs(t, err, database.ErrWFHDuplicateRequest,
-		"second mark for the same (member, date) must surface as a duplicate")
-
-	// No second row was created.
-	rows, err := db.GetWFHRequestsByDate(ctx, todayStr)
-	require.NoError(t, err)
-	var count int
-	for _, r := range rows {
-		if r.MemberID == aliceID {
-			count++
-		}
-	}
-	assert.Equal(t, 1, count, "exactly one row should exist for (alice, today)")
-	_ = first
+	assert.Equal(t, []string{"2026-03-02", "2026-03-03", "2026-03-05", "2026-03-06"}, set)
 }
 
-// TestMarkWFH_RejectsNonTodayDate pins the today-only scope: a
-// crafted body asking for a future or past date is rejected at the
-// service layer. The form hides the date input but the service is
-// the authoritative gate.
-func TestMarkWFH_RejectsNonTodayDate(t *testing.T) {
+// TestSetWFHForRange_SingleDayIsTheSingleDayPath pins that a range of
+// one day behaves like the single-day set.
+func TestSetWFHForRange_SingleDayIsTheSingleDayPath(t *testing.T) {
 	ctx := context.Background()
 	db, cleanup := setupWFHTestDB(t)
 	defer cleanup()
@@ -1467,82 +1516,142 @@ func TestMarkWFH_RejectsNonTodayDate(t *testing.T) {
 	svc := NewService(db, testConfig())
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
+	adminID := seedAdminUser(t, ctx, db, "admin-1", "admin@example.com")
 
-	tomorrow := time.Now().UTC().AddDate(0, 0, 1).Format("2006-01-02")
-	_, err = svc.MarkWFH(ctx, aliceID, tomorrow, "admin-1", "Admin")
-	require.ErrorIs(t, err, database.ErrWFHInvalidDate,
-		"MarkWFH must refuse a non-today date")
-}
-
-// TestMarkWFH_RejectsHoliday ensures the holiday gate fires for
-// the mark path too — a holiday is a non-working day and the
-// override should not plant a phantom WFH row on it.
-func TestMarkWFH_RejectsHoliday(t *testing.T) {
-	ctx := context.Background()
-	db, cleanup := setupWFHTestDB(t)
-	defer cleanup()
-
-	// Saturday-flake fix: see TestMarkWFH_CreatesAdminMarkedRow.
-	if now := time.Now().UTC().Weekday(); now == time.Saturday || now == time.Sunday {
-		t.Skip("MarkWFH is today-only; test requires today to be a business day")
-	}
-
-	today := testutil.NextBusinessDay(time.Now().UTC())
-	todayStr := today.Format("2006-01-02")
-	db.SetHolidayChecker(func(d time.Time) bool { return d.Equal(today) })
-
-	svc := NewService(db, testConfig())
-	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	set, err := svc.SetWFHForRange(ctx, aliceID, "2026-03-02", "2026-03-02", adminID, "Admin")
 	require.NoError(t, err)
+	assert.Equal(t, []string{"2026-03-02"}, set)
 
-	_, err = svc.MarkWFH(ctx, aliceID, todayStr, "admin-1", "Admin")
-	require.ErrorIs(t, err, database.ErrWFHOnHoliday,
-		"MarkWFH must refuse today when today is a holiday")
+	row, err := db.GetWFHRequestByMemberAndDate(ctx, aliceID, "2026-03-02")
+	require.NoError(t, err)
+	assert.Equal(t, database.WFHStatusApproved, row.Status)
+	assert.True(t, row.IsAdminMarked)
 }
 
-// TestWithdrawAdminMark_RefundsQuota verifies the unmark path:
-// deleting the admin-marked row frees the quota slot, so a
-// subsequent quota check returns the pre-mark count.
-func TestWithdrawAdminMark_RefundsQuota(t *testing.T) {
+// TestSetWFHForRange_RefusesBadRanges pins the range guards: a
+// reversed range and a range longer than the admin horizon are
+// refused, so a typo in the "from" field cannot create a year of rows.
+func TestSetWFHForRange_RefusesBadRanges(t *testing.T) {
 	ctx := context.Background()
 	db, cleanup := setupWFHTestDB(t)
 	defer cleanup()
 
 	svc := NewService(db, testConfig())
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	adminID := seedAdminUser(t, ctx, db, "admin-1", "admin@example.com")
 
-	// Saturday-flake fix: see TestMarkWFH_CreatesAdminMarkedRow.
-	if now := time.Now().UTC().Weekday(); now == time.Saturday || now == time.Sunday {
-		t.Skip("MarkWFH is today-only; test requires today to be a business day")
-	}
+	_, err = svc.SetWFHForRange(ctx, aliceID, "2026-03-08", "2026-03-02", adminID, "Admin")
+	require.ErrorIs(t, err, database.ErrWFHInvalidDate, "a reversed range must be refused")
 
-	today := testutil.NextBusinessDay(time.Now().UTC())
-	todayStr := today.Format("2006-01-02")
+	_, err = svc.SetWFHForRange(ctx, aliceID, "2026-03-02", "2026-12-31", adminID, "Admin")
+	require.ErrorIs(t, err, database.ErrWFHDateTooFar, "a range longer than 90 days must be refused")
+}
+
+// TestClearWFHForDate_WithdrawsAndRecordsTheActor is the admin's undo:
+// the day goes back to on-site and the audit trail says who did it.
+func TestClearWFHForDate_WithdrawsAndRecordsTheActor(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	svc := NewService(db, testConfig())
+	notifier := &recordingNotifier{}
+	svc.SetNotifier(notifier)
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
+	adminID := seedAdminUser(t, ctx, db, "admin-1", "admin@example.com")
 
-	adminID := seedAdminUser(t, ctx, db, "admin-1", "Admin", "admin@example.com")
-
-	// Mark Alice.
-	mark, err := svc.MarkWFH(ctx, aliceID, todayStr, adminID, "Admin")
+	_, err = svc.SetWFHForDate(ctx, aliceID, "2026-03-02", adminID, "Admin")
 	require.NoError(t, err)
 
-	// Quota is 1/2 after the mark.
-	post, err := svc.GetQuotaStatus(ctx, aliceID)
+	cleared, err := svc.ClearWFHForDate(ctx, aliceID, "2026-03-02", adminID, "Admin")
 	require.NoError(t, err)
-	assert.Equal(t, 1, post.Used)
-	assert.Equal(t, 0, post.OverQuotaBy)
+	assert.Equal(t, database.WFHStatusWithdrawn, cleared.Status)
+	require.NotNil(t, cleared.WithdrawnBy, "the clear must record who did it")
+	assert.Equal(t, adminID, *cleared.WithdrawnBy)
+	require.NotNil(t, cleared.WithdrawnAt)
 
-	// Unmark via the standard withdraw path. This is the same
-	// storage path admin-withdraw uses, so the audit trail
-	// (withdrawn_by, withdrawn_at) is preserved and the row
-	// disappears — freeing the quota slot.
-	require.NoError(t, db.WithdrawWFHRequest(ctx, mark.ID, adminID))
+	// The member is told, with the admin's name as the actor.
+	require.Len(t, notifier.events, 2)
+	assert.Equal(t, database.WFHStatusWithdrawn, notifier.events[1].NewStatus)
+	assert.Equal(t, "Admin", notifier.events[1].ActorName)
+}
 
-	final, err := svc.GetQuotaStatus(ctx, aliceID)
+// TestClearWFHForDate_NoRow pins the not-found case: there is nothing
+// to clear on a day with no row.
+func TestClearWFHForDate_NoRow(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	svc := NewService(db, testConfig())
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
-	assert.Equal(t, 0, final.Used, "withdrawing the mark must free the quota slot")
-	assert.Equal(t, 0, final.OverQuotaBy)
+	adminID := seedAdminUser(t, ctx, db, "admin-1", "admin@example.com")
+
+	_, err = svc.ClearWFHForDate(ctx, aliceID, "2026-03-02", adminID, "Admin")
+	require.ErrorIs(t, err, database.ErrWFHNotFound)
+}
+
+// TestClearWFHForDate_ClearsDeadRow pins that clear reaches the rows
+// the ordinary withdraw refuses: a dead row (denied, withdrawn,
+// pending). The admin is correcting the record.
+func TestClearWFHForDate_ClearsDeadRow(t *testing.T) {
+	for _, status := range []string{
+		database.WFHStatusDenied,
+		database.WFHStatusWithdrawn,
+		database.WFHStatusPending,
+	} {
+		t.Run(status, func(t *testing.T) {
+			ctx := context.Background()
+			db, cleanup := setupWFHTestDB(t)
+			defer cleanup()
+
+			svc := NewService(db, testConfig())
+			aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+			require.NoError(t, err)
+			seedWFHRow(t, ctx, db, "row-1", aliceID, "2026-03-03", status, false)
+
+			adminID := seedAdminUser(t, ctx, db, "admin-1", "admin@example.com")
+			got, err := svc.ClearWFHForDate(ctx, aliceID, "2026-03-03", adminID, "Admin")
+			require.NoError(t, err, "clear must reach the dead rows")
+			assert.Equal(t, database.WFHStatusWithdrawn, got.Status)
+		})
+	}
+}
+
+// TestClearWFHForDate_FreesTheQuotaSlot pins the quota effect: the
+// withdrawn row no longer counts, so the member has the slot back.
+func TestClearWFHForDate_FreesTheQuotaSlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		db, cleanup := setupWFHTestDB(t)
+		t.Cleanup(cleanup)
+
+		svc := NewService(db, testConfig())
+		testutil.PinClock(t, time.Date(2026, 3, 2, 9, 0, 0, 0, time.Local))
+
+		aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+		require.NoError(t, err)
+		adminID := seedAdminUser(t, ctx, db, "admin-1", "admin@example.com")
+
+		_, err = svc.SetWFHForDate(ctx, aliceID, "2026-03-02", adminID, "Admin")
+		require.NoError(t, err)
+
+		used, err := svc.GetQuotaStatus(ctx, aliceID)
+		require.NoError(t, err)
+		assert.Equal(t, 1, used.Used)
+
+		_, err = svc.ClearWFHForDate(ctx, aliceID, "2026-03-02", adminID, "Admin")
+		require.NoError(t, err)
+
+		final, err := svc.GetQuotaStatus(ctx, aliceID)
+		require.NoError(t, err)
+		assert.Equal(t, 0, final.Used, "clearing the day must free the quota slot")
+		assert.Equal(t, 0, final.OverQuotaBy)
+	})
 }
 
 // TestQuotaStatus_ReportsOverQuotaBy pins the new OverQuotaBy

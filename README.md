@@ -556,7 +556,7 @@ The full route table is in [`internal/web/routes.go`](internal/web/routes.go) â€
 - `/schedule/generate` - regenerate the schedule
 - `/admin/database/backup`, `/admin/database/restore` - database backup and restore
 - `/calendar/subscriptions`, `/calendar/subscriptions/cleanup` - manage all subscriptions
-- `/admin/wfh`, `/admin/wfh/{id}/{withdraw,reassign,unmark}`, `/admin/wfh/{settle,purge,mark}` - WFH admin and lifecycle
+- `/admin/wfh`, `/admin/wfh/{id}/reassign`, `/admin/wfh/{set,clear,settle,purge}` - WFH admin and lifecycle
 - `/swaps/{id}/delete` - admin-delete a swap
 
 ### Features
@@ -565,6 +565,7 @@ The full route table is in [`internal/web/routes.go`](internal/web/routes.go) â€
 - **Leave Reporting**: Unified leave types with automatic cover assignment
 - **Schedule Generation**: Dual-mode (fill gaps vs. regenerate)
 - **Calendar Subscriptions**: Copy button with clipboard API and visual notifications
+- **WFH Admin Override**: An admin can set a member's WFH for a date or for a range of dates (`POST /admin/wfh/set`), and clear it again (`POST /admin/wfh/clear`), whatever state the row is in. The set bypasses the quota and the on-site floor, and the days it sets survive a leave approval. The admin list on `/admin/wfh` shows the last 90 days and the next 90 in every state, minus the member's contractual recurring days.
 
 ## CLI Commands
 

@@ -206,7 +206,7 @@ func TestWithdrawAssignedWFH_ReturnsErrWFHAssigned(t *testing.T) {
 	future := time.Now().UTC().AddDate(0, 0, 5).Format("2006-01-02")
 
 	// Insert an assigned row directly via ExecContext. The
-	// public API (Service.MarkWFH / picker) is what writes
+	// public API (Service.SetWFHForDate / picker) is what writes
 	// these in production; for the test we exercise the
 	// storage layer directly so the gate is the only
 	// thing under test.

@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
-	"github.com/inful/madhatter/internal/notify"
+	"github.com/inful/madhatter/internal/database/sqlc"
 	"github.com/inful/madhatter/internal/wfh"
 )
 
@@ -512,7 +514,9 @@ func (h *Handler) handleWFHAdminPage(w http.ResponseWriter, r *http.Request) {
 	data := h.wfhBaseData(r, "wfh_manage")
 	applyPurgeFlash(data, r)
 	applyMarkFlash(data, r)
-	data["Requests"] = h.loadAdminActionableWFH(ctx)
+	data["Requests"] = h.loadAdminWFHWindow(ctx)
+	data["Members"] = h.adminWFHMemberOptions(ctx)
+	data["Today"] = time.Now().UTC().Format("2006-01-02")
 
 	if h.wfhService != nil {
 		data["PurgeEnabled"] = h.wfhService.IsPurgeEnabled()
@@ -542,42 +546,45 @@ func applyPurgeFlash(data map[string]any, r *http.Request) {
 	data["PurgeFlashCutoff"] = f.Cutoff
 }
 
-// loadAdminActionableWFH fetches every WFH request, filters to the
-// rows an admin can act on (future or current dates, ad-hoc only),
-// and enriches with member names. Extracted from handleWFHAdminPage
-// so that single function doesn't carry the full complexity budget.
-func (h *Handler) loadAdminActionableWFH(ctx context.Context) []enrichedWFHRequest {
-	all, err := h.db.GetAllWFHRequests(ctx)
+// adminWFHWindowDays is how far the admin list reaches in each
+// direction: the last 90 days and the next 90. A dead row left behind
+// by an older version sits inside that window, and the read stays
+// bounded instead of "every row ever".
+const adminWFHWindowDays = 90
+
+// loadAdminWFHWindow fetches the WFH rows in the admin window and
+// enriches them with the member names. Extracted from
+// handleWFHAdminPage so that single function doesn't carry the full
+// complexity budget.
+func (h *Handler) loadAdminWFHWindow(ctx context.Context) []enrichedWFHRequest {
+	today := time.Now().UTC()
+	start := today.AddDate(0, 0, -adminWFHWindowDays).Format("2006-01-02")
+	end := today.AddDate(0, 0, adminWFHWindowDays).Format("2006-01-02")
+
+	rows, err := h.db.GetWFHRequestsByDateRange(ctx, start, end)
 	if err != nil {
-		// Caller (handleWFHAdminPage) maps this to a 500 via
-		// ExecuteTemplate's error path; we surface as an empty list
-		// rather than panic so the page can still render an
-		// empty-state for the admin.
+		// Surface as an empty list rather than panic so the page can
+		// still render an empty-state for the admin.
 		return nil
 	}
 
-	filtered := filterAdminActionable(all)
-	// enrichWFHRequests sets the CanWithdraw flag the template
-	// needs to decide whether to render the "Withdraw" button.
-	enriched := enrichWFHRequests(filtered, h.wfhService)
+	enriched := enrichWFHRequests(filterAdminWindow(rows), h.wfhService)
 	for i := range enriched {
 		enrichWithMemberName(ctx, h.db, &enriched[i].WFHRequest)
 	}
 	return enriched
 }
 
-// filterAdminActionable drops past dates and recurring-WFH rows.
-// Date strings sort lexicographically the same as chronologically
-// in YYYY-MM-DD format, so a string compare is sufficient.
-func filterAdminActionable(requests []database.WFHRequest) []database.WFHRequest {
-	today := time.Now().UTC().Format("2006-01-02")
+// filterAdminWindow drops the healthy recurring rows: the member's
+// contractual days, which the team page owns. Every other row in the
+// window is shown whatever its state — the dead rows (withdrawn,
+// denied, pending) are exactly what the admin needs to find, and a
+// dead recurring row is the most likely one of them.
+func filterAdminWindow(requests []database.WFHRequest) []database.WFHRequest {
 	out := requests[:0:0]
 	for i := range requests {
 		r := &requests[i]
-		if r.Date < today {
-			continue
-		}
-		if r.IsRecurring {
+		if r.IsRecurring && r.Status == database.WFHStatusApproved {
 			continue
 		}
 		out = append(out, *r)
@@ -604,40 +611,6 @@ func enrichWithMemberName(ctx context.Context, db *database.DB, req *database.WF
 	req.MemberName = m.Name
 }
 
-// handleWFHAdminWithdraw handles the admin withdrawal of an approved WFH request.
-func (h *Handler) handleWFHAdminWithdraw(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	id := chi.URLParam(r, "id")
-
-	user := mustGetUser(ctx)
-
-	// Load the request before withdrawal so the notifier has the
-	// member_id and date. After the UPDATE, the request is still
-	// readable but its status is already 'withdrawn'.
-	req, err := h.db.GetWFHRequestByID(ctx, id)
-	if err != nil {
-		http.Error(w, wfhWebErrorMessage(err), http.StatusBadRequest)
-		return
-	}
-
-	if err := h.db.WithdrawWFHRequest(ctx, id, user.UserID); err != nil {
-		http.Error(w, wfhWebErrorMessage(err), http.StatusBadRequest)
-		return
-	}
-
-	h.notifierOrNil().WFHStateChanged(ctx, notify.WFHEvent{
-		RequestID:  req.ID,
-		MemberID:   req.MemberID,
-		MemberName: h.memberName(ctx, req.MemberID),
-		Date:       req.Date,
-		OldStatus:  database.WFHStatusApproved,
-		NewStatus:  database.WFHStatusWithdrawn,
-		ActorName:  user.Name,
-	})
-
-	http.Redirect(w, r, "/admin/wfh", http.StatusSeeOther)
-}
-
 // handleWFHAdminSettle triggers a manual settlement run.
 func (h *Handler) handleWFHAdminSettle(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -655,79 +628,158 @@ func (h *Handler) handleWFHAdminSettle(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin/wfh", http.StatusSeeOther)
 }
 
-// handleAdminMarkWFHPage renders the GET form for the "Mark member
-// as WFH" admin action. Lists active team members (excluding the
-// current admin — admins don't typically mark themselves) and locks
-// the date to today. Both fields are required on submit; the date
-// is hidden because the override is today-only.
-func (h *Handler) handleAdminMarkWFHPage(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	data := h.wfhBaseData(r, "wfh_mark")
-	applyMarkFlash(data, r)
-
-	currentUser := mustGetUser(ctx)
-	currentMemberID := h.resolveMemberID(ctx, currentUser.Email)
-
-	members, err := h.db.GetActiveTeamMembers(ctx)
-	if err != nil {
-		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
-		return
-	}
-	type memberOption struct {
-		ID   string
-		Name string
-	}
-	options := make([]memberOption, 0, len(members))
-	for _, m := range members {
-		if m.ID == currentMemberID {
-			continue
-		}
-		options = append(options, memberOption{ID: m.ID, Name: m.Name})
-	}
-	data["Members"] = options
-	data["Today"] = time.Now().UTC().Format("2006-01-02")
-
-	if err := h.tmpl.ExecuteTemplate(w, "wfh_mark.html", data); err != nil {
-		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
-	}
+// wfhMemberOption is one entry of the set form's member dropdown.
+type wfhMemberOption struct {
+	ID   string
+	Name string
 }
 
-// applyMarkFlash copies the post-mark outcome from the query
-// string into the template data so the form can render a one-time
-// confirmation banner. The query string carries two fields:
-//   - wfh_marked=ok|error|already|unmarked
-//   - member=<name>  (on success, the member the admin just marked)
+// adminWFHMemberOptions lists the active team members the set form
+// offers. A member who has left is not in the list, but their dead
+// rows stay reachable through the per-row clear action.
+func (h *Handler) adminWFHMemberOptions(ctx context.Context) []wfhMemberOption {
+	members, err := h.db.GetActiveTeamMembers(ctx)
+	if err != nil {
+		return nil
+	}
+	options := make([]wfhMemberOption, 0, len(members))
+	for _, m := range members {
+		options = append(options, wfhMemberOption{ID: m.ID, Name: m.Name})
+	}
+	return options
+}
+
+// applyMarkFlash copies the outcome of the last admin WFH action from
+// the query string into the template data so the page can render a
+// one-time banner. The status carries the outcome ("ok", "cleared",
+// "already", "error") and the reason the message.
 func applyMarkFlash(data map[string]any, r *http.Request) {
 	f := PopFlash(r)
 	if f == nil || f.Kind != FlashKindMarkAdminWFH {
 		return
 	}
 	data["MarkFlashOutcome"] = f.Status
-	data["MarkFlashMember"] = f.Member
 	data["MarkFlashReason"] = f.Reason
 }
 
-// handleAdminMarkWFH handles the POST that creates the admin-marked
-// WFH row. The form supplies the member_id and a hidden date (today).
-// Both are required. The handler calls Service.MarkWFH, which
-// enforces: feature enabled, valid date, member exists. The service
-// does NOT enforce quota or capacity floor — the mark is an
-// override.
+// handleAdminWFHSet sets a member's WFH for a day or for a range of
+// days. The form carries member_id, date_from and an optional
+// date_to: an empty date_to means a single day, and date_from
+// defaults to today.
 //
-// Security: the route lives under safeRequireAdmin so admin status
-// is implicit. The handler still validates that the date is today
-// (defense in depth — a crafted body can't mark a member for a
-// future date; the service will reject it as ErrWFHInvalidDate).
-// A crafted body cannot mark the admin themselves: the form does
-// not include the admin in the member dropdown.
-func (h *Handler) handleAdminMarkWFH(w http.ResponseWriter, r *http.Request) {
+// The set is an override: the quota and the on-site floor do not
+// refuse it. The day still counts afterwards, so the dashboard math
+// stays honest.
+//
+// Security: the route lives under safeRequireAdmin, and the handler
+// checks the session itself before it looks at the body — a missing
+// session is a 401 and a signed-in non-admin is a 403. A crafted
+// member_id is refused by the service, which checks that the member
+// exists before it writes.
+func (h *Handler) handleAdminWFHSet(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
+	user, ok := auth.GetUserFromContext(ctx)
+	if !ok || user == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if !auth.IsAdminSession(user) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
 	if h.wfhService == nil {
 		http.Error(w, "WFH service is not enabled", http.StatusServiceUnavailable)
 		return
 	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
 
+	memberID := r.FormValue("member_id")
+	if memberID == "" {
+		h.setAdminWFHFlash(w, r, "error", "Please select a member.")
+		return
+	}
+
+	from := r.FormValue("date_from")
+	if from == "" {
+		from = time.Now().UTC().Format("2006-01-02")
+	}
+	to := r.FormValue("date_to")
+
+	if to == "" {
+		h.setAdminWFHForDate(w, r, memberID, from, user)
+		return
+	}
+	h.setAdminWFHForRange(w, r, memberID, from, to, user)
+}
+
+// setAdminWFHForDate sets a single day and flashes the outcome.
+func (h *Handler) setAdminWFHForDate(w http.ResponseWriter, r *http.Request, memberID, date string, user *sqlc.GetSessionByTokenRow) {
+	ctx := r.Context()
+
+	req, err := h.wfhService.SetWFHForDate(ctx, memberID, date, user.UserID, user.Name)
+	if err != nil {
+		h.setAdminWFHError(w, r, err)
+		return
+	}
+	name := h.memberName(ctx, req.MemberID)
+	h.setAdminWFHFlash(w, r, "ok", fmt.Sprintf("WFH set for %s on %s.", name, req.Date))
+}
+
+// maxListedSkippedDays caps how many skipped dates the flash message
+// names: a long range would otherwise put a date per day into the
+// flash URL.
+const maxListedSkippedDays = 10
+
+// setAdminWFHForRange sets every working day in the range and flashes
+// what the range actually covered: the days it set and the days it
+// skipped.
+func (h *Handler) setAdminWFHForRange(w http.ResponseWriter, r *http.Request, memberID, from, to string, user *sqlc.GetSessionByTokenRow) {
+	ctx := r.Context()
+
+	set, err := h.wfhService.SetWFHForRange(ctx, memberID, from, to, user.UserID, user.Name)
+	if err != nil {
+		h.setAdminWFHError(w, r, err)
+		return
+	}
+	name := h.memberName(ctx, memberID)
+	message := fmt.Sprintf("WFH set for %s on %d day(s): %s.", name, len(set), strings.Join(set, ", "))
+	if skipped := adminWFHRangeSkipped(from, to, set); len(skipped) > 0 {
+		listed := skipped
+		more := ""
+		if len(listed) > maxListedSkippedDays {
+			more = fmt.Sprintf(" and %d more", len(listed)-maxListedSkippedDays)
+			listed = listed[:maxListedSkippedDays]
+		}
+		message += " Skipped: " + strings.Join(listed, ", ") + more + "."
+	}
+	h.setAdminWFHFlash(w, r, "ok", message)
+}
+
+// handleAdminWFHClear clears a member's WFH on a date. The form
+// carries member_id and date. The row is withdrawn whatever state it
+// is in, so a dead row (withdrawn, denied, pending) and a
+// picker-assigned one are all reachable: the admin is correcting the
+// record, and the ordinary withdraw refuses those.
+func (h *Handler) handleAdminWFHClear(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	user, ok := auth.GetUserFromContext(ctx)
+	if !ok || user == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if !auth.IsAdminSession(user) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if h.wfhService == nil {
+		http.Error(w, "WFH service is not enabled", http.StatusServiceUnavailable)
+		return
+	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
@@ -735,95 +787,69 @@ func (h *Handler) handleAdminMarkWFH(w http.ResponseWriter, r *http.Request) {
 
 	memberID := r.FormValue("member_id")
 	date := r.FormValue("date")
-	if memberID == "" {
-		SetFlash(w, r, "/admin/wfh/mark", Flash{
-			Kind:   FlashKindMarkAdminWFH,
-			Status: "error",
-			Reason: "Please select a member.",
-		})
+	if memberID == "" || date == "" {
+		h.setAdminWFHFlash(w, r, "error", "A member and a date are required.")
 		return
 	}
 
-	user := mustGetUser(ctx)
-
-	req, err := h.wfhService.MarkWFH(ctx, memberID, date, user.UserID, user.Name)
-	if err != nil {
-		if info, ok := database.WFHErrorFor(err); ok {
-			// "Already marked" surfaces a distinct flash so the
-			// admin form does not look broken.
-			if errors.Is(err, database.ErrWFHDuplicateRequest) {
-				SetFlash(w, r, "/admin/wfh", Flash{
-					Kind:   FlashKindMarkAdminWFH,
-					Status: "already",
-					Member: req.MemberID,
-				})
-				return
-			}
-			SetFlash(w, r, "/admin/wfh/mark", Flash{
-				Kind:   FlashKindMarkAdminWFH,
-				Status: "error",
-				Reason: info.Message,
-			})
-			return
-		}
-		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+	if _, err := h.wfhService.ClearWFHForDate(ctx, memberID, date, user.UserID, user.Name); err != nil {
+		h.setAdminWFHError(w, r, err)
 		return
 	}
+	name := h.memberName(ctx, memberID)
+	h.setAdminWFHFlash(w, r, "cleared",
+		fmt.Sprintf("WFH cleared for %s on %s. The quota slot is free.", name, date))
+}
 
-	memberName := h.memberName(ctx, req.MemberID)
+// setAdminWFHError flashes the outcome of a failed admin WFH action.
+// A duplicate is its own outcome: the day is already set, and the
+// admin gets to know that rather than a generic error. Anything the
+// WFH error table does not know is a 500.
+func (h *Handler) setAdminWFHError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, database.ErrWFHDuplicateRequest) {
+		h.setAdminWFHFlash(w, r, "already", "That member already has WFH on that date.")
+		return
+	}
+	if info, ok := database.WFHErrorFor(err); ok {
+		h.setAdminWFHFlash(w, r, "error", info.Message)
+		return
+	}
+	httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+}
+
+// setAdminWFHFlash flashes the outcome of an admin WFH action. The
+// message rides the flash, so the admin lands back on the list with a
+// one-time banner instead of a page they have to read twice.
+func (h *Handler) setAdminWFHFlash(w http.ResponseWriter, r *http.Request, status, message string) {
 	SetFlash(w, r, "/admin/wfh", Flash{
 		Kind:   FlashKindMarkAdminWFH,
-		Status: "ok",
-		Member: memberName,
+		Status: status,
+		Reason: message,
 	})
 }
 
-// handleAdminMarkWFHUnmark handles the POST that withdraws an
-// admin-marked WFH row. The row is deleted via the existing
-// WithdrawWFHRequest path, which preserves the audit trail
-// (withdrawn_by, withdrawn_at) and frees the quota slot. The
-// "unmark" verb is just a flash wording on top of the existing
-// withdraw action; the storage layer is the same.
-func (h *Handler) handleAdminMarkWFHUnmark(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	id := chi.URLParam(r, "id")
-
-	user := mustGetUser(ctx)
-
-	req, err := h.db.GetWFHRequestByID(ctx, id)
+// adminWFHRangeSkipped lists the dates in the range that the set did
+// not touch: the weekends, the holidays and the days that were
+// already WFH. The admin asked for a span, so they get to see what
+// the span actually covered.
+func adminWFHRangeSkipped(from, to string, set []string) []string {
+	fromTime, err := time.Parse("2006-01-02", from)
 	if err != nil {
-		http.Error(w, wfhWebErrorMessage(err), http.StatusBadRequest)
-		return
+		return nil
 	}
-	if !req.IsAdminMarked {
-		// Defense in depth: the button is only rendered for
-		// admin-marked rows, but a tampered form should not be
-		// able to use this endpoint to withdraw a user-requested
-		// row (that goes through /admin/wfh/{id}/withdraw).
-		http.Error(w, "this row is not an admin mark", http.StatusBadRequest)
-		return
+	toTime, err := time.Parse("2006-01-02", to)
+	if err != nil {
+		return nil
 	}
 
-	if err := h.db.WithdrawWFHRequest(ctx, id, user.UserID); err != nil {
-		http.Error(w, wfhWebErrorMessage(err), http.StatusBadRequest)
-		return
+	skipped := []string{}
+	for d := fromTime; !d.After(toTime); d = d.AddDate(0, 0, 1) {
+		date := d.Format("2006-01-02")
+		if !slices.Contains(set, date) {
+			skipped = append(skipped, date)
+		}
 	}
-
-	h.notifierOrNil().WFHStateChanged(ctx, notify.WFHEvent{
-		RequestID:  req.ID,
-		MemberID:   req.MemberID,
-		MemberName: h.memberName(ctx, req.MemberID),
-		Date:       req.Date,
-		OldStatus:  database.WFHStatusApproved,
-		NewStatus:  database.WFHStatusWithdrawn,
-		ActorName:  user.Name,
-	})
-
-	SetFlash(w, r, "/admin/wfh", Flash{
-		Kind:   FlashKindMarkAdminWFH,
-		Status: "unmarked",
-		Member: h.memberName(ctx, req.MemberID),
-	})
+	return skipped
 }
 
 // handleWFHPurge serves the admin past-period purge page (GET) and

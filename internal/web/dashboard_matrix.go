@@ -366,7 +366,7 @@ func (h *Handler) getUpcomingPresenceFrom(ctx context.Context, start time.Time) 
 		onLeave := make(map[string]struct{})
 		wfhMemberIDs := make(map[string]struct{}, len(wfhRequests))
 		// AdminMarkedMemberIDs is the subset of WFH members whose
-		// row was inserted by an admin via /admin/wfh/mark. The
+		// row was inserted by an admin via /admin/wfh/set. The
 		// matrix renders those members' WFH cells in the distinct
 		// purple-blue color, separate from the user-requested blue.
 		adminMarkedMemberIDs := make(map[string]struct{})

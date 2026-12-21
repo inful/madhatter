@@ -259,7 +259,7 @@ Mirrors the web UI's `/admin/database/backup` and `/admin/database/restore` so s
 - **Someone Called In Sick** (`/leave/report-sick`) - Same-day leave on behalf of another team member (any authenticated user). Pinned to today; date inputs are server-validated; duplicates refused. The non-admin relax of the regular leave-report path so a colleague's call-in can be registered without admin intervention.
 - **Schedule View** (`/schedule/current`) - Current week schedule
 - **Calendar** (`/calendar`) - Calendar subscription management
-- **WFH Manage** (`/admin/wfh`) - Approve, deny, and withdraw WFH requests (admin only)
+- **WFH Manage** (`/admin/wfh`) - Decide the pending requests, and set or clear a member's WFH for a date or a range of dates, whatever state the row is in (admin only)
 - **WFH Purge** (`/admin/wfh/purge`) - Preview and hard-delete `wfh_requests` rows older than the previous quota period (admin only)
 
 ### HTMX Features

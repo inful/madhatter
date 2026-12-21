@@ -336,22 +336,14 @@ func TestHandleWFHPurge_DisabledHidesForm(t *testing.T) {
 	assert.NotContains(t, rr.Body.String(), `name="confirm"`, "form must not render when disabled")
 }
 
-// TestHandleWFHAdminPage_FiltersPastAndRecurring asserts the admin
-// "Manage WFH Requests" page only shows rows that are
-// (a) for a future or current date (past rows are not actionable
-//
-//	from the admin side), and
-//
-// (b) NOT the result of the recurring-WFH materialiser (those rows
-//
-//	are managed by the contract, not by the admin).
-//
-// The page is the admin's view of WFH state that needs attention;
-// surfacing past or recurring rows adds noise without value. The
-// filter is applied in handleWFHAdminPage so the DB layer doesn't
-// need a separate "active-only" query — the user-facing list and
-// the past-period purge keep their existing broader queries.
-func TestHandleWFHAdminPage_FiltersPastAndRecurring(t *testing.T) {
+// TestHandleWFHAdminPage_ShowsTheWindowAndHidesHealthyRecurringRows
+// pins the admin list: it shows the last 90 days and the next 90 in
+// every state, because the dead rows (withdrawn, denied, pending) are
+// exactly what an admin needs to find. The healthy recurring rows stay
+// hidden: they are the member's contractual days, and the team page is
+// where the contract belongs. A recurring row in any other state is
+// shown, because that is the dead row the motivating case is about.
+func TestHandleWFHAdminPage_ShowsTheWindowAndHidesHealthyRecurringRows(t *testing.T) {
 	ctx := context.Background()
 	db, cleanup := setupSwapTestDB(t)
 	defer cleanup()
@@ -368,64 +360,34 @@ func TestHandleWFHAdminPage_FiltersPastAndRecurring(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Seed four rows: one past, one current/future, one future
-	// recurring, one future recurring-withdrawn (a corner case the
-	// filter must still hide).
+	// Seed one row per case: past but inside the window, future,
+	// healthy recurring, dead (withdrawn) recurring, and one far
+	// outside the window.
 	today := testutil.NextBusinessDay(time.Now().UTC())
 	pastDate := today.AddDate(0, 0, -7).Format("2006-01-02")
-	currentDate := today.AddDate(0, 0, 2).Format("2006-01-02")
-	futureDate := today.AddDate(0, 0, 7).Format("2006-01-02")
-	futureDate2 := today.AddDate(0, 0, 14).Format("2006-01-02")
+	futureDate := today.AddDate(0, 0, 2).Format("2006-01-02")
+	healthyRecurring := today.AddDate(0, 0, 7).Format("2006-01-02")
+	deadRecurring := today.AddDate(0, 0, 14).Format("2006-01-02")
+	outsideWindow := today.AddDate(0, 0, -200).Format("2006-01-02")
 
-	_, err = db.GetQueries().CreateWFHRequest(ctx, sqlc.CreateWFHRequestParams{
-		ID:       "wfh-past",
-		MemberID: memberID,
-		Date:     parseYMD(t, pastDate),
-	})
-	require.NoError(t, err)
-	_, err = db.GetQueries().CreateWFHRequest(ctx, sqlc.CreateWFHRequestParams{
-		ID:       "wfh-current",
-		MemberID: memberID,
-		Date:     parseYMD(t, currentDate),
-	})
-	require.NoError(t, err)
+	seedRow := func(id, date, status string, recurring bool) {
+		rec := 0
+		if recurring {
+			rec = 1
+		}
+		_, seedErr := db.ExecContext(ctx,
+			`INSERT INTO wfh_requests (id, member_id, date, status, is_recurring, origin) VALUES (?, ?, ?, ?, ?, 'ad_hoc')`,
+			id, memberID, date, status, rec)
+		require.NoError(t, seedErr)
+	}
 
-	// Two recurring rows. IsRecurring=true is the only thing the
-	// filter checks, so any rows the materialiser would have inserted
-	// are equivalent here. Use the low-level CreateApprovedRecurring
-	// path that the materialiser itself uses.
-	now := time.Now().UTC()
-	_, err = db.GetQueries().CreateApprovedRecurringWFHRequest(ctx, sqlc.CreateApprovedRecurringWFHRequestParams{
-		ID:        "rec-1",
-		MemberID:  memberID,
-		Date:      parseYMD(t, futureDate),
-		SettledAt: sql.NullTime{Time: now, Valid: true},
-	})
-	require.NoError(t, err)
-	_, err = db.GetQueries().CreateApprovedRecurringWFHRequest(ctx, sqlc.CreateApprovedRecurringWFHRequestParams{
-		ID:        "rec-2",
-		MemberID:  memberID,
-		Date:      parseYMD(t, futureDate2),
-		SettledAt: sql.NullTime{Time: now, Valid: true},
-	})
-	require.NoError(t, err)
+	seedRow("wfh-past", pastDate, database.WFHStatusPending, false)
+	seedRow("wfh-future", futureDate, database.WFHStatusApproved, false)
+	seedRow("rec-healthy", healthyRecurring, database.WFHStatusApproved, true)
+	seedRow("rec-dead", deadRecurring, database.WFHStatusWithdrawn, true)
+	seedRow("wfh-outside", outsideWindow, database.WFHStatusApproved, false)
 
-	// Confirm the seed left us with 4 rows.
-	all, err := db.GetAllWFHRequests(ctx)
-	require.NoError(t, err)
-	require.Len(t, all, 4, "seed must leave four rows in the table")
-
-	// Hit the admin page.
-	svc := wfh.NewService(db, wfh.Config{
-		Enabled:             true,
-		MinOnsitePercentage: 50,
-		MinOnsiteAbsolute:   1,
-		MaxDaysPerPeriod:    2,
-		PeriodDays:          7,
-		PeriodAnchor:        "2026-01-05",
-		SettlementDays:      2,
-		RequestHorizonDays:  90,
-	})
+	svc := wfh.NewService(db, adminWFHTestConfig())
 	h, err := NewHandler(db, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
 	require.NoError(t, err)
 	h.wfhService = svc
@@ -438,22 +400,18 @@ func TestHandleWFHAdminPage_FiltersPastAndRecurring(t *testing.T) {
 	require.Equal(t, http.StatusOK, rr.Code)
 	body := rr.Body.String()
 
-	// Past and recurring rows must not appear in the rendered table.
-	for _, hidden := range []string{pastDate, futureDate, futureDate2} {
-		assert.NotContains(t, body, hidden,
-			"date %s should be filtered out of the admin page", hidden)
-	}
-	// The one row that survives (currentDate, ad-hoc) must show up.
-	assert.Contains(t, body, currentDate,
-		"current/future ad-hoc date must appear in the admin page")
-}
+	// The rows an admin needs to find are in the window.
+	assert.Contains(t, body, pastDate, "a past row inside the window must appear")
+	assert.Contains(t, body, futureDate, "a future row must appear")
+	assert.Contains(t, body, deadRecurring, "a withdrawn recurring row must appear")
 
-// parseYMD is a small helper to keep the test data block readable.
-func parseYMD(t *testing.T, s string) time.Time {
-	t.Helper()
-	v, err := time.Parse("2006-01-02", s)
-	require.NoError(t, err)
-	return v
+	// The healthy recurring row is the member's contract: hidden.
+	assert.NotContains(t, body, healthyRecurring,
+		"an approved recurring row must stay hidden")
+
+	// A row outside the window is not read at all.
+	assert.NotContains(t, body, outsideWindow,
+		"a row outside the window must not appear")
 }
 
 func TestHandleWFHPurge_FlashOnAdminPage(t *testing.T) {
@@ -1473,4 +1431,277 @@ func requireBusinessDay(t *testing.T) {
 	if now := time.Now().UTC().Weekday(); now == time.Saturday || now == time.Sunday {
 		t.Skip("test scenario requires a business day (today is a weekend)")
 	}
+}
+
+// adminWFHTestConfig is the WFH service configuration the admin
+// handler tests run with.
+func adminWFHTestConfig() wfh.Config {
+	return wfh.Config{
+		Enabled:             true,
+		MinOnsitePercentage: 50,
+		MinOnsiteAbsolute:   1,
+		MaxDaysPerPeriod:    2,
+		PeriodDays:          7,
+		PeriodAnchor:        "2026-01-05",
+		SettlementDays:      2,
+		RequestHorizonDays:  90,
+	}
+}
+
+// adminWFHTestUser creates the admin user the audit trail points at:
+// marked_by and withdrawn_by are foreign keys onto users(id).
+func adminWFHTestUser(t *testing.T, ctx context.Context, db *database.DB) {
+	t.Helper()
+
+	_, err := db.GetQueries().CreateActiveUser(ctx, sqlc.CreateActiveUserParams{
+		ID:         "admin-1",
+		Email:      "admin@example.com",
+		Name:       "Admin",
+		Provider:   "fake",
+		ProviderID: "admin-1",
+		IsAdmin:    sql.NullInt64{Int64: 1, Valid: true},
+	})
+	require.NoError(t, err)
+}
+
+// adminWFHTestDate is a working day in the future, so the admin's
+// set is not refused for being in the past.
+func adminWFHTestDate() string {
+	day := time.Now().UTC().AddDate(0, 0, 3)
+	for day.Weekday() == time.Saturday || day.Weekday() == time.Sunday {
+		day = day.AddDate(0, 0, 1)
+	}
+	return day.Format("2006-01-02")
+}
+
+// TestHandleAdminWFHSet_FormBodySetsTheDay is the happy path through
+// the form: an admin sets a member's WFH for a date and the row lands
+// approved and admin-marked.
+func TestHandleAdminWFHSet_FormBodySetsTheDay(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupSwapTestDB(t)
+	defer cleanup()
+
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	h := newRenderFormTestHandler(t, db, adminWFHTestConfig())
+	date := adminWFHTestDate()
+
+	form := "member_id=" + memberID + "&date_from=" + date
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/admin/wfh/set", strings.NewReader(form))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req = withUser(req, "admin@example.com", "Admin", true)
+	rr := httptest.NewRecorder()
+	h.handleAdminWFHSet(rr, req)
+
+	require.Equal(t, http.StatusSeeOther, rr.Code)
+	assert.Contains(t, rr.Header().Get("Location"), "wfh_marked=ok",
+		"the admin gets a confirmation banner")
+
+	row, err := db.GetWFHRequestByMemberAndDate(ctx, memberID, date)
+	require.NoError(t, err)
+	assert.Equal(t, database.WFHStatusApproved, row.Status)
+	assert.True(t, row.IsAdminMarked)
+}
+
+// TestHandleAdminWFHSet_RangeSetsTheWorkingDays pins the traveling
+// employee through the form: a range covers the working days only.
+func TestHandleAdminWFHSet_RangeSetsTheWorkingDays(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupSwapTestDB(t)
+	defer cleanup()
+
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	h := newRenderFormTestHandler(t, db, adminWFHTestConfig())
+
+	// A full week, whatever weekday it starts on: the working days
+	// are set, the weekend is skipped.
+	start := time.Now().UTC().AddDate(0, 0, 3)
+	for start.Weekday() == time.Saturday || start.Weekday() == time.Sunday {
+		start = start.AddDate(0, 0, 1)
+	}
+	end := start.AddDate(0, 0, 6)
+	from := start.Format("2006-01-02")
+	to := end.Format("2006-01-02")
+
+	form := "member_id=" + memberID + "&date_from=" + from + "&date_to=" + to
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/admin/wfh/set", strings.NewReader(form))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req = withUser(req, "admin@example.com", "Admin", true)
+	rr := httptest.NewRecorder()
+	h.handleAdminWFHSet(rr, req)
+
+	require.Equal(t, http.StatusSeeOther, rr.Code)
+
+	rows, err := db.GetWFHRequestsByMember(ctx, memberID)
+	require.NoError(t, err)
+	assert.Len(t, rows, 5, "five working days in the week")
+	for _, row := range rows {
+		day, parseErr := time.Parse("2006-01-02", row.Date)
+		require.NoError(t, parseErr)
+		assert.NotEqual(t, time.Saturday, day.Weekday(), "the weekend is skipped")
+		assert.NotEqual(t, time.Sunday, day.Weekday(), "the weekend is skipped")
+	}
+}
+
+// TestHandleAdminWFHSet_RawHTTPRejectsMissingSession is the safety
+// net: the handler is called directly, with no session in the context,
+// and must refuse with a 401 and write nothing.
+func TestHandleAdminWFHSet_RawHTTPRejectsMissingSession(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupSwapTestDB(t)
+	defer cleanup()
+
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	h := newRenderFormTestHandler(t, db, adminWFHTestConfig())
+	date := adminWFHTestDate()
+
+	form := "member_id=" + memberID + "&date_from=" + date
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/admin/wfh/set", strings.NewReader(form))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rr := httptest.NewRecorder()
+	h.handleAdminWFHSet(rr, req)
+
+	require.Equal(t, http.StatusUnauthorized, rr.Code)
+
+	rows, err := db.GetWFHRequestsByMember(ctx, memberID)
+	require.NoError(t, err)
+	assert.Empty(t, rows, "a request without a session must write nothing")
+}
+
+// TestHandleAdminWFHSet_RawHTTPRejectsNonAdmin is the safety net for
+// the escalation: a signed-in member who is not an admin gets a 403
+// and writes nothing.
+func TestHandleAdminWFHSet_RawHTTPRejectsNonAdmin(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupSwapTestDB(t)
+	defer cleanup()
+
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	h := newRenderFormTestHandler(t, db, adminWFHTestConfig())
+	date := adminWFHTestDate()
+
+	form := "member_id=" + memberID + "&date_from=" + date
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/admin/wfh/set", strings.NewReader(form))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req = withUser(req, "alice@example.com", "Alice", false)
+	rr := httptest.NewRecorder()
+	h.handleAdminWFHSet(rr, req)
+
+	require.Equal(t, http.StatusForbidden, rr.Code)
+
+	rows, err := db.GetWFHRequestsByMember(ctx, memberID)
+	require.NoError(t, err)
+	assert.Empty(t, rows, "a non-admin must not write a WFH row")
+}
+
+// TestHandleAdminWFHSet_RawHTTPRefusesUnknownMember pins the member
+// check: a crafted member_id that does not exist is refused and
+// writes nothing.
+func TestHandleAdminWFHSet_RawHTTPRefusesUnknownMember(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupSwapTestDB(t)
+	defer cleanup()
+
+	h := newRenderFormTestHandler(t, db, adminWFHTestConfig())
+	date := adminWFHTestDate()
+
+	form := "member_id=no-such-member&date_from=" + date
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/admin/wfh/set", strings.NewReader(form))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req = withUser(req, "admin@example.com", "Admin", true)
+	rr := httptest.NewRecorder()
+	h.handleAdminWFHSet(rr, req)
+
+	require.Equal(t, http.StatusSeeOther, rr.Code)
+	assert.Contains(t, rr.Header().Get("Location"), "wfh_marked=error",
+		"the admin is told the member does not exist")
+
+	all, err := db.GetAllWFHRequests(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, all, "an unknown member must write nothing")
+}
+
+// TestHandleAdminWFHClear_WithdrawsTheRow is the undo: the clear
+// frees the day and the quota slot.
+func TestHandleAdminWFHClear_WithdrawsTheRow(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupSwapTestDB(t)
+	defer cleanup()
+
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	h := newRenderFormTestHandler(t, db, adminWFHTestConfig())
+	date := adminWFHTestDate()
+	adminWFHTestUser(t, ctx, db)
+
+	// The admin sets the day first.
+	_, err = h.wfhService.SetWFHForDate(ctx, memberID, date, "admin-1", "Admin")
+	require.NoError(t, err)
+
+	form := "member_id=" + memberID + "&date=" + date
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/admin/wfh/clear", strings.NewReader(form))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req = withUser(req, "admin@example.com", "Admin", true)
+	rr := httptest.NewRecorder()
+	h.handleAdminWFHClear(rr, req)
+
+	require.Equal(t, http.StatusSeeOther, rr.Code)
+	assert.Contains(t, rr.Header().Get("Location"), "wfh_marked=cleared",
+		"the admin gets a confirmation banner")
+
+	row, err := db.GetWFHRequestByMemberAndDate(ctx, memberID, date)
+	require.NoError(t, err)
+	assert.Equal(t, database.WFHStatusWithdrawn, row.Status)
+
+	quota, err := h.wfhService.GetQuotaStatus(ctx, memberID)
+	require.NoError(t, err)
+	assert.Equal(t, 0, quota.Used, "clearing the day frees the quota slot")
+}
+
+// TestHandleAdminWFHClear_RawHTTPRejectsNonAdmin is the safety net on
+// the clear path: a non-admin gets a 403 and the row is untouched.
+func TestHandleAdminWFHClear_RawHTTPRejectsNonAdmin(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupSwapTestDB(t)
+	defer cleanup()
+
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	h := newRenderFormTestHandler(t, db, adminWFHTestConfig())
+	date := adminWFHTestDate()
+	adminWFHTestUser(t, ctx, db)
+
+	_, err = h.wfhService.SetWFHForDate(ctx, memberID, date, "admin-1", "Admin")
+	require.NoError(t, err)
+
+	form := "member_id=" + memberID + "&date=" + date
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/admin/wfh/clear", strings.NewReader(form))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req = withUser(req, "alice@example.com", "Alice", false)
+	rr := httptest.NewRecorder()
+	h.handleAdminWFHClear(rr, req)
+
+	require.Equal(t, http.StatusForbidden, rr.Code)
+
+	row, err := db.GetWFHRequestByMemberAndDate(ctx, memberID, date)
+	require.NoError(t, err)
+	assert.Equal(t, database.WFHStatusApproved, row.Status,
+		"a non-admin must not clear the row")
 }

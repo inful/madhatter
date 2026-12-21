@@ -147,6 +147,26 @@ preview uses `Database.CountWFHRequestsBefore` (a `SELECT COUNT(*)`)
 so admin GETs never mutate the table. Errors are logged at the scheduler
 boundary and never block settlement; the next tick retries.
 
+### Retention: the leave history and the rota
+Three tables grew without bound. The daily cleanup (`runDailyCleanup` in
+`internal/api/server.go`) now prunes them, each with the same 90-day
+horizon the leave records use:
+
+- **`leave_records`**: the finished absences, 90 days after they end.
+- **`leave_proposals`**: the decided requests whose absence is gone
+  (`Database.DeleteOldDecidedLeaveProposals`). A request still waiting
+  for a decision is kept whatever its date, and so is a request whose
+  leave is still on file — the leave row points at it, and deleting the
+  request would leave the absence without its author.
+- **`rota_assignments`**: the rota rows, 90 days old
+  (`Database.PruneOldAssignments`). The rota is a rolling window: the
+  dashboard reads 20 days, the calendar 90. A cover and the original it
+  covers share a date, so one range removes both and the self-reference
+  (`ON DELETE SET NULL`) never fires on a row that survives.
+
+The `/leave/requests` page reads the last year of requests by default
+(`requestsWindowMonths`); `?from=YYYY-MM-DD` moves the window's start.
+
 ### Calendar ICS Generation
 - ICS files are generated with 0o600 permissions
 - Calendar subscriptions use UUID tokens stored in `calendar_subscriptions` table
@@ -208,6 +228,9 @@ go test ./internal/database -v
 - `DeleteAssignmentsInRange()` - Delete assignments in range for regeneration
 - `GetLeaveRecordsByMember()` - One member's leave records, without reading the whole table
 - `GetLatestCoPresencePerMember()` - The last day each member was co-present with the cohort, for the whole team at once
+- `GetAcceptedSwapsForAssignments()` - The accepted swaps behind a set of assignments, in one query
+- `PruneOldAssignments()` - Delete the rota rows older than the retention window
+- `DeleteOldDecidedLeaveProposals()` - Delete the decided requests whose absence is gone
 
 ### Critical Gotchas
 

@@ -30,13 +30,13 @@ Status legend: **Current** — kept in step with the code · **Historical** — 
 | File | Audience | Lines | Last touched | Status |
 | --- | --- | --- | --- | --- |
 | [README.md](README.md) | Operators + new contributors | 1030 | 2026-12-21 | Current |
-| [AGENTS.md](AGENTS.md) | Developers (humans + AI) | 730 | 2026-12-20 | Current |
+| [AGENTS.md](AGENTS.md) | Developers (humans + AI) | 753 | 2026-12-21 | Current |
 | [CONSOLIDATED_REFERENCE.md](CONSOLIDATED_REFERENCE.md) | Mixed | 584 | 2026-12-21 | Current (focused reference) |
-| [AUTH_SETUP.md](AUTH_SETUP.md) | Operators | 379 | 2026-09-28 | Current |
+| [AUTH_SETUP.md](AUTH_SETUP.md) | Operators | 379 | 2026-12-21 | Current |
 | [API_AUTH_IMPLEMENTATION.md](API_AUTH_IMPLEMENTATION.md) | API users + reviewers | 387 | 2026-09-28 | Current |
 | [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md) | Operators + devs | 312 | 2026-12-21 | Current |
 | [docs/ASSIGNED_WFH.md](docs/ASSIGNED_WFH.md) | Users + admins | 204 | 2026-12-21 | Current |
-| [docs/LEAVE_PROPOSALS.md](docs/LEAVE_PROPOSALS.md) | Users + admins + ops | 204 | 2026-12-20 | Current |
+| [docs/LEAVE_PROPOSALS.md](docs/LEAVE_PROPOSALS.md) | Users + admins + ops | 215 | 2026-12-21 | Current |
 | [docs/SIGNIFICANT_DATES.md](docs/SIGNIFICANT_DATES.md) | Users + admins + ops | 122 | 2026-12-21 | Current |
 | [docs/ROTATION_FAIRNESS.md](docs/ROTATION_FAIRNESS.md) | Operators + devs | 887 | 2026-12-19 | Current |
 | [docs/INTERFACE_REVIEW.md](docs/INTERFACE_REVIEW.md) | Operators + devs | 153 | 2026-12-19 | Current |

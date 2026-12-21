@@ -22,6 +22,7 @@ to `internal/notify/channels/`.
 | WFH request approved | WFH service | requester | After settlement approves the request |
 | WFH request denied | WFH service | requester | After settlement denies the request |
 | WFH admin-withdrawn | admin handler | requester | After an admin withdraws an approved request |
+| WFH admin-set | WFH service | requester | After an admin records that a member worked from home on a day. A range of days is **one** email, not one per day: the message names the first and the last day, and the member's own WFH page lists the days in between. |
 | Cover assigned | rota engine | cover member | After a leave is processed and covers are assigned |
 | Leave request approved | leave proposal handler | proposer | After an admin approves a leave request |
 | Leave request denied | leave proposal handler | proposer | After an admin denies a leave request (the reason is included) |

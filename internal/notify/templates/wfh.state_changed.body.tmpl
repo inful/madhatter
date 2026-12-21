@@ -1,6 +1,10 @@
 Hi,
 
+{{if .EndDate -}}
+Your Work-From-Home requests from {{.Date}} to {{.EndDate}} have been {{.NewStatus}}.
+{{- else -}}
 Your Work-From-Home request for {{.Date}} has been {{.NewStatus}}.
+{{- end}}
 {{- if .OldStatus}}
 
   Status: {{.OldStatus}} -> {{.NewStatus}}

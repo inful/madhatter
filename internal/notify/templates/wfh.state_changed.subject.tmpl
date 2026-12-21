@@ -1,1 +1,1 @@
-WFH request for {{.Date}}: {{.NewStatus}}
+WFH request{{if .EndDate}}s from {{.Date}} to {{.EndDate}}{{else}} for {{.Date}}{{end}}: {{.NewStatus}}

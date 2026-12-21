@@ -240,6 +240,7 @@ func toData(eventKind string, event any) (data, error) {
 	case WFHEvent:
 		return data{
 			Date:      e.Date,
+			EndDate:   e.EndDate,
 			OldStatus: e.OldStatus,
 			NewStatus: e.NewStatus,
 			ActorName: e.ActorName,

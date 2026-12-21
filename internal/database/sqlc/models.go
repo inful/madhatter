@@ -100,18 +100,6 @@ type NotificationPreference struct {
 	UpdatedAt    time.Time    `json:"updated_at"`
 }
 
-type OauthToken struct {
-	ID           string         `json:"id"`
-	UserID       string         `json:"user_id"`
-	Provider     string         `json:"provider"`
-	AccessToken  string         `json:"access_token"`
-	RefreshToken sql.NullString `json:"refresh_token"`
-	TokenType    sql.NullString `json:"token_type"`
-	ExpiresAt    sql.NullTime   `json:"expires_at"`
-	CreatedAt    sql.NullTime   `json:"created_at"`
-	UpdatedAt    sql.NullTime   `json:"updated_at"`
-}
-
 type R1RotationState struct {
 	ID           int64          `json:"id"`
 	LastDate     time.Time      `json:"last_date"`

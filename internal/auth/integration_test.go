@@ -2,14 +2,12 @@ package auth
 
 import (
 	"context"
-	"database/sql"
 	"path/filepath"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
-	"github.com/inful/madhatter/internal/database/sqlc"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -31,10 +29,7 @@ func TestUserService_GetOrCreateUser(t *testing.T) {
 	db := setupTestDB(t)
 	t.Setenv("TOKEN_ENCRYPTION_KEY", "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=")
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
-	userService := NewUserService(db.GetQueries(), encryptor)
+	userService := NewUserService(db.GetQueries())
 	ctx := context.Background()
 
 	t.Run("Create First User - Should Be Admin", func(t *testing.T) {
@@ -111,13 +106,10 @@ func TestUserService_EnsureTeamMember_PreservesExistingName(t *testing.T) {
 	db := setupTestDB(t)
 	t.Setenv("TOKEN_ENCRYPTION_KEY", "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=")
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
-	userService := NewUserService(db.GetQueries(), encryptor)
+	userService := NewUserService(db.GetQueries())
 	ctx := context.Background()
 
-	_, err = db.AddTeamMember(ctx, "Local Custom Name", "dev@example.com", nil)
+	_, err := db.AddTeamMember(ctx, "Local Custom Name", "dev@example.com", nil)
 	require.NoError(t, err)
 
 	err = userService.EnsureTeamMember(ctx, &UserInfo{
@@ -133,78 +125,11 @@ func TestUserService_EnsureTeamMember_PreservesExistingName(t *testing.T) {
 	assert.True(t, member.IsActive)
 }
 
-func TestUserService_OAuthTokens(t *testing.T) {
-	db := setupTestDB(t)
-	t.Setenv("TOKEN_ENCRYPTION_KEY", "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=")
-
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
-	userService := NewUserService(db.GetQueries(), encryptor)
-	ctx := context.Background()
-
-	// Create a test user
-	userInfo := &UserInfo{
-		ID:    "provider-id-1",
-		Email: "user@example.com",
-		Name:  "Test User",
-	}
-	user, err := userService.GetOrCreateUser(ctx, userInfo, "forgejo")
-	require.NoError(t, err)
-
-	t.Run("Store and Retrieve OAuth Token", func(t *testing.T) {
-		token := &sqlc.OauthToken{
-			AccessToken:  "access-token-123",
-			RefreshToken: sql.NullString{String: "refresh-token-456", Valid: true},
-			TokenType:    sql.NullString{String: "Bearer", Valid: true},
-			ExpiresAt:    sql.NullTime{Time: time.Now().Add(1 * time.Hour), Valid: true},
-		}
-
-		// Store token
-		err := userService.StoreOAuthToken(ctx, user.ID, "forgejo", token)
-		require.NoError(t, err)
-
-		// Retrieve token
-		retrieved, err := userService.GetOAuthToken(ctx, user.ID, "forgejo")
-		require.NoError(t, err)
-		assert.Equal(t, token.AccessToken, retrieved.AccessToken)
-		assert.Equal(t, token.RefreshToken.String, retrieved.RefreshToken.String)
-		assert.Equal(t, token.TokenType.String, retrieved.TokenType.String)
-	})
-
-	t.Run("Update OAuth Token", func(t *testing.T) {
-		token := &sqlc.OauthToken{
-			AccessToken:  "new-access-token-789",
-			RefreshToken: sql.NullString{String: "new-refresh-token-012", Valid: true},
-			TokenType:    sql.NullString{String: "Bearer", Valid: true},
-			ExpiresAt:    sql.NullTime{Time: time.Now().Add(2 * time.Hour), Valid: true},
-		}
-
-		// Update token
-		err := userService.StoreOAuthToken(ctx, user.ID, "forgejo", token)
-		require.NoError(t, err)
-
-		// Retrieve updated token
-		retrieved, err := userService.GetOAuthToken(ctx, user.ID, "forgejo")
-		require.NoError(t, err)
-		assert.Equal(t, token.AccessToken, retrieved.AccessToken)
-		assert.Equal(t, token.RefreshToken.String, retrieved.RefreshToken.String)
-	})
-
-	t.Run("Token Not Found", func(t *testing.T) {
-		_, err := userService.GetOAuthToken(ctx, user.ID, "nonexistent")
-		assert.Error(t, err)
-	})
-}
-
 func TestSessionManager_Integration(t *testing.T) {
 	db := setupTestDB(t)
 	t.Setenv("TOKEN_ENCRYPTION_KEY", "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=")
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
-	userService := NewUserService(db.GetQueries(), encryptor)
+	userService := NewUserService(db.GetQueries())
 	sessionManager := NewSessionManager(db.GetQueries(), 24*time.Hour)
 	ctx := context.Background()
 
@@ -275,10 +200,7 @@ func TestUserService_IsAdmin(t *testing.T) {
 	db := setupTestDB(t)
 	t.Setenv("TOKEN_ENCRYPTION_KEY", "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=")
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
-	userService := NewUserService(db.GetQueries(), encryptor)
+	userService := NewUserService(db.GetQueries())
 	ctx := context.Background()
 
 	// Create admin user

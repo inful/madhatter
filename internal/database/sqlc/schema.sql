@@ -109,20 +109,6 @@ CREATE TABLE IF NOT EXISTS sessions (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
-CREATE TABLE IF NOT EXISTS oauth_tokens (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL,
-    provider TEXT NOT NULL,
-    access_token TEXT NOT NULL,
-    refresh_token TEXT,
-    token_type TEXT,
-    expires_at DATETIME,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-    UNIQUE(user_id, provider)
-);
-
 -- Indexes for better query performance
 CREATE INDEX IF NOT EXISTS idx_leave_records_date ON leave_records(start_date, end_date);
 CREATE INDEX IF NOT EXISTS idx_rota_assignments_date ON rota_assignments(date);

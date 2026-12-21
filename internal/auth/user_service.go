@@ -13,15 +13,13 @@ import (
 
 // UserService handles user-related operations.
 type UserService struct {
-	db        *sqlc.Queries
-	encryptor *TokenEncryptor
+	db *sqlc.Queries
 }
 
 // NewUserService creates a new user service.
-func NewUserService(db *sqlc.Queries, encryptor *TokenEncryptor) *UserService {
+func NewUserService(db *sqlc.Queries) *UserService {
 	return &UserService{
-		db:        db,
-		encryptor: encryptor,
+		db: db,
 	}
 }
 
@@ -174,84 +172,4 @@ func isUniqueConstraint(err error) bool {
 		return false
 	}
 	return strings.Contains(err.Error(), "UNIQUE")
-}
-
-// GetOAuthToken retrieves OAuth tokens for a user.
-func (us *UserService) GetOAuthToken(ctx context.Context, userID, provider string) (*sqlc.OauthToken, error) {
-	token, err := us.db.GetOAuthToken(ctx, sqlc.GetOAuthTokenParams{
-		UserID:   userID,
-		Provider: provider,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	// Decrypt tokens
-	decryptedAccessToken, err := us.encryptor.Decrypt(token.AccessToken)
-	if err != nil {
-		return nil, fmt.Errorf("failed to decrypt access token: %w", err)
-	}
-
-	var decryptedRefreshToken sql.NullString
-	if token.RefreshToken.Valid && token.RefreshToken.String != "" {
-		decryptedRefresh, decryptErr := us.encryptor.Decrypt(token.RefreshToken.String)
-		if decryptErr != nil {
-			return nil, fmt.Errorf("failed to decrypt refresh token: %w", decryptErr)
-		}
-		decryptedRefreshToken = sql.NullString{String: decryptedRefresh, Valid: true}
-	}
-
-	// Return token with decrypted values
-	token.AccessToken = decryptedAccessToken
-	token.RefreshToken = decryptedRefreshToken
-
-	return &token, nil
-}
-
-// StoreOAuthToken stores OAuth tokens for a user.
-func (us *UserService) StoreOAuthToken(ctx context.Context, userID, provider string, token *sqlc.OauthToken) error {
-	// Encrypt tokens before storage
-	encryptedAccessToken, err := us.encryptor.Encrypt(token.AccessToken)
-	if err != nil {
-		return fmt.Errorf("failed to encrypt access token: %w", err)
-	}
-
-	var encryptedRefreshToken sql.NullString
-	if token.RefreshToken.Valid && token.RefreshToken.String != "" {
-		encryptedRefresh, encryptErr := us.encryptor.Encrypt(token.RefreshToken.String)
-		if encryptErr != nil {
-			return fmt.Errorf("failed to encrypt refresh token: %w", encryptErr)
-		}
-		encryptedRefreshToken = sql.NullString{String: encryptedRefresh, Valid: true}
-	}
-
-	// Check if token exists
-	_, err = us.db.GetOAuthToken(ctx, sqlc.GetOAuthTokenParams{
-		UserID:   userID,
-		Provider: provider,
-	})
-
-	if err == nil {
-		// Update existing token
-		return us.db.UpdateOAuthToken(ctx, sqlc.UpdateOAuthTokenParams{
-			UserID:       userID,
-			Provider:     provider,
-			AccessToken:  encryptedAccessToken,
-			RefreshToken: encryptedRefreshToken,
-			TokenType:    token.TokenType,
-			ExpiresAt:    token.ExpiresAt,
-		})
-	}
-
-	// Create new token
-	_, err = us.db.CreateOAuthToken(ctx, sqlc.CreateOAuthTokenParams{
-		ID:           uuid.New().String(),
-		UserID:       userID,
-		Provider:     provider,
-		AccessToken:  encryptedAccessToken,
-		RefreshToken: encryptedRefreshToken,
-		TokenType:    token.TokenType,
-		ExpiresAt:    token.ExpiresAt,
-	})
-	return err
 }

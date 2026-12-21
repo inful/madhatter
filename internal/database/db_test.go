@@ -275,7 +275,7 @@ func TestSetTeamMemberExemptFromAssignment_IndependentOfPermanentWFH(t *testing.
 	require.True(t, m.IsExemptFromAssignment)
 	require.False(t, m.IsPermanentWFH, "exemption must not flip the permanent-WFH flag")
 
-	db.SetTeamMemberPermanentWFH(ctx, memberID)
+	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, memberID))
 	m, err = db.GetMemberByID(ctx, memberID)
 	require.NoError(t, err)
 	require.True(t, m.IsPermanentWFH)
@@ -289,7 +289,7 @@ func TestCreateWFHRequest_ContractualDayRefusedAfterMaterialization(t *testing.T
 	ctx := context.Background()
 	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
-	db.SetTeamMemberPermanentWFH(ctx, memberID)
+	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, memberID))
 
 	targetDate := nextWeekday(time.Now().UTC(), time.Monday)
 	dateStr := targetDate.Format("2006-01-02")
@@ -1022,18 +1022,4 @@ func latestMigrationWithDownBelow(upperLimit uint) uint {
 		}
 	}
 	return 0
-}
-
-// setPermanentWFH makes the member permanently WFH: all five weekdays
-// are recurring WFH days, which is what the permanent-WFH flag means.
-// The flag has no setter of its own -- it follows the days.
-func setPermanentWFH(t *testing.T, db *DB, ctx context.Context, memberID string) {
-	t.Helper()
-	require.NoError(t, db.SetTeamMemberRecurringWFHDays(ctx, memberID, RecurringWFHDays{
-		Monday:    true,
-		Tuesday:   true,
-		Wednesday: true,
-		Thursday:  true,
-		Friday:    true,
-	}))
 }

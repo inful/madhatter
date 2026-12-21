@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
 
 	"github.com/inful/madhatter/internal/database/sqlc"
@@ -46,13 +45,11 @@ func (p *errorProvider) GetOAuthConfig() *oauth2.Config { return &oauth2.Config{
 // own failure mode.
 func errorProviderSetup(t *testing.T, db *sqlc.Queries, p Provider) *AuthManager {
 	t.Helper()
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
 
 	providerFactory := NewProviderFactory(map[string]ProviderConfig{
 		p.Name(): {},
 	})
-	userService := NewUserService(db, encryptor)
+	userService := NewUserService(db)
 	sessionManager := NewSessionManager(db, 24*1e9) // 24h
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 	authManager.RegisterProvider(p)

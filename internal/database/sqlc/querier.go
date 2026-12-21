@@ -89,7 +89,6 @@ type Querier interface {
 	CreateHatSwap(ctx context.Context, arg CreateHatSwapParams) (sql.Result, error)
 	CreateLeaveProposal(ctx context.Context, arg CreateLeaveProposalParams) (sql.Result, error)
 	CreateLeaveRecord(ctx context.Context, arg CreateLeaveRecordParams) (sql.Result, error)
-	CreateOAuthToken(ctx context.Context, arg CreateOAuthTokenParams) (OauthToken, error)
 	CreateOutboxEntry(ctx context.Context, arg CreateOutboxEntryParams) (sql.Result, error)
 	CreateRotaAssignment(ctx context.Context, arg CreateRotaAssignmentParams) (sql.Result, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
@@ -158,7 +157,6 @@ type Querier interface {
 	DeleteStaleSubscriptions(ctx context.Context, arg DeleteStaleSubscriptionsParams) (sql.Result, error)
 	DeleteTeamMember(ctx context.Context, id string) error
 	DeleteUser(ctx context.Context, id string) error
-	DeleteUserOAuthTokens(ctx context.Context, userID string) error
 	DeleteUserSessions(ctx context.Context, userID string) error
 	// Admin-initiated demotion that keeps the installation administrable.
 	// The guard ("would another admin be left?") and the write are the
@@ -291,7 +289,6 @@ type Querier interface {
 	// has been set. The application treats the absence of a row as
 	// "default" (email_enabled = 1).
 	GetNotificationPreference(ctx context.Context, memberID string) (NotificationPreference, error)
-	GetOAuthToken(ctx context.Context, arg GetOAuthTokenParams) (OauthToken, error)
 	GetOpenSwapForAssignment(ctx context.Context, arg GetOpenSwapForAssignmentParams) (HatSwap, error)
 	GetOutboxEntry(ctx context.Context, id string) (NotificationOutbox, error)
 	// 409-conflict guard: returns the pending swap for a given
@@ -504,7 +501,6 @@ type Querier interface {
 	UpdateHatSwapStatus(ctx context.Context, arg UpdateHatSwapStatusParams) (sql.Result, error)
 	UpdateLeaveRecord(ctx context.Context, arg UpdateLeaveRecordParams) error
 	UpdateLeaveStatus(ctx context.Context, arg UpdateLeaveStatusParams) error
-	UpdateOAuthToken(ctx context.Context, arg UpdateOAuthTokenParams) error
 	// Updates the reassign anchor columns only. Does not touch the
 	// ad-hoc last_date / last_index columns, so a concurrent ad-hoc
 	// HandleLeaveChange is safe. The reassign path never reads or

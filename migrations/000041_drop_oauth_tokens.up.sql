@@ -1,0 +1,18 @@
+-- The OAuth tokens are not stored any more.
+--
+-- The app authenticated with the provider's token at the callback,
+-- read the user's profile with it and issued a session from it. It
+-- never refreshed the token and never called the provider with it
+-- again, so the table held a credential for every member that
+-- nothing read.
+--
+-- With TOKEN_ENCRYPTION_KEY set, a copy of the database was a full
+-- OAuth takeover of the team: the key was one value away from every
+-- member's account. Without it, the key is random per start, so the
+-- stored tokens were unreadable anyway -- a store that could not be
+-- read and a key the operator had to keep.
+--
+-- The table goes, and with it the key the operator had to keep. A
+-- feature that needs the provider's token -- reading the user's
+-- groups, say -- stores it then, and the key comes back with it.
+DROP TABLE oauth_tokens;

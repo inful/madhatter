@@ -59,7 +59,7 @@ func TestScrubCredentials_KeepsTheTokenOutOfTheEvent(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, tc.target, nil)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.target, nil)
 			scrubbed := scrubCredentials(req)
 
 			require.NotNil(t, scrubbed)
@@ -75,7 +75,7 @@ func TestScrubCredentials_KeepsTheTokenOutOfTheEvent(t *testing.T) {
 // rule that was there first: the REST API authenticates with a bearer
 // token, and that token must not sit in a tracker event.
 func TestScrubCredentials_DropsTheAuthorizationHeader(t *testing.T) {
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/team", nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/team", nil)
 	req.Header.Set("Authorization", "Bearer secret-token-123")
 
 	scrubbed := scrubCredentials(req)
@@ -88,7 +88,7 @@ func TestScrubCredentials_DropsTheAuthorizationHeader(t *testing.T) {
 // request pays nothing: the request is only copied when there is
 // something to scrub.
 func TestScrubCredentials_LeavesAPlainRequestAlone(t *testing.T) {
-	req := httptest.NewRequest(http.MethodGet, "/leave/requests", nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/leave/requests", nil)
 
 	assert.Same(t, req, scrubCredentials(req))
 }

@@ -256,7 +256,6 @@ go test ./internal/database -v
 **Database Tables**:
 - `users` - User accounts with OAuth2 metadata
 - `sessions` - Active user sessions (tokens are hashed using SHA-256)
-- `oauth_tokens` - Stored OAuth2 tokens (encrypted at rest using AES-256-GCM)
 
 **Session Management**:
 - Tokens are hashed with SHA-256 before storage
@@ -287,7 +286,7 @@ go test ./internal/database -v
 **Critical Auth Gotchas**:
 - First user to login automatically becomes admin
 - Sessions expire after 24 hours by default
-- OAuth tokens (the upstream-provider access/refresh tokens stored in `oauth_tokens`) are stored encrypted at rest but are **not** used by the support-rota API. The API uses a separate bearer-token system in the `api_tokens` table — see [API_AUTH_IMPLEMENTATION.md](../API_AUTH_IMPLEMENTATION.md).
+- The provider's OAuth token is **not stored**. The app authenticates with it, reads the user's profile with it and issues a session from it; it never refreshed the token and never called the provider with it again, so a stored token was a credential for every member that nothing read. The API uses a separate bearer-token system in the `api_tokens` table — see [API_AUTH_IMPLEMENTATION.md](../API_AUTH_IMPLEMENTATION.md).
 - Provider base URLs must be accessible from the server
 - Callback URLs must be registered exactly with providers
 - Session secret must be strong and kept secure
@@ -716,7 +715,6 @@ A PR is incomplete if a code change ships without its documentation. The CI / li
 
 ### Environment Variables
 - `SESSION_SECRET` - Required for production
-- `TOKEN_ENCRYPTION_KEY` - Required for OAuth token encryption
 - OAuth provider credentials - Required for production
 - `HOLIDAY_URLS` - Optional for holiday support
 

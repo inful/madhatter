@@ -251,7 +251,7 @@ func TestPresenceTodayEndpoint_RecurringWFHMember(t *testing.T) {
 
 	aliceID, err := server.db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
-	server.db.SetTeamMemberPermanentWFH(ctx, aliceID)
+	require.NoError(t, server.db.SetTeamMemberPermanentWFH(ctx, aliceID))
 
 	today := time.Now().Format("2006-01-02")
 	_, err = server.db.CreateRotaAssignment(ctx, today, aliceID, false, nil)

@@ -240,6 +240,11 @@ func (h *Handler) loadProposalsForScope(ctx context.Context, scopeMemberID strin
 		return nil, err
 	}
 
+	// The names are looked up once, not once per request: memberName
+	// is a query per member id, and the page carries every pending
+	// request.
+	names := h.memberNames(ctx)
+
 	rows := make([]proposalRow, 0, len(pending))
 	for i := range pending {
 		p := &pending[i]
@@ -248,7 +253,7 @@ func (h *Handler) loadProposalsForScope(ctx context.Context, scopeMemberID strin
 		}
 		rows = append(rows, proposalRow{
 			Proposal:   *p,
-			MemberName: h.memberName(ctx, p.MemberID),
+			MemberName: names[p.MemberID],
 			StartsIn:   daysUntil(p.StartDate),
 		})
 	}

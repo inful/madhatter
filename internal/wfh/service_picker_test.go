@@ -339,7 +339,7 @@ func TestAssignWFHForDate_PermanentWFHExcluded(t *testing.T) {
 	dave := seedPickerMember(t, ctx, db, "Dave", "dave@example.com")
 	erin := seedPickerMember(t, ctx, db, "Erin", "erin@example.com")
 	_ = erin
-	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, dave, true))
+	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, dave))
 
 	date := pickerFutureDate(t, 1)
 	require.NoError(t, svc.AssignWFHForDate(ctx, date))
@@ -801,7 +801,7 @@ func TestWriteCoPresenceForPastDate_RespectsLeaveAndPermanentWFH(t *testing.T) {
 	_ = erin
 
 	// Mark Erin as permanent WFH → she's never on-site.
-	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, erin, true))
+	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, erin))
 
 	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
 	// 4 on-site members (Erin excluded) → C(4,2)=6 pairs.

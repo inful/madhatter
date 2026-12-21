@@ -27,7 +27,8 @@ func TestTeam_AddMember_EndToEnd(t *testing.T) {
 	harness.loginAsFakeAdmin(t, ctx)
 
 	// Land on the team page.
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/team"),
 		chromedp.WaitVisible(`form[action="/team"][method="post"]`,
 			chromedp.ByQuery),
@@ -42,7 +43,8 @@ func TestTeam_AddMember_EndToEnd(t *testing.T) {
 	uniqueName := "Alice E2E"
 
 	// Fill and submit.
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.SendKeys(`input[name="name"]`, uniqueName,
 			chromedp.ByQuery),
 		chromedp.SendKeys(`input[name="email"]`, uniqueEmail,
@@ -59,7 +61,8 @@ func TestTeam_AddMember_EndToEnd(t *testing.T) {
 
 	// Diagnostic: confirm we're on /team after the redirect.
 	var landedAt string
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Evaluate(`window.location.pathname`, &landedAt),
 	); err != nil {
 		t.Fatalf("read landed URL: %v", err)
@@ -75,7 +78,8 @@ func TestTeam_AddMember_EndToEnd(t *testing.T) {
 	// whose labels would dominate the body text and obscure the
 	// membership assertion.
 	var body string
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Evaluate(`document.body.innerText`, &body),
 	); err != nil {
 		t.Fatalf("read team page body: %v", err)

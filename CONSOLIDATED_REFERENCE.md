@@ -28,7 +28,7 @@ The Support Rota System is a comprehensive solution for managing team support du
 - **Web dashboard**: HTMX-based user interface
 - **REST API**: HUMA-based API with automatic OpenAPI documentation
 - **CLI tools**: Kong-based command-line interface
-- **Defense in depth**: Per-IP rate limiting on auth and token endpoints, strict CSP + X-Frame-Options + HSTS-on-HTTPS response headers, AES-256-GCM-encrypted OAuth tokens at rest, SHA-256-hashed session cookies
+- **Defense in depth**: Per-IP rate limiting on auth and token endpoints, strict CSP + X-Frame-Options + HSTS-on-HTTPS response headers, SHA-256-hashed session cookies and API tokens
 
 ---
 
@@ -104,7 +104,7 @@ running deployment, run:
 This document does not duplicate the schema; doing so would drift on
 every migration (the codebase already has 31 migrations covering
 team members, leave records, rota assignments, calendar subscriptions,
-users, sessions, OAuth tokens, API tokens, hat swaps, notification
+users, sessions, API tokens, hat swaps, notification
 outbox and preferences, WFH requests and assignments, WFH co-presence
 metrics, rotation state, and reassignment anchors — the full list
 grows with every feature). For the current state, read the two files

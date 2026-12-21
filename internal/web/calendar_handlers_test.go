@@ -31,6 +31,32 @@ func TestSetSubscriptionURLs_IncludesTeamCalendarLinks(t *testing.T) {
 	assert.Contains(t, string(data["TeamCalendarGoogleURL"].(template.URL)), "cid=webcal%3A%2F%2Fexample.com%2Fcalendar%2Ftest-token%2Fteam.ics")
 }
 
+// TestPublicOrigin_PrefersTheConfiguredOrigin pins that the
+// configured origin wins over the request's own host.
+//
+// The subscription URLs carry the member's feed token, and a host the
+// client chose would point that token at another origin. The
+// operator tells the app which origin the team visits.
+func TestPublicOrigin_PrefersTheConfiguredOrigin(t *testing.T) {
+	t.Setenv("NOTIFY_PUBLIC_BASE_URL", "https://rota.example.com")
+
+	req := &http.Request{Host: "internal:8080", Header: make(http.Header)}
+	assert.Equal(t, "https://rota.example.com", PublicOrigin(req))
+
+	// A trailing slash does not double up.
+	t.Setenv("NOTIFY_PUBLIC_BASE_URL", "https://rota.example.com/")
+	assert.Equal(t, "https://rota.example.com", PublicOrigin(req))
+}
+
+// TestPublicOrigin_FallsBackToTheRequest pins that a deployment that
+// has not configured an origin still gets the origin it talked to.
+func TestPublicOrigin_FallsBackToTheRequest(t *testing.T) {
+	t.Setenv("NOTIFY_PUBLIC_BASE_URL", "")
+
+	req := &http.Request{Host: "example.com", Header: make(http.Header)}
+	assert.Equal(t, "http://example.com", PublicOrigin(req))
+}
+
 func TestBaseURLFromRequest_TLS(t *testing.T) {
 	req := &http.Request{Host: "example.com"}
 	req.TLS = &tls.ConnectionState{}
@@ -54,9 +80,7 @@ func TestBaseURLFromRequest_Forwarded(t *testing.T) {
 }
 
 func TestOutlookSubscriptionURL_UsesHTTPSAndName(t *testing.T) {
-	req := &http.Request{Host: "example.com", Header: make(http.Header)}
-
-	result := outlookSubscriptionURL(req, "/calendar/test-token/ics", "Support rota")
+	result := outlookSubscriptionURL("http://example.com", "/calendar/test-token/ics", "Support rota")
 	parsed, err := url.Parse(string(result))
 	require.NoError(t, err)
 	assert.Equal(t, "https", parsed.Scheme)
@@ -71,9 +95,7 @@ func TestOutlookSubscriptionURL_UsesHTTPSAndName(t *testing.T) {
 }
 
 func TestGoogleSubscriptionURL_UsesCIDWithWebcalURL(t *testing.T) {
-	req := &http.Request{Host: "example.com", Header: make(http.Header)}
-
-	result := googleSubscriptionURL(req, "/calendar/test-token/ics")
+	result := googleSubscriptionURL("http://example.com", "/calendar/test-token/ics")
 	parsed, err := url.Parse(string(result))
 	require.NoError(t, err)
 	assert.Equal(t, "https", parsed.Scheme)

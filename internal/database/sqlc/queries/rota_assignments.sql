@@ -2,6 +2,18 @@
 INSERT INTO rota_assignments (id, date, member_id, is_cover, original_assignment_id)
 VALUES (?, ?, ?, ?, ?);
 
+-- The rota's history: has it been running for longer than the
+-- onboarding window? One row is enough -- the onboarding card only
+-- asks whether the table is empty, and loading every row of the
+-- retention window to answer that was a full scan on every dashboard
+-- load.
+--
+-- name: HasAnyAssignmentBefore :one
+SELECT EXISTS(
+    SELECT 1 FROM rota_assignments
+    WHERE date <= ?
+);
+
 -- name: GetAssignmentsByDate :many
 SELECT ra.id, ra.date, ra.member_id, ra.is_cover, ra.original_assignment_id, ra.is_swapped, tm.name AS member_name, tm.email AS member_email
 FROM rota_assignments ra

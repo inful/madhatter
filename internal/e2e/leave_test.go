@@ -32,7 +32,8 @@ func TestLeave_ReportFlow(t *testing.T) {
 	start := nextBusinessDayString(time.Now(), 7)
 	end := start
 
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/leave/report"),
 		chromedp.WaitVisible(`form[action="/leave/report"]`,
 			chromedp.ByQuery),
@@ -64,7 +65,8 @@ func TestLeave_ReportFlow(t *testing.T) {
 	// banner in the URL, so the body is read on the page the browser
 	// landed on — navigating to "/" again would drop the banner.
 	var body string
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
 		chromedp.Sleep(500*time.Millisecond),
 		chromedp.Evaluate(`document.body.innerText`, &body),

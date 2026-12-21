@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/inful/madhatter/internal/database/sqlc"
+	"github.com/inful/madhatter/internal/dates"
 )
 
 const maxDateLength = 10
@@ -72,6 +73,24 @@ func (db *DB) GetAssignmentsByDate(ctx context.Context, date string) ([]RotaAssi
 		}
 	}
 	return result, nil
+}
+
+// HasAnyAssignmentBefore reports whether the rota has any assignment
+// on or before the given date.
+//
+// The onboarding card only asks whether the rota has any history at
+// all, so one row is enough: loading every row of the retention
+// window to answer that was a full scan on every dashboard load.
+func (db *DB) HasAnyAssignmentBefore(ctx context.Context, cutoff string) (bool, error) {
+	cutoffTime, err := time.Parse("2006-01-02", cutoff)
+	if err != nil {
+		return false, err
+	}
+	found, err := db.queries.HasAnyAssignmentBefore(ctx, cutoffTime)
+	if err != nil {
+		return false, err
+	}
+	return found == 1, nil
 }
 
 // GetAssignmentsByDateRange returns all assignments between start and end dates (inclusive).
@@ -287,7 +306,7 @@ func (db *DB) PruneAssignmentsBefore(ctx context.Context, cutoff string) error {
 // leave records use: the rota is a rolling window, so the older rows
 // are history the app no longer reads.
 func (db *DB) PruneOldAssignments(ctx context.Context) error {
-	cutoff := time.Now().UTC().Truncate(hoursPerDay*time.Hour).AddDate(0, 0, -leaveRetentionDays)
+	cutoff := time.Now().UTC().Truncate(dates.HoursPerDay*time.Hour).AddDate(0, 0, -leaveRetentionDays)
 	return db.PruneAssignmentsBefore(ctx, cutoff.Format("2006-01-02"))
 }
 

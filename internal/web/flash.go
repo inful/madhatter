@@ -301,29 +301,56 @@ func allFlashKinds() []FlashKind {
 //
 // The flash carries the message in its Reason field: the redirect
 // that produced the outcome wrote it, and the page that lands on it
-// shows it. The level comes from the status: "ok" is a success,
-// "warning" a heads-up, "error" a failure.
+// shows it. The level and the icon come from the status, so one
+// reader serves every outcome.
 //
-// This is the generic surface, for the pages with no banner of their
-// own. The dashboard, the leave queue and the admin WFH page read
-// the flash themselves.
+// This is the ONE reader. A page whose outcome needs more than a
+// message -- the purge, which shows a count and a cutoff -- keeps its
+// own reader and is skipped here, so the page never shows the same
+// outcome twice.
 func applyOutcomeFlash(r *http.Request, data map[string]any) {
 	f := PopFlash(r)
 	if f == nil || f.Reason == "" {
 		return
 	}
+	if f.Kind == FlashKindPurgeWFHPeriods {
+		// The purge shows a count and a cutoff, not a message.
+		return
+	}
+	style := outcomeStyle(f.Status)
 	data["OutcomeMessage"] = f.Reason
-	data["OutcomeLevel"] = outcomeLevel(f.Status)
+	data["OutcomeLevel"] = style.level
+	data["OutcomeIcon"] = style.icon
 }
 
-// outcomeLevel maps a flash's status onto the level of the banner.
-func outcomeLevel(status string) string {
-	switch status {
-	case "error":
-		return "danger"
-	case "warning":
-		return "warning"
-	default:
-		return "success"
+// outcomeBannerStyle is the look of an outcome banner: the Bulma
+// level and the icon.
+//
+// One table, so the level and the icon cannot drift apart, and a new
+// status is one line.
+type outcomeBannerStyle struct {
+	level string
+	icon  string
+}
+
+// outcomeStyles maps a flash's status onto its banner.
+var outcomeStyles = map[string]outcomeBannerStyle{
+	"ok":        {level: "success", icon: "check-circle"},
+	"cleared":   {level: "success", icon: "undo"},
+	"already":   {level: "warning", icon: "exclamation-triangle"},
+	"exists":    {level: "warning", icon: "exclamation-triangle"},
+	"rejected":  {level: "warning", icon: "exclamation-triangle"},
+	"cancelled": {level: "info", icon: "info-circle"},
+	"warning":   {level: "warning", icon: "exclamation-triangle"},
+	"error":     {level: "danger", icon: "exclamation-triangle"},
+}
+
+// outcomeStyle returns the banner look for a status. An unknown
+// status is a success: it is an outcome nobody classified, and it
+// still happened.
+func outcomeStyle(status string) outcomeBannerStyle {
+	if style, known := outcomeStyles[status]; known {
+		return style
 	}
+	return outcomeBannerStyle{level: "success", icon: "check-circle"}
 }

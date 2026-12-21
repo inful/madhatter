@@ -105,7 +105,7 @@ func (s *Server) handleCalendarICS(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid token", http.StatusNotFound)
 			return
 		}
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		plainError(r.Context(), w, http.StatusInternalServerError, "Failed to generate the calendar feed.", err)
 		return
 	}
 
@@ -118,7 +118,9 @@ func (s *Server) handleCalendarICS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", "attachment; filename=\"support-rota.ics\"")
 	w.Header().Set("Cache-Control", "no-cache")
 	if _, err := w.Write([]byte(icsContent)); err != nil { // #nosec G705 -- ICS content is generated server-side and served as text/calendar.
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		// The response has started, so there is no body left to
+		// refuse with: the cause goes to the log.
+		slog.ErrorContext(r.Context(), "failed to write the calendar feed", "error", err)
 		return
 	}
 }

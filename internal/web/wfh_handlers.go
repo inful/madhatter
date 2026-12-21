@@ -533,7 +533,6 @@ func (h *Handler) handleWFHAdminPage(w http.ResponseWriter, r *http.Request) {
 	// reassigned, or the request to reassign one was refused.
 	applyOutcomeFlash(r, data)
 	applyPurgeFlash(data, r)
-	applyMarkFlash(data, r)
 	data["Requests"] = h.loadAdminWFHWindow(ctx)
 	data["Members"] = h.adminWFHMemberOptions(ctx)
 	data["Today"] = time.Now().UTC().Format("2006-01-02")
@@ -673,18 +672,12 @@ func (h *Handler) adminWFHMemberOptions(ctx context.Context) []wfhMemberOption {
 	return options
 }
 
-// applyMarkFlash copies the outcome of the last admin WFH action from
-// the query string into the template data so the page can render a
-// one-time banner. The status carries the outcome ("ok", "cleared",
-// "already", "error") and the reason the message.
-func applyMarkFlash(data map[string]any, r *http.Request) {
-	f := PopFlash(r)
-	if f == nil || f.Kind != FlashKindMarkAdminWFH {
-		return
-	}
-	data["MarkFlashOutcome"] = f.Status
-	data["MarkFlashReason"] = f.Reason
-}
+// The admin WFH page's outcome banner comes from the generic reader
+// (applyOutcomeFlash): the mark flash carries a message and a status,
+// and the generic banner renders it -- one reader, one banner, so the
+// page never shows the same outcome twice. Only the purge keeps a
+// reader of its own: its outcome is a count and a cutoff rather than
+// a message.
 
 // handleAdminWFHSet sets a member's WFH for a day or for a range of
 // days. The form carries member_id, date_from and an optional

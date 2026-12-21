@@ -81,7 +81,17 @@ jobs:
           go-version: '1.26.0'
           check-latest: true
 
+      # The browser suite drives Chrome through chromedp, and the
+      # browser sometimes does not come up: on the v0.53.3 push the
+      # job failed with "websocket url timeout reached" -- the browser
+      # never answered -- and passed on the re-run, with no change in
+      # the app between them. One retry turns that flake into a slow
+      # pass instead of a red build.
       - name: Run the browser suite
+        run: go test -tags=e2e -count=1 ./internal/e2e/...
+
+      - name: Run the browser suite (retry)
+        if: failure()
         run: go test -tags=e2e -count=1 ./internal/e2e/...
 
   build:

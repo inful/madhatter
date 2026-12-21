@@ -46,7 +46,8 @@ func (c *Channel) Name() string { return "log" }
 
 // Send implements channels.Channel. It never returns an error.
 func (c *Channel) Send(_ context.Context, msg channels.OutboundMessage) error {
-	c.logger.Info("notification (log channel)",
+	c.logger.Info(
+		"notification (log channel)",
 		slog.String("event_kind", msg.EventKind),
 		slog.String("recipient", msg.Recipient),
 		slog.String("recipient_name", msg.RecipientName),

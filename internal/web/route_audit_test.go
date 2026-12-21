@@ -31,10 +31,8 @@ func setupRouteAuditDB(t *testing.T) (*database.DB, func()) {
 
 func newRouteAuditHandler(t *testing.T, db *database.DB) (*Handler, *auth.SessionManager) {
 	t.Helper()
-	encryptor, err := auth.NewTokenEncryptor(false)
-	require.NoError(t, err)
 	sessionManager := auth.NewSessionManager(db.GetQueries(), 24*time.Hour)
-	authManager := auth.NewAuthManager(nil, auth.NewUserService(db.GetQueries(), encryptor), sessionManager)
+	authManager := auth.NewAuthManager(nil, auth.NewUserService(db.GetQueries()), sessionManager)
 	// Wire the middleware with the same sessionManager the
 	// authManager uses so the auth chain doesn't crash on a
 	// nil dereference when it tries to read the session

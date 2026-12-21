@@ -404,6 +404,25 @@ func (q *Queries) GetUpcomingAssignments(ctx context.Context, arg GetUpcomingAss
 	return items, nil
 }
 
+const hasAnyAssignmentBefore = `-- name: HasAnyAssignmentBefore :one
+SELECT EXISTS(
+    SELECT 1 FROM rota_assignments
+    WHERE date <= ?
+)
+`
+
+// The rota's history: has it been running for longer than the
+// onboarding window? One row is enough -- the onboarding card only
+// asks whether the table is empty, and loading every row of the
+// retention window to answer that was a full scan on every dashboard
+// load.
+func (q *Queries) HasAnyAssignmentBefore(ctx context.Context, date time.Time) (int64, error) {
+	row := q.db.QueryRowContext(ctx, hasAnyAssignmentBefore, date)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const markAssignmentSwapped = `-- name: MarkAssignmentSwapped :exec
 UPDATE rota_assignments
 SET is_swapped = 1

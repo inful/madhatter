@@ -126,7 +126,7 @@ func (q *Queries) GetActiveMembersWithBirthdates(ctx context.Context) ([]GetActi
 }
 
 const getActiveTeamMembers = `-- name: GetActiveTeamMembers :many
-SELECT id, name, email, is_active, is_permanent_wfh, is_exempt_from_assignment,
+SELECT id, name, email, is_active, is_exempt_from_assignment,
 	   recurring_wfh_monday, recurring_wfh_tuesday, recurring_wfh_wednesday,
 	   recurring_wfh_thursday, recurring_wfh_friday, birthdate, created_at
 FROM team_members
@@ -148,7 +148,6 @@ func (q *Queries) GetActiveTeamMembers(ctx context.Context) ([]TeamMember, error
 			&i.Name,
 			&i.Email,
 			&i.IsActive,
-			&i.IsPermanentWfh,
 			&i.IsExemptFromAssignment,
 			&i.RecurringWfhMonday,
 			&i.RecurringWfhTuesday,
@@ -172,7 +171,7 @@ func (q *Queries) GetActiveTeamMembers(ctx context.Context) ([]TeamMember, error
 }
 
 const getMemberByEmail = `-- name: GetMemberByEmail :one
-SELECT id, name, email, is_active, is_permanent_wfh, is_exempt_from_assignment,
+SELECT id, name, email, is_active, is_exempt_from_assignment,
 	   recurring_wfh_monday, recurring_wfh_tuesday, recurring_wfh_wednesday,
 	   recurring_wfh_thursday, recurring_wfh_friday, birthdate, created_at
 FROM team_members
@@ -187,7 +186,6 @@ func (q *Queries) GetMemberByEmail(ctx context.Context, email string) (TeamMembe
 		&i.Name,
 		&i.Email,
 		&i.IsActive,
-		&i.IsPermanentWfh,
 		&i.IsExemptFromAssignment,
 		&i.RecurringWfhMonday,
 		&i.RecurringWfhTuesday,
@@ -201,7 +199,7 @@ func (q *Queries) GetMemberByEmail(ctx context.Context, email string) (TeamMembe
 }
 
 const getMemberByID = `-- name: GetMemberByID :one
-SELECT id, name, email, is_active, is_permanent_wfh, is_exempt_from_assignment,
+SELECT id, name, email, is_active, is_exempt_from_assignment,
 	   recurring_wfh_monday, recurring_wfh_tuesday, recurring_wfh_wednesday,
 	   recurring_wfh_thursday, recurring_wfh_friday, birthdate, created_at
 FROM team_members
@@ -216,7 +214,6 @@ func (q *Queries) GetMemberByID(ctx context.Context, id string) (TeamMember, err
 		&i.Name,
 		&i.Email,
 		&i.IsActive,
-		&i.IsPermanentWfh,
 		&i.IsExemptFromAssignment,
 		&i.RecurringWfhMonday,
 		&i.RecurringWfhTuesday,
@@ -230,7 +227,7 @@ func (q *Queries) GetMemberByID(ctx context.Context, id string) (TeamMember, err
 }
 
 const getMemberByToken = `-- name: GetMemberByToken :one
-SELECT tm.id, tm.name, tm.email, tm.is_active, tm.is_permanent_wfh, tm.is_exempt_from_assignment,
+SELECT tm.id, tm.name, tm.email, tm.is_active, tm.is_exempt_from_assignment,
 	   tm.recurring_wfh_monday, tm.recurring_wfh_tuesday, tm.recurring_wfh_wednesday,
 	   tm.recurring_wfh_thursday, tm.recurring_wfh_friday, tm.birthdate, tm.created_at
 FROM calendar_subscriptions cs
@@ -246,7 +243,6 @@ func (q *Queries) GetMemberByToken(ctx context.Context, token string) (TeamMembe
 		&i.Name,
 		&i.Email,
 		&i.IsActive,
-		&i.IsPermanentWfh,
 		&i.IsExemptFromAssignment,
 		&i.RecurringWfhMonday,
 		&i.RecurringWfhTuesday,
@@ -319,27 +315,11 @@ type SetTeamMemberExemptFromAssignmentParams struct {
 	ID                     string `json:"id"`
 }
 
-// Toggle the seat-cap-picker exemption. Mirrors SetTeamMemberPermanentWFH
-// (also an :exec UPDATE) so the team-member-edit admin form can call
-// both setters side-by-side. The picker reads this flag in step 6.
+// Toggle the seat-cap-picker exemption. An :exec UPDATE, like the
+// recurring-days setter next to it. The picker reads this flag in
+// step 6.
 func (q *Queries) SetTeamMemberExemptFromAssignment(ctx context.Context, arg SetTeamMemberExemptFromAssignmentParams) error {
 	_, err := q.db.ExecContext(ctx, setTeamMemberExemptFromAssignment, arg.IsExemptFromAssignment, arg.ID)
-	return err
-}
-
-const setTeamMemberPermanentWFH = `-- name: SetTeamMemberPermanentWFH :exec
-UPDATE team_members
-SET is_permanent_wfh = ?
-WHERE id = ?
-`
-
-type SetTeamMemberPermanentWFHParams struct {
-	IsPermanentWfh int64  `json:"is_permanent_wfh"`
-	ID             string `json:"id"`
-}
-
-func (q *Queries) SetTeamMemberPermanentWFH(ctx context.Context, arg SetTeamMemberPermanentWFHParams) error {
-	_, err := q.db.ExecContext(ctx, setTeamMemberPermanentWFH, arg.IsPermanentWfh, arg.ID)
 	return err
 }
 
@@ -349,15 +329,7 @@ SET recurring_wfh_monday = ?1,
 	recurring_wfh_tuesday = ?2,
 	recurring_wfh_wednesday = ?3,
 	recurring_wfh_thursday = ?4,
-	recurring_wfh_friday = ?5,
-	is_permanent_wfh = CASE
-		WHEN ?1 = 1
-		 AND ?2 = 1
-		 AND ?3 = 1
-		 AND ?4 = 1
-		 AND ?5 = 1 THEN 1
-		ELSE 0
-	END
+	recurring_wfh_friday = ?5
 WHERE id = ?6
 `
 
@@ -370,6 +342,10 @@ type SetTeamMemberRecurringWFHDaysParams struct {
 	ID                    string `json:"id"`
 }
 
+// The permanent-WFH flag is not stored: it is what "all five weekdays
+// are recurring WFH days" means, and the model reads it from the days.
+// The column it used to live in was kept in step by a CASE here and
+// never read.
 func (q *Queries) SetTeamMemberRecurringWFHDays(ctx context.Context, arg SetTeamMemberRecurringWFHDaysParams) error {
 	_, err := q.db.ExecContext(ctx, setTeamMemberRecurringWFHDays,
 		arg.RecurringWfhMonday,

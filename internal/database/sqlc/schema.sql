@@ -9,7 +9,6 @@ CREATE TABLE IF NOT EXISTS team_members (
     name TEXT NOT NULL,
     email TEXT UNIQUE NOT NULL,
     is_active INTEGER DEFAULT 1,
-    is_permanent_wfh INTEGER NOT NULL DEFAULT 0,
     is_exempt_from_assignment INTEGER NOT NULL DEFAULT 0,
     recurring_wfh_monday INTEGER NOT NULL DEFAULT 0,
     recurring_wfh_tuesday INTEGER NOT NULL DEFAULT 0,
@@ -108,20 +107,6 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at DATETIME NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS oauth_tokens (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL,
-    provider TEXT NOT NULL,
-    access_token TEXT NOT NULL,
-    refresh_token TEXT,
-    token_type TEXT,
-    expires_at DATETIME,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-    UNIQUE(user_id, provider)
 );
 
 -- Indexes for better query performance

@@ -279,7 +279,7 @@ func (s *Service) coPresenceScore(candidateID string, lastSeen map[string]time.T
 	if !known || last.IsZero() {
 		return sentinel
 	}
-	raw := int(nowUTC.Sub(last).Hours() / hoursPerDay)
+	raw := int(nowUTC.Sub(last).Hours() / dates.HoursPerDay)
 	if raw < sentinel {
 		return raw
 	}

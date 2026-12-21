@@ -77,15 +77,18 @@ func (h *Handler) loadOnboarding(ctx context.Context, data map[string]any) {
 func (h *Handler) isNewTeam(ctx context.Context) bool {
 	// The rota's history. A team whose rota has been running for
 	// more than a week has got going.
+	//
+	// One row is enough: the check only asks whether the rota has
+	// any history, and loading every row of the retention window to
+	// answer that was a full scan on every dashboard load.
 	cutoff := time.Now().UTC().AddDate(0, 0, -onboardingRotaHistoryDays).Format("2006-01-02")
-	past, err := h.db.GetAssignmentsByDateRange(ctx, "1970-01-01", cutoff)
-	if err != nil || len(past) > 0 {
+	anyAssignment, err := h.db.HasAnyAssignmentBefore(ctx, cutoff)
+	if err != nil || anyAssignment {
 		return false
 	}
 	// A leave request is the clearest sign the team is being used.
-	// The check only needs to know whether one exists, and the table
-	// is never purged: loading every proposal to find out was a full
-	// scan on every page load.
+	// The check only needs to know whether one exists: loading every
+	// proposal to find out was a full scan on every page load.
 	anyProposal, err := h.db.HasAnyLeaveProposal(ctx)
 	if err != nil || anyProposal {
 		return false

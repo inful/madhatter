@@ -139,7 +139,6 @@ rota_assignments      - Daily support assignments
 calendar_subscriptions - User calendar subscriptions
 users                 - OAuth user accounts
 sessions              - User sessions (hashed tokens)
-oauth_tokens          - Encrypted OAuth tokens
 ```
 
 ### Key Components
@@ -180,7 +179,7 @@ The application is primarily configured through environment variables.
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `SESSION_SECRET` | none | Required in production. It is the HMAC key for the one-click unsubscribe links — it does **not** sign or validate sessions (those use a random token stored hashed). Rotating it invalidates outstanding unsubscribe links, not logins. |
-| `TOKEN_ENCRYPTION_KEY` | random ephemeral key | Optional for local development, but required in production if you want stored OAuth tokens to survive restarts. Must be a base64-encoded 32-byte key. |
+| `TRUSTED_PROXY_CIDRS` | _unset: loopback and private peers are trusted_ | The proxies whose `X-Forwarded-For` / `Forwarded` headers may be read. The rate limiter keys on the client the proxy reports, and the header is a claim — a client that reaches the app directly would otherwise choose its own bucket. Name the proxies (e.g. `172.20.0.0/16`) to stop the guessing; unset means a peer on the loopback or a private network is a proxy and a public peer is a client. |
 
 #### OAuth provider configuration
 
@@ -302,7 +301,7 @@ for the full reference (what fires when, the unsubscribe flow, the
 | `NOTIFY_SMTP_IDENTITY` | _(empty)_ | `smtp.PlainAuth` identity, passed **verbatim** — there is no fallback to `NOTIFY_SMTP_USER` (the fallback broke Brevo with `535 5.7.8`). Set it only if your provider asks for one. |
 | `NOTIFY_SMTP_FROM` | `MadHatter Rota <noreply@example.com>` | The `From:` address (display name + email). |
 | `NOTIFY_BASE_URL` | `http://localhost:8080` | Used in templates for "view in dashboard" links. |
-| `NOTIFY_PUBLIC_BASE_URL` | _falls back to `NOTIFY_BASE_URL`_ | Externally-visible origin for absolute URLs in emails (one-click unsubscribe links). Should be the public HTTPS host users actually visit. |
+| `NOTIFY_PUBLIC_BASE_URL` | _falls back to `NOTIFY_BASE_URL`_ | Externally-visible origin: the absolute URLs in emails (one-click unsubscribe links) and the calendar subscription URLs the page hands out. Should be the public HTTPS host users actually visit. |
 | `NOTIFY_OUTBOX_POLL_INTERVAL` | `30s` | How often the outbox worker checks for due rows. |
 | `NOTIFY_OUTBOX_MAX_ATTEMPTS` | `7` | After this many failures an outbox row is marked `dead`. With the default backoff that is about 31 minutes of retries. |
 | `NOTIFY_OUTBOX_BACKOFF_BASE` | `30s` | First retry delay. Subsequent retries double, capped at 1h. |
@@ -370,7 +369,6 @@ Example production setup:
 
 ```bash
 export SESSION_SECRET="$(openssl rand -base64 32)"
-export TOKEN_ENCRYPTION_KEY="$(openssl rand -base64 32)"
 
 export GITLAB_CLIENT_ID="your-client-id"
 export GITLAB_CLIENT_SECRET="your-client-secret"
@@ -906,7 +904,6 @@ entry point is the server, so the container needs no command:
 docker run -d --name madhatter \
   -p 8080:8080 \
   -e SESSION_SECRET="$(openssl rand -base64 32)" \
-  -e TOKEN_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
   -v madhatter-data:/home/madhatter \
   ghcr.io/inful/madhatter:latest
 ```
@@ -926,7 +923,6 @@ docker run -d --name madhatter \
   -p 8080:8080 \
   -e DATABASE_PATH=/data/support_rota.db \
   -e SESSION_SECRET="$(openssl rand -base64 32)" \
-  -e TOKEN_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
   -v /srv/madhatter:/data \
   ghcr.io/inful/madhatter:latest
 ```
@@ -970,10 +966,9 @@ WantedBy=multi-user.target
 - Sessions expire after 24 hours by default
 - Secure cookies with HttpOnly and SameSite flags
 
-### OAuth Tokens
-- Encrypted with AES-256-GCM before storage
-- Require `TOKEN_ENCRYPTION_KEY` environment variable
-- **API access uses a separate token system** (the `api_tokens` table). OAuth tokens are stored for the lifetime of the user's session in case a future feature needs to call the upstream provider's API on their behalf; they are not consumed by the support-rota API. Generate an API token via the web UI (User menu → API tokens) or `POST /api/v1/tokens/generate`. See [API Authentication](#api-authentication).
+### API Tokens
+- The `api_tokens` table holds them, hashed with SHA-256 before storage
+- **The provider's OAuth token is not kept.** The app authenticates with it, reads the user's profile with it and issues a session from it; it never refreshed the token and never called the provider with it again, so a stored token was a credential for every member that nothing read. Generate an API token via the web UI (User menu → API tokens) or `POST /api/v1/tokens/generate`. See [API Authentication](#api-authentication).
 
 ### Database
 - Foreign keys must be enabled manually
@@ -983,7 +978,6 @@ WantedBy=multi-user.target
 ### Production Checklist
 - [ ] Use HTTPS for all connections
 - [ ] Set strong `SESSION_SECRET`
-- [ ] Set `TOKEN_ENCRYPTION_KEY` for OAuth token encryption
 - [ ] Configure OAuth providers with exact callback URLs
 - [ ] Restrict access to OAuth provider base URLs
 - [ ] Set appropriate file permissions on database
@@ -998,9 +992,6 @@ WantedBy=multi-user.target
 
 #### "Invalid redirect URI"
 **Solution**: Ensure `app_url` in config matches your actual domain
-
-#### "Failed to decrypt access token"
-**Solution**: Ensure `TOKEN_ENCRYPTION_KEY` is set and consistent across restarts
 
 #### Schedule gaps
 **Solution**: Check that team members are active and dates are business days

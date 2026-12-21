@@ -20,13 +20,10 @@ func TestEnsureTeamMember_PendingUserIsNotOnTheRota(t *testing.T) {
 	db := setupTestDB(t)
 	t.Setenv("TOKEN_ENCRYPTION_KEY", "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=")
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
-	userService := NewUserService(db.GetQueries(), encryptor)
+	userService := NewUserService(db.GetQueries())
 	ctx := context.Background()
 
-	err = userService.EnsureTeamMember(ctx, &UserInfo{
+	err := userService.EnsureTeamMember(ctx, &UserInfo{
 		ID:    "provider-pending",
 		Email: "pending@example.com",
 		Name:  "Pending Person",
@@ -48,13 +45,10 @@ func TestEnsureTeamMember_ActiveUserIsOnTheRota(t *testing.T) {
 	db := setupTestDB(t)
 	t.Setenv("TOKEN_ENCRYPTION_KEY", "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=")
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
-	userService := NewUserService(db.GetQueries(), encryptor)
+	userService := NewUserService(db.GetQueries())
 	ctx := context.Background()
 
-	err = userService.EnsureTeamMember(ctx, &UserInfo{
+	err := userService.EnsureTeamMember(ctx, &UserInfo{
 		ID:    "provider-active",
 		Email: "active@example.com",
 		Name:  "Active Person",
@@ -78,14 +72,11 @@ func TestEnsureTeamMember_PendingUserDoesNotActivateAnExistingMember(t *testing.
 	db := setupTestDB(t)
 	t.Setenv("TOKEN_ENCRYPTION_KEY", "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=")
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
-	userService := NewUserService(db.GetQueries(), encryptor)
+	userService := NewUserService(db.GetQueries())
 	ctx := context.Background()
 
 	// A deactivated member (the deny path leaves the row behind).
-	_, err = db.AddTeamMember(ctx, "Denied Person", "denied@example.com", nil)
+	_, err := db.AddTeamMember(ctx, "Denied Person", "denied@example.com", nil)
 	require.NoError(t, err)
 	denied, err := db.GetMemberByEmail(ctx, "denied@example.com")
 	require.NoError(t, err)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
-	"database/sql"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -281,22 +280,18 @@ func (am *AuthManager) HandleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Store OAuth token
-	oauthToken := &sqlc.OauthToken{
-		AccessToken:  token.AccessToken,
-		RefreshToken: sql.NullString{String: token.RefreshToken, Valid: token.RefreshToken != ""},
-		TokenType:    sql.NullString{String: token.TokenType, Valid: token.TokenType != ""},
-		ExpiresAt:    sql.NullTime{Time: token.Expiry, Valid: !token.Expiry.IsZero()},
-	}
-	// Store OAuth token. A failure here is logged, not fatal: the
-	// session is issued either way, so a member whose token could
-	// not be stored still logs in — they just cannot be refreshed
-	// silently later. The error used to be discarded outright, so a
-	// lost refresh token was invisible.
-	if storeErr := am.userService.StoreOAuthToken(ctx, user.ID, providerName, oauthToken); storeErr != nil {
-		slog.ErrorContext(ctx, "OAuth callback: failed to store the OAuth token",
-			"provider", providerName, "user_id", user.ID, "error", storeErr)
-	}
+	// The provider's token is NOT stored.
+	//
+	// The app authenticated with it, read the user's profile with it
+	// and issued a session from it. It never refreshed the token and
+	// never called the provider with it again, so a stored token was a
+	// credential for every member that nothing read: with
+	// TOKEN_ENCRYPTION_KEY set, a copy of the database was a full
+	// OAuth takeover of the team, and without it the key is random
+	// per start, so the stored tokens were unreadable anyway.
+	//
+	// A feature that needs the token -- reading the user's groups, say
+	// -- stores it then, and the key comes back with it.
 
 	// Create session
 	sessionToken, err := am.sessionManager.CreateSession(ctx, user.ID)

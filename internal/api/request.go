@@ -50,5 +50,9 @@ func apiBaseURL(ctx context.Context) string {
 		return defaultAPIBaseURL
 	}
 
-	return web.BaseURLFromRequest(r)
+	// The configured origin wins when the operator has told the app
+	// which one it is: the subscription URL carries the member's feed
+	// token, and a host the client chose would point that token at
+	// another origin.
+	return web.PublicOrigin(r)
 }

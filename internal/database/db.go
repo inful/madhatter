@@ -559,13 +559,21 @@ func (db *DB) DeleteTeamMember(ctx context.Context, id string) error {
 	return db.queries.DeleteTeamMember(ctx, id)
 }
 
-func (db *DB) SetTeamMemberPermanentWFH(ctx context.Context, id string, isPermanentWFH bool) error {
-	days := RecurringWFHDays{}
-	if isPermanentWFH {
-		days = RecurringWFHDays{Monday: true, Tuesday: true, Wednesday: true, Thursday: true, Friday: true}
-	}
-
-	return db.SetTeamMemberRecurringWFHDays(ctx, id, days)
+// SetTeamMemberPermanentWFH makes the member permanently WFH: all five
+// weekdays are recurring WFH days.
+//
+// The permanent-WFH flag is not stored -- it is what "all five
+// weekdays are recurring WFH days" means, and the model reads it from
+// the days. This is the one-call way to say it, and it writes the
+// days the flag is read from, so the two cannot drift.
+func (db *DB) SetTeamMemberPermanentWFH(ctx context.Context, id string) error {
+	return db.SetTeamMemberRecurringWFHDays(ctx, id, RecurringWFHDays{
+		Monday:    true,
+		Tuesday:   true,
+		Wednesday: true,
+		Thursday:  true,
+		Friday:    true,
+	})
 }
 
 // SetTeamMemberExemptFromAssignment toggles whether the seat-cap

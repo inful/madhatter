@@ -100,18 +100,6 @@ type NotificationPreference struct {
 	UpdatedAt    time.Time    `json:"updated_at"`
 }
 
-type OauthToken struct {
-	ID           string         `json:"id"`
-	UserID       string         `json:"user_id"`
-	Provider     string         `json:"provider"`
-	AccessToken  string         `json:"access_token"`
-	RefreshToken sql.NullString `json:"refresh_token"`
-	TokenType    sql.NullString `json:"token_type"`
-	ExpiresAt    sql.NullTime   `json:"expires_at"`
-	CreatedAt    sql.NullTime   `json:"created_at"`
-	UpdatedAt    sql.NullTime   `json:"updated_at"`
-}
-
 type R1RotationState struct {
 	ID           int64          `json:"id"`
 	LastDate     time.Time      `json:"last_date"`
@@ -153,7 +141,6 @@ type TeamMember struct {
 	Name                   string        `json:"name"`
 	Email                  string        `json:"email"`
 	IsActive               sql.NullInt64 `json:"is_active"`
-	IsPermanentWfh         int64         `json:"is_permanent_wfh"`
 	IsExemptFromAssignment int64         `json:"is_exempt_from_assignment"`
 	RecurringWfhMonday     int64         `json:"recurring_wfh_monday"`
 	RecurringWfhTuesday    int64         `json:"recurring_wfh_tuesday"`

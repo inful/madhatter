@@ -110,10 +110,10 @@ func denyGuard(user sqlc.User) (int, string) {
 	return http.StatusBadRequest, "refusing to deny an active user; deactivate them instead"
 }
 
-// denyPendingUser removes the user row, their sessions, and their
-// OAuth tokens in a single SQLite transaction. The team member row
-// is deactivated (rather than deleted) so the audit trail of "this
-// person signed in but was denied" survives.
+// denyPendingUser removes the user row and their sessions in a single
+// SQLite transaction. The team member row is deactivated (rather than
+// deleted) so the audit trail of "this person signed in but was
+// denied" survives.
 func (h *Handler) denyPendingUser(ctx context.Context, user sqlc.User) error {
 	tx, err := h.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -122,9 +122,6 @@ func (h *Handler) denyPendingUser(ctx context.Context, user sqlc.User) error {
 	defer func() { _ = tx.Rollback() }()
 
 	q := h.db.GetQueries().WithTx(tx)
-	if err := q.DeleteUserOAuthTokens(ctx, user.ID); err != nil {
-		return err
-	}
 	if err := q.DeleteUserSessions(ctx, user.ID); err != nil {
 		return err
 	}

@@ -64,9 +64,7 @@ const (
 	readinessTimeout = 30 * time.Second
 )
 
-var (
-	harness *Harness
-)
+var harness *Harness
 
 // Harness owns the subprocess server + the discovered base URL.
 // All e2e tests share one harness (one binary, one server, one
@@ -132,7 +130,8 @@ func Start() (*Harness, error) {
 	// e2e can prove the whole path — the page's script, the
 	// endpoint and the tracker — without a real tracker.
 	tracker, trackerDSN := testutil.NewFakeTrackerServer()
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(
+		os.Environ(),
 		"SESSION_SECRET=test-secret-for-e2e-do-not-use-in-prod",
 		"SENTRY_DSN="+trackerDSN,
 		// The e2e harness issues direct HTTP POSTs via the
@@ -348,7 +347,8 @@ func (h *Harness) browserContext(t *testing.T) (context.Context, context.CancelF
 			"or set CHROMEDP_CHROME_PATH")
 	}
 
-	opts := append(chromedp.DefaultExecAllocatorOptions[:],
+	opts := append(
+		chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.ExecPath(bin),
 		chromedp.Flag("headless", true),
 		chromedp.Flag("disable-gpu", true),
@@ -356,7 +356,8 @@ func (h *Harness) browserContext(t *testing.T) (context.Context, context.CancelF
 		chromedp.Flag("disable-dev-shm-usage", true),
 	)
 	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
-	ctx, cancel := chromedp.NewContext(allocCtx,
+	ctx, cancel := chromedp.NewContext(
+		allocCtx,
 		chromedp.WithLogf(t.Logf),
 	)
 	cleanup := func() {
@@ -383,7 +384,8 @@ func (h *Harness) browserContext(t *testing.T) (context.Context, context.CancelF
 func (h *Harness) loginAsFakeAdmin(t *testing.T, ctx context.Context) {
 	t.Helper()
 
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		// First navigate anywhere to establish the navigable
 		// target on the chromedp context.
 		chromedp.Navigate(h.BaseURL+"/login"),
@@ -394,7 +396,8 @@ func (h *Harness) loginAsFakeAdmin(t *testing.T, ctx context.Context) {
 
 	// Now submit by direct GET — equivalent to clicking the form's
 	// submit button without fighting chromedp's form-submit context.
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(
 			h.BaseURL+"/auth/fake/login?user=dev%40example.com&state=dev-state",
 			// dev-state matches the state pattern that the callback
@@ -413,7 +416,8 @@ func (h *Harness) loginAsFakeAdmin(t *testing.T, ctx context.Context) {
 	}
 
 	// Navigate to / with the session cookie set.
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(h.BaseURL+"/"),
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
 	); err != nil {

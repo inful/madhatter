@@ -84,13 +84,10 @@ export GITLAB_ALLOWED_GROUP="myorg/myteam"  # Optional: restrict to group member
 The system automatically creates the required tables on first run. The schema includes:
 - `users` - User accounts with OAuth2 metadata
 - `sessions` - Active user sessions (tokens are hashed using SHA-256)
-- `oauth_tokens` - Stored OAuth2 tokens (encrypted at rest using AES-256-GCM)
 
 **Security Notes**:
 - Session tokens are never stored in plaintext; only SHA-256 hashes are stored
-- OAuth access/refresh tokens are encrypted before storage and decrypted on retrieval
 - Database backups are safe from session hijacking (hashed tokens can't be used directly)
-- OAuth tokens require the `TOKEN_ENCRYPTION_KEY` to decrypt from backups
 
 ## Running the Application
 
@@ -129,13 +126,10 @@ go build -o support-rota
 
 3. **Set environment variables** (production only):
     ```bash
-    # Required for production: encryption key for OAuth tokens
-    export TOKEN_ENCRYPTION_KEY=$(openssl rand -base64 32)
     # Required: strong session secret
     export SESSION_SECRET=$(openssl rand -base64 32)
     ```
     
-    > **Note**: Without `TOKEN_ENCRYPTION_KEY`, a random key is generated at startup, which means OAuth tokens won't survive application restarts.
 
 4. **Run the server**:
     ```bash
@@ -179,11 +173,6 @@ The system implements several security measures to protect sensitive data:
    - Database compromise does not expose live session tokens
    - Tokens are validated by comparing hashes
 
-2. **OAuth Token Encryption**:
-   - OAuth access and refresh tokens are encrypted at rest using AES-256-GCM
-   - Encryption key is loaded from `TOKEN_ENCRYPTION_KEY` environment variable
-   - Tokens are encrypted before storage and decrypted on retrieval
-   - Random nonce for each encryption ensures semantic security
 
 ### Production Deployment
 
@@ -200,25 +189,11 @@ The system implements several security measures to protect sensitive data:
    openssl rand -base64 32
    ```
 
-3. **Token Encryption Key** (Required for Production):
-   ```bash
-   # Generate a 32-byte encryption key (base64 encoded)
-   export TOKEN_ENCRYPTION_KEY=$(openssl rand -base64 32)
-   ```
-   
-   **Important**: 
-   - Store this key securely (e.g., secret manager, vault)
-   - Never commit the key to version control
-   - If the key is lost, all encrypted OAuth tokens become unrecoverable
-   - Key rotation is not currently automated; users must re-authenticate after key changes
-   - Without this key, a random key is generated on startup (tokens won't survive restarts)
-
-4. **Database Security**:
+3. **Database Security**:
    - Keep `support_rota.db` in a secure location
    - Set appropriate file permissions (600)
    - Regular backups
    - Session tokens are hashed (database compromise doesn't expose live sessions)
-   - OAuth tokens are encrypted (requires `TOKEN_ENCRYPTION_KEY` to decrypt)
 
 5. **OAuth2 Secrets**:
    - Never commit secrets to version control
@@ -252,14 +227,11 @@ The system implements several security measures to protect sensitive data:
 - Verify foreign keys are enabled (system does this automatically)
 
 ### Encryption Errors
-- **"Failed to decrypt access token"**: The `TOKEN_ENCRYPTION_KEY` environment variable has changed or is missing
   - Ensure the same key is used across application restarts
   - If key is lost, OAuth tokens in database cannot be decrypted
   - **User Impact**: Affected users will be automatically logged out and must re-authenticate
   - To recover: Set the correct key or clear OAuth tokens from the database
-- **"Encryption key must be 32 bytes"**: The `TOKEN_ENCRYPTION_KEY` must decode to exactly 32 bytes when base64 decoded
   - Generate a proper key: `openssl rand -base64 32` (produces 44 characters that decode to 32 bytes)
-- **Warning about random encryption key**: `TOKEN_ENCRYPTION_KEY` not set
   - Set the environment variable for production deployments
   - Without it, tokens won't survive application restarts
   - **User Impact**: Users will need to re-authenticate after each application restart

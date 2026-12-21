@@ -244,6 +244,15 @@ func GenerateMeetingsICalForTokenFrom(
 	)
 	generator.AddTimezoneSupport(opts.Timezone)
 
+	// The window starts on the day the meetings are on: the display
+	// timezone's date, not the server's and not UTC. The meetings are
+	// timed events in that timezone, so their days are its days.
+	//
+	// The rota feed's window is the UTC day instead, because the
+	// rota's rows are all-day events dated in UTC. The two feeds
+	// therefore cover different days for the two hours between the
+	// day boundaries -- by design, since each feed's content is
+	// dated in the timezone that feed renders.
 	start := from.In(loc)
 	end := start.AddDate(0, 0, lookaheadDays)
 

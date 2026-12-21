@@ -27,16 +27,11 @@ func setupAuth(db *database.DB, development bool) (*auth.AuthManager, *auth.Midd
 func setupDevelopmentAuth(db *database.DB) (*auth.AuthManager, *auth.Middleware, *auth.SessionManager, error) {
 	slog.Info("development mode: using fake OAuth provider")
 
-	encryptor, err := auth.NewTokenEncryptor(false)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("failed to create token encryptor: %w", err)
-	}
-
 	fakeConfig := buildFakeProviderConfig()
 	providerFactory := auth.NewProviderFactory(map[string]auth.ProviderConfig{
 		"fake": fakeConfig,
 	})
-	userService := auth.NewUserService(db.GetQueries(), encryptor)
+	userService := auth.NewUserService(db.GetQueries())
 	sessionManager := auth.NewSessionManager(db.GetQueries(), auth.SessionExpiryDuration)
 	authManager := auth.NewAuthManager(providerFactory, userService, sessionManager)
 	authMiddleware := auth.NewMiddleware(sessionManager)
@@ -91,13 +86,8 @@ func setupProductionAuth(db *database.DB) (*auth.AuthManager, *auth.Middleware, 
 		slog.Warn("ignoring an incomplete OAuth provider", "error", err)
 	}
 
-	encryptor, err := auth.NewTokenEncryptor(true)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("failed to create token encryptor: %w", err)
-	}
-
 	providerFactory := auth.NewProviderFactory(usable)
-	userService := auth.NewUserService(db.GetQueries(), encryptor)
+	userService := auth.NewUserService(db.GetQueries())
 	sessionManager := auth.NewSessionManager(db.GetQueries(), time.Duration(authConfig.Sessions.DurationHours)*time.Hour)
 
 	authManager := auth.NewAuthManager(providerFactory, userService, sessionManager)

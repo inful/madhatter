@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/inful/madhatter/internal/auth"
@@ -65,12 +66,44 @@ func TestFlashOutcome_ReachesThePage(t *testing.T) {
 	})
 }
 
-// TestFlashOutcome_LevelFollowsTheStatus pins the banner's level: an
+// TestFlashOutcome_ShownOnce pins that an outcome reaches the page
+// once.
+//
+// The admin WFH page used to render the mark outcome twice: once in
+// its own banner and once in the generic one, because two readers
+// read the same flash.
+func TestFlashOutcome_ShownOnce(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupSwapTestDB(t)
+	defer cleanup()
+
+	h, err := NewHandler(db, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
+	require.NoError(t, err)
+
+	const message = "WFH set for Alice on 2026-12-21."
+	rec := httptest.NewRequestWithContext(ctx, http.MethodGet,
+		"/admin/wfh?wfh_marked=ok&reason=WFH+set+for+Alice+on+2026-12-21.", nil)
+	rec = withUser(rec, "admin@example.com", "Admin", true)
+	rr := httptest.NewRecorder()
+	h.handleWFHAdminPage(rr, rec)
+
+	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+	assert.Equal(t, 1, strings.Count(rr.Body.String(), message),
+		"the outcome is shown once")
+}
+
+// TestFlashOutcome_LevelFollowsTheStatus pins the banner's look: an
 // error reads as an error, not as a success.
 func TestFlashOutcome_LevelFollowsTheStatus(t *testing.T) {
-	assert.Equal(t, "success", outcomeLevel("ok"))
-	assert.Equal(t, "warning", outcomeLevel("warning"))
-	assert.Equal(t, "danger", outcomeLevel("error"))
+	assert.Equal(t, "success", outcomeStyle("ok").level)
+	assert.Equal(t, "warning", outcomeStyle("warning").level)
+	assert.Equal(t, "danger", outcomeStyle("error").level)
+
+	// The admin WFH outcomes keep their own looks.
+	assert.Equal(t, "success", outcomeStyle("cleared").level)
+	assert.Equal(t, "undo", outcomeStyle("cleared").icon)
+	assert.Equal(t, "warning", outcomeStyle("already").level)
+	assert.Equal(t, "exclamation-triangle", outcomeStyle("already").icon)
 }
 
 // TestFlashOutcome_TheKnownKindsArePoppable pins that every flash

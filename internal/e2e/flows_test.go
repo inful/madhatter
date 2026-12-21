@@ -37,7 +37,8 @@ func TestLogout_ClearsSessionCookie(t *testing.T) {
 	harness.loginAsFakeAdmin(t, ctx)
 
 	// Sanity: dashboard renders while we have a session.
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/"),
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
 	); err != nil {
@@ -57,7 +58,8 @@ func TestLogout_ClearsSessionCookie(t *testing.T) {
 	// evaluate never answers and the test hangs until the go-test
 	// timeout. chromedp.Submit calls form.submit(), which does not
 	// fire the submit event, so nothing can block the round trip.
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/"),
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
 		chromedp.Submit(`form[action="/auth/logout"]`, chromedp.ByQuery),
@@ -71,7 +73,8 @@ func TestLogout_ClearsSessionCookie(t *testing.T) {
 	// Confirm we ended at /login. If we landed elsewhere the
 	// auth flow has drifted in a way worth flagging.
 	var path string
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Evaluate(`window.location.pathname`, &path),
 	); err != nil {
 		t.Fatalf("read logout destination: %v", err)
@@ -82,13 +85,15 @@ func TestLogout_ClearsSessionCookie(t *testing.T) {
 
 	// Now revisit / — the auth middleware must see no session cookie
 	// and force the user back to /login.
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/"),
 		chromedp.Sleep(300*time.Millisecond),
 	); err != nil {
 		t.Fatalf("post-logout dashboard visit: %v", err)
 	}
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Evaluate(`window.location.pathname`, &path),
 	); err != nil {
 		t.Fatalf("read post-logout destination: %v", err)
@@ -111,7 +116,8 @@ func TestHelpRoute_PubliclyReachable(t *testing.T) {
 	ctx, cancel := harness.browserContext(t)
 	defer cancel()
 
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/help"),
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
 		chromedp.Sleep(300*time.Millisecond),
@@ -122,7 +128,8 @@ func TestHelpRoute_PubliclyReachable(t *testing.T) {
 	// We should land on /help, NOT /login.
 	var path string
 	var body string
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Evaluate(`window.location.pathname`, &path),
 		chromedp.Evaluate(`document.body.innerText`, &body),
 	); err != nil {
@@ -161,7 +168,8 @@ func TestRecurringWFH_TogglePersistsDays(t *testing.T) {
 	// Load /team and resolve the seeded dev member's row. The form
 	// is repeated per member; we filter to the one we just seeded
 	// so we don't toggle every row.
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/team"),
 		chromedp.WaitReady(`form.recurring-days-form`, chromedp.ByQuery),
 	); err != nil {
@@ -178,7 +186,8 @@ func TestRecurringWFH_TogglePersistsDays(t *testing.T) {
 	// that does not fire the submit event, so nothing the page does
 	// on submit can block the CDP evaluate round trip. Then re-load
 	// and confirm those three are now `checked`.
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		// Find the recurring-days form whose surrounding markup
 		// contains the dev email. The team page is rendered as
 		// divs (not a <table>), so we walk the closest card
@@ -217,7 +226,8 @@ func TestRecurringWFH_TogglePersistsDays(t *testing.T) {
 	// state comes from the server render and not from the boxes the
 	// test ticked in the browser.
 	var checkedState map[string]bool
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/team"),
 		chromedp.WaitReady(`form.recurring-days-form`, chromedp.ByQuery),
 		chromedp.Evaluate(
@@ -279,7 +289,8 @@ func TestSwap_RouteRendersAndRejectsEmptySelection(t *testing.T) {
 	harness.loginAsFakeAdmin(t, ctx)
 
 	// Verify GET /swaps renders without 500.
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/swaps"),
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
 		chromedp.Sleep(300*time.Millisecond),
@@ -287,7 +298,8 @@ func TestSwap_RouteRendersAndRejectsEmptySelection(t *testing.T) {
 		t.Fatalf("GET /swaps: %v", err)
 	}
 	var path string
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Evaluate(`window.location.pathname`, &path),
 	); err != nil {
 		t.Fatalf("read landed-at: %v", err)
@@ -345,7 +357,8 @@ func TestLeaveReportSick_ForAnotherMember(t *testing.T) {
 	// someone else" path is exercised. We need a second member in
 	// the team; the harness only seeded dev@example.com. Add one
 	// through the same /team form we already cover.
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/team"),
 		chromedp.WaitVisible(`form[action="/team"][method="post"]`, chromedp.ByQuery),
 		chromedp.SendKeys(`input[name="name"]`, "Bob E2E", chromedp.ByQuery),
@@ -360,7 +373,8 @@ func TestLeaveReportSick_ForAnotherMember(t *testing.T) {
 	// Now navigate to /leave/report-sick and select Bob.
 	today := time.Now().UTC().Format("2006-01-02")
 
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/leave/report-sick"),
 		chromedp.WaitVisible(`form[action="/leave/report-sick"]`, chromedp.ByQuery),
 		// Pick the first non-empty option in the member_id select
@@ -385,7 +399,8 @@ func TestLeaveReportSick_ForAnotherMember(t *testing.T) {
 		t.Fatalf("submit sick leave: %v", err)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/leave/manage"),
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
 		chromedp.Sleep(300*time.Millisecond),
@@ -394,7 +409,8 @@ func TestLeaveReportSick_ForAnotherMember(t *testing.T) {
 	}
 
 	var body string
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Evaluate(`document.body.innerText`, &body),
 	); err != nil {
 		t.Fatalf("read /leave/manage body: %v", err)
@@ -448,14 +464,16 @@ func TestWFHListRedirectsToWFH(t *testing.T) {
 
 	harness.loginAsFakeAdmin(t, ctx)
 
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/wfh/list"),
 	); err != nil {
 		t.Fatalf("navigate /wfh/list: %v", err)
 	}
 
 	var landedAt string
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Evaluate(`window.location.pathname`, &landedAt),
 	); err != nil {
 		t.Fatalf("read landed-at: %v", err)
@@ -468,7 +486,8 @@ func TestWFHListRedirectsToWFH(t *testing.T) {
 	// And it should render the WFH page (i.e. the "Your WFH Quota"
 	// card), not the styled 404 or the login page.
 	var body string
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Evaluate(`document.body.innerText`, &body),
 	); err != nil {
 		t.Fatalf("read body: %v", err)
@@ -508,7 +527,8 @@ func TestDashboard_OnSiteOverride_FlipsStatusBadge(t *testing.T) {
 	today := time.Now().UTC().Format("2006-01-02")
 	harness.seedDevRecurringWFH(t, seedDB, today)
 
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/"),
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
 	); err != nil {
@@ -517,7 +537,8 @@ func TestDashboard_OnSiteOverride_FlipsStatusBadge(t *testing.T) {
 
 	// The button must be there: the row above is what puts it there.
 	var buttonPresent bool
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Evaluate(
 			`document.querySelectorAll('form[action="/wfh/today/on-site"]').length > 0`,
 			&buttonPresent,
@@ -536,7 +557,8 @@ func TestDashboard_OnSiteOverride_FlipsStatusBadge(t *testing.T) {
 	// go-test timeout. The confirm is stubbed instead: what is under
 	// test is the gate's own logic — that the page asks, and that
 	// the answer decides — and the message it asked with is recorded.
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Evaluate(
 			`window.confirm = function (message) { sessionStorage.setItem('__confirmMessage', message); return true; };`,
 			nil,
@@ -548,7 +570,8 @@ func TestDashboard_OnSiteOverride_FlipsStatusBadge(t *testing.T) {
 	// A real click, so the submit event fires and the gate runs.
 	// chromedp.Submit calls form.submit(), which does not fire the
 	// submit event, so the gate would never be asked at all.
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Click(`form[action="/wfh/today/on-site"] button`, chromedp.ByQuery),
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
 		chromedp.Sleep(500*time.Millisecond),
@@ -558,7 +581,8 @@ func TestDashboard_OnSiteOverride_FlipsStatusBadge(t *testing.T) {
 
 	// The gate asked before it submitted.
 	var confirmMessage string
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Evaluate(`sessionStorage.getItem('__confirmMessage') || ''`, &confirmMessage),
 	); err != nil {
 		t.Fatalf("read the confirm message: %v", err)
@@ -566,7 +590,8 @@ func TestDashboard_OnSiteOverride_FlipsStatusBadge(t *testing.T) {
 	assert.Contains(t, confirmMessage, "on-site",
 		"the override button must ask before it changes the day")
 	var landedAt string
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Evaluate(`window.location.pathname`, &landedAt),
 	); err != nil {
 		t.Fatalf("read landed-at: %v", err)
@@ -575,7 +600,8 @@ func TestDashboard_OnSiteOverride_FlipsStatusBadge(t *testing.T) {
 		t.Errorf("expected redirect to /; landed at %q", landedAt)
 	}
 	var body string
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Evaluate(`document.body.innerText`, &body),
 	); err != nil {
 		t.Fatalf("read body: %v", err)
@@ -602,7 +628,8 @@ func TestDashboard_OnSiteOverride_CanBeCancelled(t *testing.T) {
 	today := time.Now().UTC().Format("2006-01-02")
 	harness.seedDevRecurringWFH(t, seedDB, today)
 
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/"),
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
 	); err != nil {
@@ -612,7 +639,8 @@ func TestDashboard_OnSiteOverride_CanBeCancelled(t *testing.T) {
 	// The confirm is stubbed for the same reason as in the test
 	// above: a real modal blocks the renderer and the click's own
 	// CDP call never comes back. This one says no.
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Evaluate(
 			`window.confirm = function (message) { sessionStorage.setItem('__confirmMessage', message); return false; };`,
 			nil,
@@ -621,7 +649,8 @@ func TestDashboard_OnSiteOverride_CanBeCancelled(t *testing.T) {
 		t.Fatalf("stub the confirm: %v", err)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Click(`form[action="/wfh/today/on-site"] button`, chromedp.ByQuery),
 		chromedp.Sleep(500*time.Millisecond),
 	); err != nil {
@@ -630,7 +659,8 @@ func TestDashboard_OnSiteOverride_CanBeCancelled(t *testing.T) {
 
 	// The gate asked.
 	var confirmMessage string
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Evaluate(`sessionStorage.getItem('__confirmMessage') || ''`, &confirmMessage),
 	); err != nil {
 		t.Fatalf("read the confirm message: %v", err)

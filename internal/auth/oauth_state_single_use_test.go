@@ -17,10 +17,8 @@ import (
 func newCallbackTestManager(t *testing.T) *AuthManager {
 	t.Helper()
 	db := setupTestDB(t)
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
 	providerFactory := NewProviderFactory(map[string]ProviderConfig{"fake": {}})
-	userService := NewUserService(db.GetQueries(), encryptor)
+	userService := NewUserService(db.GetQueries())
 	sessionManager := NewSessionManager(db.GetQueries(), 24*time.Hour)
 	am := NewAuthManager(providerFactory, userService, sessionManager)
 	am.RegisterProvider(NewFakeProviderWithUserStore(ProviderConfig{}, nil, nil))

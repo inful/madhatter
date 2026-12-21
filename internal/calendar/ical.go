@@ -15,8 +15,6 @@ import (
 	"github.com/inful/madhatter/internal/rota"
 )
 
-const hoursPerDay = 24
-
 // titleCase converts a string to title case without using deprecated strings.Title.
 func titleCase(s string) string {
 	if s == "" {
@@ -457,7 +455,7 @@ func (g *ICalGenerator) AddAssignmentWithSnapshot(assignment database.RotaAssign
 	// DTEND is exclusive in iCalendar, so end is the next day.
 	startDate := time.Date(eventDate.Year(), eventDate.Month(), eventDate.Day(), 0, 0, 0, 0, time.UTC)
 	event.SetAllDayStartAt(startDate)
-	event.SetAllDayEndAt(startDate.Add(hoursPerDay * time.Hour))
+	event.SetAllDayEndAt(startDate.Add(dates.HoursPerDay * time.Hour))
 
 	// The rota names a member who is on leave and no cover was found:
 	// nobody is covering the day. Say so rather than presenting the
@@ -540,7 +538,7 @@ func (g *ICalGenerator) AddLeaveEventWithSnapshot(leaveID, memberName, leaveType
 
 	// Set event times (all day event)
 	event.SetAllDayStartAt(startDate)
-	event.SetAllDayEndAt(endDate.Add(hoursPerDay * time.Hour)) // End date is exclusive in iCalendar
+	event.SetAllDayEndAt(endDate.Add(dates.HoursPerDay * time.Hour)) // End date is exclusive in iCalendar
 
 	leaveTypeLabel := titleCase(sanitizeICalText(leaveType))
 	summary := fmt.Sprintf("%s - %s", safeName, leaveTypeLabel)
@@ -617,7 +615,7 @@ func (g *ICalGenerator) AddWFHEventWithSnapshot(memberName string, date time.Tim
 	// All-day event spanning the single WFH day. End date is
 	// exclusive in iCalendar, so add 24h.
 	event.SetAllDayStartAt(date)
-	event.SetAllDayEndAt(date.Add(hoursPerDay * time.Hour))
+	event.SetAllDayEndAt(date.Add(dates.HoursPerDay * time.Hour))
 
 	summary := fmt.Sprintf("%s - WFH", safeName)
 	baseText := fmt.Sprintf("%s is working from home", safeName)
@@ -725,7 +723,7 @@ func (g *ICalGenerator) AddBirthday(memberName string, birthDate time.Time) erro
 	// All-day event on the anchor day. End date is exclusive in
 	// iCalendar, so add 24h.
 	event.SetAllDayStartAt(anchor)
-	event.SetAllDayEndAt(anchor.Add(hoursPerDay * time.Hour))
+	event.SetAllDayEndAt(anchor.Add(dates.HoursPerDay * time.Hour))
 
 	// RRULE:FREQ=YEARLY so the calendar client renders the
 	// event every year. The DTSTART sets the anchor MM-DD.
@@ -793,7 +791,7 @@ func (g *ICalGenerator) AddHolidayWithSnapshot(name string, date time.Time, snap
 
 	// Set event as all day
 	event.SetAllDayStartAt(date)
-	event.SetAllDayEndAt(date.Add(hoursPerDay * time.Hour))
+	event.SetAllDayEndAt(date.Add(dates.HoursPerDay * time.Hour))
 
 	// The holiday name comes from an external iCal feed, which may be
 	// fetched over http — the same CR-injection risk as a member name.
@@ -853,7 +851,7 @@ func (g *ICalGenerator) AddSignificantDate(title, description string, date time.
 	// All-day event on the day the date falls on. End date is
 	// exclusive in iCalendar, so add 24h.
 	event.SetAllDayStartAt(date)
-	event.SetAllDayEndAt(date.Add(hoursPerDay * time.Hour))
+	event.SetAllDayEndAt(date.Add(dates.HoursPerDay * time.Hour))
 
 	event.SetSummary(sanitizeICalText(title))
 	event.SetDescription(sanitizeICalText(description))

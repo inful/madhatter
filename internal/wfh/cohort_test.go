@@ -147,7 +147,7 @@ func TestNewCohort_PermanentWFHExcludedFromOnSite(t *testing.T) {
 	alice := seedPickerMember(t, ctx, db, "Alice", "alice@example.com")
 	bob := seedPickerMember(t, ctx, db, "Bob", "bob@example.com")
 	permanent := seedPickerMember(t, ctx, db, "Carol", "carol@example.com")
-	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, permanent, true))
+	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, permanent))
 
 	date := pickerFutureDate(t, 1)
 	c, err := svc.NewCohort(ctx, date)
@@ -302,7 +302,7 @@ func TestCohort_OnSiteIDs_MatchesOnSite(t *testing.T) {
 	seedPickerMember(t, ctx, db, "Alice", "alice@example.com")
 	seedPickerMember(t, ctx, db, "Bob", "bob@example.com")
 	perm := seedPickerMember(t, ctx, db, "Carol", "carol@example.com")
-	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, perm, true))
+	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, perm))
 
 	date := pickerFutureDate(t, 1)
 	c, err := svc.NewCohort(ctx, date)
@@ -358,7 +358,7 @@ func TestCohort_PickerCohortIDs_PreservesCurrentBehavior(t *testing.T) {
 	dave := seedPickerMember(t, ctx, db, "Dave", "dave@example.com")
 	seedPickerMember(t, ctx, db, "Erin", "erin@example.com")
 	permanent := seedPickerMember(t, ctx, db, "Frank", "frank@example.com")
-	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, permanent, true))
+	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, permanent))
 
 	date := pickerFutureDate(t, 1)
 	// Bob is approved WFH today; he must STILL appear in the
@@ -391,7 +391,7 @@ func TestCohort_Candidates_FiltersByContract(t *testing.T) {
 
 		seedPickerMember(t, ctx, db, "Alice", "alice@example.com")
 		permanent := seedPickerMember(t, ctx, db, "Bob", "bob@example.com")
-		require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, permanent, true))
+		require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, permanent))
 
 		date := pickerFutureDate(t, 1)
 		c, err := svc.NewCohort(ctx, date)

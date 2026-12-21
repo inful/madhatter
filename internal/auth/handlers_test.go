@@ -21,11 +21,8 @@ func TestAuthManager_NewAuthManager(t *testing.T) {
 	db := setupTestDB(t)
 	queries := db.GetQueries()
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
 	providerFactory := NewProviderFactory(make(map[string]ProviderConfig))
-	userService := NewUserService(queries, encryptor)
+	userService := NewUserService(queries)
 	sessionManager := NewSessionManager(queries, 24*time.Hour)
 
 	// Test
@@ -45,11 +42,8 @@ func TestAuthManager_RegisterProvider(t *testing.T) {
 	db := setupTestDB(t)
 	queries := db.GetQueries()
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
 	providerFactory := NewProviderFactory(make(map[string]ProviderConfig))
-	userService := NewUserService(queries, encryptor)
+	userService := NewUserService(queries)
 	sessionManager := NewSessionManager(queries, 24*time.Hour)
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 
@@ -70,16 +64,13 @@ func TestAuthManager_GetProvider_NotFound(t *testing.T) {
 	db := setupTestDB(t)
 	queries := db.GetQueries()
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
 	providerFactory := NewProviderFactory(make(map[string]ProviderConfig))
-	userService := NewUserService(queries, encryptor)
+	userService := NewUserService(queries)
 	sessionManager := NewSessionManager(queries, 24*time.Hour)
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 
 	// Test
-	_, err = authManager.GetProvider("nonexistent")
+	_, err := authManager.GetProvider("nonexistent")
 
 	// Assert
 	assert.ErrorIs(t, err, ErrProviderNotFound)
@@ -91,15 +82,12 @@ func TestAuthManager_HandleLogin(t *testing.T) {
 	db := setupTestDB(t)
 	queries := db.GetQueries()
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
 	// Create provider factory with fake config
 	configs := map[string]ProviderConfig{
 		"fake": {},
 	}
 	providerFactory := NewProviderFactory(configs)
-	userService := NewUserService(queries, encryptor)
+	userService := NewUserService(queries)
 	sessionManager := NewSessionManager(queries, 24*time.Hour)
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 
@@ -142,11 +130,8 @@ func TestAuthManager_HandleLogin_MissingProvider(t *testing.T) {
 	db := setupTestDB(t)
 	queries := db.GetQueries()
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
 	providerFactory := NewProviderFactory(make(map[string]ProviderConfig))
-	userService := NewUserService(queries, encryptor)
+	userService := NewUserService(queries)
 	sessionManager := NewSessionManager(queries, 24*time.Hour)
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 
@@ -168,11 +153,8 @@ func TestAuthManager_HandleLogin_InvalidProvider(t *testing.T) {
 	db := setupTestDB(t)
 	queries := db.GetQueries()
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
 	providerFactory := NewProviderFactory(make(map[string]ProviderConfig))
-	userService := NewUserService(queries, encryptor)
+	userService := NewUserService(queries)
 	sessionManager := NewSessionManager(queries, 24*time.Hour)
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 
@@ -194,13 +176,10 @@ func TestAuthManager_HandleCallback(t *testing.T) {
 	db := setupTestDB(t)
 	queries := db.GetQueries()
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
 	providerFactory := NewProviderFactory(map[string]ProviderConfig{
 		"fake": {},
 	})
-	userService := NewUserService(queries, encryptor)
+	userService := NewUserService(queries)
 	sessionManager := NewSessionManager(queries, 24*time.Hour)
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 
@@ -258,11 +237,8 @@ func TestAuthManager_HandleCallback_MissingState(t *testing.T) {
 	db := setupTestDB(t)
 	queries := db.GetQueries()
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
 	providerFactory := NewProviderFactory(make(map[string]ProviderConfig))
-	userService := NewUserService(queries, encryptor)
+	userService := NewUserService(queries)
 	sessionManager := NewSessionManager(queries, 24*time.Hour)
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 
@@ -284,11 +260,8 @@ func TestAuthManager_HandleCallback_StateMismatch(t *testing.T) {
 	db := setupTestDB(t)
 	queries := db.GetQueries()
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
 	providerFactory := NewProviderFactory(make(map[string]ProviderConfig))
-	userService := NewUserService(queries, encryptor)
+	userService := NewUserService(queries)
 	sessionManager := NewSessionManager(queries, 24*time.Hour)
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 
@@ -318,11 +291,8 @@ func TestAuthManager_HandleCallback_MissingProvider(t *testing.T) {
 	db := setupTestDB(t)
 	queries := db.GetQueries()
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
 	providerFactory := NewProviderFactory(make(map[string]ProviderConfig))
-	userService := NewUserService(queries, encryptor)
+	userService := NewUserService(queries)
 	sessionManager := NewSessionManager(queries, 24*time.Hour)
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 
@@ -352,13 +322,10 @@ func TestAuthManager_HandleCallback_MissingCode(t *testing.T) {
 	db := setupTestDB(t)
 	queries := db.GetQueries()
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
 	providerFactory := NewProviderFactory(map[string]ProviderConfig{
 		"fake": {},
 	})
-	userService := NewUserService(queries, encryptor)
+	userService := NewUserService(queries)
 	sessionManager := NewSessionManager(queries, 24*time.Hour)
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 
@@ -392,18 +359,15 @@ func TestAuthManager_HandleLogout(t *testing.T) {
 	db := setupTestDB(t)
 	queries := db.GetQueries()
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
 	providerFactory := NewProviderFactory(make(map[string]ProviderConfig))
-	userService := NewUserService(queries, encryptor)
+	userService := NewUserService(queries)
 	sessionManager := NewSessionManager(queries, 24*time.Hour)
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 
 	// Create a user first
 	ctx := context.Background()
 	userID := uuid.New().String()
-	_, err = queries.CreateActiveUser(ctx, sqlc.CreateActiveUserParams{
+	_, err := queries.CreateActiveUser(ctx, sqlc.CreateActiveUserParams{
 		ID:    userID,
 		Email: "test@example.com",
 		Name:  "Test User",
@@ -450,16 +414,13 @@ func TestAuthManager_HandleLoginView(t *testing.T) {
 	db := setupTestDB(t)
 	queries := db.GetQueries()
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
 	// Create provider factory with forgejo and gitlab configs
 	configs := map[string]ProviderConfig{
 		"forgejo": {},
 		"gitlab":  {},
 	}
 	providerFactory := NewProviderFactory(configs)
-	userService := NewUserService(queries, encryptor)
+	userService := NewUserService(queries)
 	sessionManager := NewSessionManager(queries, 24*time.Hour)
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 
@@ -483,18 +444,15 @@ func TestAuthManager_HandleLoginView_AlreadyLoggedIn(t *testing.T) {
 	db := setupTestDB(t)
 	queries := db.GetQueries()
 
-	encryptor, err := NewTokenEncryptor(false)
-	require.NoError(t, err)
-
 	providerFactory := NewProviderFactory(make(map[string]ProviderConfig))
-	userService := NewUserService(queries, encryptor)
+	userService := NewUserService(queries)
 	sessionManager := NewSessionManager(queries, 24*time.Hour)
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 
 	// Create a user and session
 	ctx := context.Background()
 	userID := uuid.New().String()
-	_, err = queries.CreateActiveUser(ctx, sqlc.CreateActiveUserParams{
+	_, err := queries.CreateActiveUser(ctx, sqlc.CreateActiveUserParams{
 		ID:      userID,
 		Email:   "test@example.com",
 		Name:    "Test User",

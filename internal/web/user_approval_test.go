@@ -36,10 +36,8 @@ func setupApprovalTestDB(t *testing.T) (*database.DB, func()) {
 // notifications from this code path.
 func newApprovalHandler(t *testing.T, db *database.DB) (*Handler, *auth.SessionManager) {
 	t.Helper()
-	encryptor, err := auth.NewTokenEncryptor(false)
-	require.NoError(t, err)
 	sessionManager := auth.NewSessionManager(db.GetQueries(), 24*time.Hour)
-	authManager := auth.NewAuthManager(nil, auth.NewUserService(db.GetQueries(), encryptor), sessionManager)
+	authManager := auth.NewAuthManager(nil, auth.NewUserService(db.GetQueries()), sessionManager)
 	h, err := NewHandler(db, authManager, &auth.Middleware{}, false, nil)
 	require.NoError(t, err)
 	h.maintenance = rota.NewScheduleMaintenance(db)
@@ -145,7 +143,6 @@ func TestUserApprovalFlow_DenyRemovesUserAndInvalidatesSession(t *testing.T) {
 	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	q := db.GetQueries().WithTx(tx)
-	require.NoError(t, q.DeleteUserOAuthTokens(ctx, pendingUser.ID))
 	require.NoError(t, q.DeleteUserSessions(ctx, pendingUser.ID))
 	require.NoError(t, q.DeleteUser(ctx, pendingUser.ID))
 	require.NoError(t, tx.Commit())
@@ -516,9 +513,7 @@ func TestUserApprovalFlow_ApproveActivatesTheTeamMember(t *testing.T) {
 	require.NoError(t, err)
 
 	// The pending sign-up's team member row: present, but not active.
-	encryptor, err := auth.NewTokenEncryptor(false)
-	require.NoError(t, err)
-	userService := auth.NewUserService(db.GetQueries(), encryptor)
+	userService := auth.NewUserService(db.GetQueries())
 	require.NoError(t, userService.EnsureTeamMember(ctx, &auth.UserInfo{
 		ID:    "provider-m-1",
 		Email: "gina@example.com",

@@ -42,12 +42,6 @@ const (
 	// defaultPeriodAnchor is a known Monday used as the period epoch.
 	defaultPeriodAnchor = "2026-01-05"
 
-	// hoursPerDay is the calendar-hours-per-day constant used
-	// to convert a duration into integer days. The co-presence
-	// score is in calendar days per section 4 of
-	// plans/assigned-wfh-plan.md.
-	hoursPerDay = 24
-
 	// coPresenceCohortCap is the maximum cohort size the SQL
 	// query's IN list accepts. Larger cohorts are truncated;
 	// the picker treats truncated cohort members as if they
@@ -321,8 +315,7 @@ func (s *Service) ComputePeriodBounds(date time.Time) (start, end time.Time, err
 		return time.Time{}, time.Time{}, errors.New("invalid WFH_PERIOD_ANCHOR: " + s.cfg.PeriodAnchor)
 	}
 
-	const hoursPerDay = 24
-	days := int(date.UTC().Truncate(hoursPerDay*time.Hour).Sub(anchor.UTC()).Hours() / hoursPerDay)
+	days := int(date.UTC().Truncate(dates.HoursPerDay*time.Hour).Sub(anchor.UTC()).Hours() / dates.HoursPerDay)
 	periodIndex := days / s.cfg.PeriodDays
 	if days < 0 {
 		// Integer division rounds towards zero; adjust for negative offsets.
@@ -1366,7 +1359,7 @@ func parseWFHRange(from, to string) (time.Time, time.Time, error) {
 	if toTime.Before(fromTime) {
 		return time.Time{}, time.Time{}, database.ErrWFHInvalidDate
 	}
-	if int(toTime.Sub(fromTime).Hours()/hoursPerDay)+1 > maxAdminRangeDays {
+	if int(toTime.Sub(fromTime).Hours()/dates.HoursPerDay)+1 > maxAdminRangeDays {
 		return time.Time{}, time.Time{}, database.ErrWFHDateTooFar
 	}
 	return fromTime, toTime, nil

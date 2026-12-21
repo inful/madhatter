@@ -89,7 +89,6 @@ type Querier interface {
 	CreateHatSwap(ctx context.Context, arg CreateHatSwapParams) (sql.Result, error)
 	CreateLeaveProposal(ctx context.Context, arg CreateLeaveProposalParams) (sql.Result, error)
 	CreateLeaveRecord(ctx context.Context, arg CreateLeaveRecordParams) (sql.Result, error)
-	CreateOAuthToken(ctx context.Context, arg CreateOAuthTokenParams) (OauthToken, error)
 	CreateOutboxEntry(ctx context.Context, arg CreateOutboxEntryParams) (sql.Result, error)
 	CreateRotaAssignment(ctx context.Context, arg CreateRotaAssignmentParams) (sql.Result, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
@@ -158,7 +157,6 @@ type Querier interface {
 	DeleteStaleSubscriptions(ctx context.Context, arg DeleteStaleSubscriptionsParams) (sql.Result, error)
 	DeleteTeamMember(ctx context.Context, id string) error
 	DeleteUser(ctx context.Context, id string) error
-	DeleteUserOAuthTokens(ctx context.Context, userID string) error
 	DeleteUserSessions(ctx context.Context, userID string) error
 	// Admin-initiated demotion that keeps the installation administrable.
 	// The guard ("would another admin be left?") and the write are the
@@ -291,7 +289,6 @@ type Querier interface {
 	// has been set. The application treats the absence of a row as
 	// "default" (email_enabled = 1).
 	GetNotificationPreference(ctx context.Context, memberID string) (NotificationPreference, error)
-	GetOAuthToken(ctx context.Context, arg GetOAuthTokenParams) (OauthToken, error)
 	GetOpenSwapForAssignment(ctx context.Context, arg GetOpenSwapForAssignmentParams) (HatSwap, error)
 	GetOutboxEntry(ctx context.Context, id string) (NotificationOutbox, error)
 	// 409-conflict guard: returns the pending swap for a given
@@ -387,6 +384,13 @@ type Querier interface {
 	// The column order matches the table, so sqlc returns the shared
 	// WfhRequest model instead of a row type per query.
 	GetWFHRequestsVoluntaryInPeriod(ctx context.Context, arg GetWFHRequestsVoluntaryInPeriodParams) ([]WfhRequest, error)
+	// The rota's history: has it been running for longer than the
+	// onboarding window? One row is enough -- the onboarding card only
+	// asks whether the table is empty, and loading every row of the
+	// retention window to answer that was a full scan on every dashboard
+	// load.
+	//
+	HasAnyAssignmentBefore(ctx context.Context, date time.Time) (int64, error)
 	// Whether any request exists at all. The dashboard's "has the team
 	// got going yet" check only needs to know whether there is one, and
 	// loading every proposal to find out was a full scan of a table that
@@ -479,11 +483,15 @@ type Querier interface {
 	// 0 to disable. disabled_at is set/cleared by the application
 	// before calling this query.
 	SetNotificationEmailEnabled(ctx context.Context, arg SetNotificationEmailEnabledParams) error
-	// Toggle the seat-cap-picker exemption. Mirrors SetTeamMemberPermanentWFH
-	// (also an :exec UPDATE) so the team-member-edit admin form can call
-	// both setters side-by-side. The picker reads this flag in step 6.
+	// Toggle the seat-cap-picker exemption. An :exec UPDATE, like the
+	// recurring-days setter next to it. The picker reads this flag in
+	// step 6.
 	SetTeamMemberExemptFromAssignment(ctx context.Context, arg SetTeamMemberExemptFromAssignmentParams) error
-	SetTeamMemberPermanentWFH(ctx context.Context, arg SetTeamMemberPermanentWFHParams) error
+	// The permanent-WFH flag is not stored: it is what "all five weekdays
+	// are recurring WFH days" means, and the model reads it from the days.
+	// The column it used to live in was kept in step by a CASE here and
+	// never read.
+	//
 	SetTeamMemberRecurringWFHDays(ctx context.Context, arg SetTeamMemberRecurringWFHDaysParams) error
 	TouchMeetingsSubscription(ctx context.Context, token string) error
 	TouchRotaSubscription(ctx context.Context, token string) error
@@ -493,7 +501,6 @@ type Querier interface {
 	UpdateHatSwapStatus(ctx context.Context, arg UpdateHatSwapStatusParams) (sql.Result, error)
 	UpdateLeaveRecord(ctx context.Context, arg UpdateLeaveRecordParams) error
 	UpdateLeaveStatus(ctx context.Context, arg UpdateLeaveStatusParams) error
-	UpdateOAuthToken(ctx context.Context, arg UpdateOAuthTokenParams) error
 	// Updates the reassign anchor columns only. Does not touch the
 	// ad-hoc last_date / last_index columns, so a concurrent ad-hoc
 	// HandleLeaveChange is safe. The reassign path never reads or

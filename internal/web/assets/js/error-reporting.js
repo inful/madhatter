@@ -28,20 +28,27 @@
     }
   }
 
-  function messageOf(error, fallback) {
-    if (!error) return fallback;
-    if (error.message) {
-      return error.name ? error.name + ': ' + error.message : error.message;
+  // The browser's error name ("TypeError") and its message travel
+  // apart, so the tracker can title the failure the way the browser
+  // named it.
+  function detailsOf(error, fallback) {
+    var name = '';
+    var message = fallback || '';
+    if (error) {
+      if (error.name) name = String(error.name);
+      if (error.message) message = String(error.message);
+      else if (typeof error === 'string') message = error;
     }
-    if (typeof error === 'string') return error;
-    return String(error);
+    return { name: name, message: message };
   }
 
   window.addEventListener('error', function (event) {
     var error = event.error;
+    var details = detailsOf(error, event.message || 'Unknown error');
     report({
       kind: 'error',
-      message: messageOf(error, event.message || 'Unknown error'),
+      name: details.name,
+      message: details.message,
       source: event.filename || '',
       line: event.lineno || 0,
       column: event.colno || 0,
@@ -51,11 +58,12 @@
   });
 
   window.addEventListener('unhandledrejection', function (event) {
-    var reason = event.reason;
+    var details = detailsOf(event.reason, 'Unhandled promise rejection');
     report({
       kind: 'unhandledrejection',
-      message: messageOf(reason, 'Unhandled promise rejection'),
-      stack: (reason && reason.stack) || '',
+      name: details.name,
+      message: details.message,
+      stack: (event.reason && event.reason.stack) || '',
       url: window.location.href
     });
   });

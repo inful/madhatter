@@ -22,6 +22,7 @@ const maxBrowserErrorBody = 8 << 10 // 8 KB
 // into the tracker — a cookie, a form value, a secret from the page.
 type browserErrorPayload struct {
 	Kind    string `json:"kind"`
+	Name    string `json:"name"`
 	Message string `json:"message"`
 	Source  string `json:"source"`
 	Line    int    `json:"line"`
@@ -67,6 +68,7 @@ func (h *Handler) handleBrowserError(w http.ResponseWriter, r *http.Request) {
 
 	errreport.CaptureBrowserError(r.Context(), errreport.BrowserError{
 		Kind:      payload.Kind,
+		Name:      payload.Name,
 		Message:   payload.Message,
 		Source:    payload.Source,
 		Line:      payload.Line,

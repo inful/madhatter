@@ -18,8 +18,12 @@ type BrowserError struct {
 	// "unhandledrejection", "htmx:sendError", "htmx:responseError"
 	// or "htmx:timeout".
 	Kind string
-	// Message is the browser's own message, e.g. "TypeError: Cannot
-	// read properties of undefined (reading 'id')".
+	// Name is the browser's error name — "TypeError", "ReferenceError"
+	// — and becomes the event's exception type, so the tracker shows
+	// the failure the way the browser named it.
+	Name string
+	// Message is the browser's own message, e.g. "Cannot read
+	// properties of undefined (reading 'id')".
 	Message string
 	// Source is the file the failure came from.
 	Source string
@@ -41,9 +45,13 @@ type BrowserError struct {
 // CaptureBrowserError reports a failure the browser reported.
 //
 // It is a no-op when reporting is off. The event carries the tag
-// "frontend", so a browser failure is distinguishable from a server
-// failure at a glance, and it carries the browser's own details —
-// nothing is taken from the request but the user agent.
+// "frontend" and the platform "javascript", so a browser failure is
+// distinguishable from a server failure at a glance — the SDK would
+// otherwise file it as a Go failure, and a tracker that keeps the two
+// apart would put it in the wrong bucket.
+//
+// The event carries the browser's own details and nothing from the
+// request but the user agent.
 func CaptureBrowserError(ctx context.Context, payload BrowserError) {
 	if !Enabled() {
 		return
@@ -58,11 +66,12 @@ func CaptureBrowserError(ctx context.Context, payload BrowserError) {
 	// A clone, so the tags and the context below land on this event
 	// and not on every event that follows.
 	hub = hub.Clone()
-	hub.Scope().SetTag("source", "frontend")
+	scope := hub.Scope()
+	scope.SetTag("source", "frontend")
 	if payload.UserID != "" {
-		hub.Scope().SetUser(sentry.User{ID: payload.UserID})
+		scope.SetUser(sentry.User{ID: payload.UserID})
 	}
-	hub.Scope().SetContext("browser", sentry.Context{
+	scope.SetContext("browser", sentry.Context{
 		"kind":       payload.Kind,
 		"source":     payload.Source,
 		"line":       payload.Line,
@@ -72,11 +81,16 @@ func CaptureBrowserError(ctx context.Context, payload BrowserError) {
 		"user_agent": payload.UserAgent,
 	})
 
+	exceptionType := payload.Name
+	if exceptionType == "" {
+		exceptionType = "BrowserError"
+	}
+
 	event := sentry.NewEvent()
 	event.Level = sentry.LevelError
 	event.Message = payload.Message
 	event.Exception = []sentry.Exception{{
-		Type:  "BrowserError",
+		Type:  exceptionType,
 		Value: payload.Message,
 	}}
 	if payload.Source != "" {
@@ -86,5 +100,24 @@ func CaptureBrowserError(ctx context.Context, payload BrowserError) {
 			Colno:    payload.Column,
 		}}}
 	}
-	hub.CaptureEvent(event)
+	// The scope is applied here rather than by the capture, because
+	// the SDK sets the platform to "go" and only then applies the
+	// scope — so the platform has to be corrected in the modifier,
+	// after it.
+	event = scope.ApplyToEvent(event, nil, hub.Client())
+	hub.Client().CaptureEvent(event, nil, withPlatform("javascript"))
+}
+
+// withPlatform is an event modifier that sets the event's platform.
+//
+// The SDK sets the platform to "go" for every event and applies the
+// scope afterwards, so a browser failure would be filed as a Go
+// failure — and a tracker that keeps the two apart would put it in
+// the wrong bucket.
+type withPlatform string
+
+// ApplyToEvent sets the platform and returns the event.
+func (p withPlatform) ApplyToEvent(event *sentry.Event, _ *sentry.EventHint, _ *sentry.Client) *sentry.Event {
+	event.Platform = string(p)
+	return event
 }

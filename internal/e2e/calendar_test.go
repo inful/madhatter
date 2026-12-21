@@ -38,7 +38,8 @@ func TestCalendar_SubscriptionFlow(t *testing.T) {
 	harness.loginAsFakeAdmin(t, ctx)
 
 	// /calendar auto-creates a subscription and renders the URLs.
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/calendar"),
 		// The page renders a code block containing the token-bounded
 		// ICS URL. We don't pin the markup because that's the part
@@ -50,7 +51,8 @@ func TestCalendar_SubscriptionFlow(t *testing.T) {
 	}
 
 	var icsURL string
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		// The token-bounded ICS URL is rendered into a data-url
 		// attribute on the .url-box div (see templates/calendar.html);
 		// it's not in innerText. Pull it directly from the DOM.

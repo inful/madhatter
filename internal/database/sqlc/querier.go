@@ -387,6 +387,13 @@ type Querier interface {
 	// The column order matches the table, so sqlc returns the shared
 	// WfhRequest model instead of a row type per query.
 	GetWFHRequestsVoluntaryInPeriod(ctx context.Context, arg GetWFHRequestsVoluntaryInPeriodParams) ([]WfhRequest, error)
+	// The rota's history: has it been running for longer than the
+	// onboarding window? One row is enough -- the onboarding card only
+	// asks whether the table is empty, and loading every row of the
+	// retention window to answer that was a full scan on every dashboard
+	// load.
+	//
+	HasAnyAssignmentBefore(ctx context.Context, date time.Time) (int64, error)
 	// Whether any request exists at all. The dashboard's "has the team
 	// got going yet" check only needs to know whether there is one, and
 	// loading every proposal to find out was a full scan of a table that
@@ -479,11 +486,15 @@ type Querier interface {
 	// 0 to disable. disabled_at is set/cleared by the application
 	// before calling this query.
 	SetNotificationEmailEnabled(ctx context.Context, arg SetNotificationEmailEnabledParams) error
-	// Toggle the seat-cap-picker exemption. Mirrors SetTeamMemberPermanentWFH
-	// (also an :exec UPDATE) so the team-member-edit admin form can call
-	// both setters side-by-side. The picker reads this flag in step 6.
+	// Toggle the seat-cap-picker exemption. An :exec UPDATE, like the
+	// recurring-days setter next to it. The picker reads this flag in
+	// step 6.
 	SetTeamMemberExemptFromAssignment(ctx context.Context, arg SetTeamMemberExemptFromAssignmentParams) error
-	SetTeamMemberPermanentWFH(ctx context.Context, arg SetTeamMemberPermanentWFHParams) error
+	// The permanent-WFH flag is not stored: it is what "all five weekdays
+	// are recurring WFH days" means, and the model reads it from the days.
+	// The column it used to live in was kept in step by a CASE here and
+	// never read.
+	//
 	SetTeamMemberRecurringWFHDays(ctx context.Context, arg SetTeamMemberRecurringWFHDaysParams) error
 	TouchMeetingsSubscription(ctx context.Context, token string) error
 	TouchRotaSubscription(ctx context.Context, token string) error

@@ -52,7 +52,8 @@ func TestCalendarSubscribe_PrintsTheServersBaseURL(t *testing.T) {
 
 	//nolint:gosec // G204: the arguments are literals from this test.
 	cmd := exec.CommandContext(t.Context(), bin, "calendar", "subscribe", "alice@example.com")
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(
+		os.Environ(),
 		"DATABASE_PATH="+dbPath,
 		"NOTIFY_PUBLIC_BASE_URL=https://rota.example.com",
 	)

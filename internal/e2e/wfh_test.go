@@ -41,7 +41,8 @@ func TestWFH_RequestFlow(t *testing.T) {
 	// Thursday.
 	future := nextNonRecurringBusinessDayString(time.Now(), 7)
 
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/wfh/request"),
 		chromedp.WaitVisible(`input[name="date"]`, chromedp.ByQuery),
 		// Set the value via JS rather than SendKeys. Some browsers
@@ -69,7 +70,8 @@ func TestWFH_RequestFlow(t *testing.T) {
 
 	// Land on /wfh directly so we have a known page; the WFH list
 	// page shows every WFH row for the logged-in member.
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/wfh"),
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
 		chromedp.Sleep(500*time.Millisecond),
@@ -78,7 +80,8 @@ func TestWFH_RequestFlow(t *testing.T) {
 	}
 
 	var body string
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Evaluate(`document.body.innerText`, &body),
 	); err != nil {
 		t.Fatalf("read /wfh body: %v", err)
@@ -152,7 +155,8 @@ func TestSignalOnSiteToday_SingleDay(t *testing.T) {
 	// the actual submit button, which is what we want here
 	// (unlike the dev-login form which we drive via direct GET to
 	// dodge a chromedp context-race).
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/"),
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
 		chromedp.Submit(`form[action="/wfh/today/on-site"]`, chromedp.ByQuery),
@@ -164,7 +168,8 @@ func TestSignalOnSiteToday_SingleDay(t *testing.T) {
 
 	// Verify the redirect URL carries the success flash.
 	var currentURL string
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Location(&currentURL),
 	); err != nil {
 		t.Fatalf("read post-submit URL: %v", err)
@@ -234,7 +239,8 @@ func TestSignalOnSiteFuture_MultiDay(t *testing.T) {
 	// picker before driving any action. The picker is identified
 	// by its select[name="date"] inside form[action="/wfh/on-site"].
 	var body string
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/"),
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
 		chromedp.Sleep(500*time.Millisecond),
@@ -255,7 +261,8 @@ func TestSignalOnSiteFuture_MultiDay(t *testing.T) {
 	// We set the value via JS (date inputs/selects in chromedp
 	// ignore SendKeys reliably) then click the submit button.
 	targetEscaped := url.QueryEscape(target)
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Evaluate(
 			`(()=>{const s=document.querySelector('form[action="/wfh/on-site"] select[name="date"]');`+
 				`s.value="`+target+`";`+
@@ -273,7 +280,8 @@ func TestSignalOnSiteFuture_MultiDay(t *testing.T) {
 	// Verify the redirect URL carries the success flash with the
 	// target date echoed back.
 	var currentURL string
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Location(&currentURL),
 	); err != nil {
 		t.Fatalf("read post-submit URL: %v", err)

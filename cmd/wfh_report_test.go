@@ -28,7 +28,8 @@ func TestWFHReport_NotifierBuildFailure_ExitsNonZero(t *testing.T) {
 	// cannot be built.
 	//nolint:gosec // G204: the arguments are literals from this test.
 	cmd := exec.CommandContext(t.Context(), bin, "wfh", "report", "alice@example.com")
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(
+		os.Environ(),
 		"DATABASE_PATH="+dbPath,
 		"NOTIFY_CHANNELS=email",
 		"NOTIFY_EMAIL_ENABLED=false",
@@ -65,7 +66,8 @@ func TestWFHReport_WorkingNotifier_ReportsTheOutcome(t *testing.T) {
 	// The log channel needs no configuration, so the notifier builds.
 	//nolint:gosec // G204: the arguments are literals from this test.
 	cmd := exec.CommandContext(t.Context(), bin, "wfh", "report", "alice@example.com")
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(
+		os.Environ(),
 		"DATABASE_PATH="+dbPath,
 		"NOTIFY_CHANNELS=log",
 		"NOTIFY_EMAIL_ENABLED=false",

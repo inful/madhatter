@@ -153,7 +153,6 @@ type TeamMember struct {
 	Name                   string        `json:"name"`
 	Email                  string        `json:"email"`
 	IsActive               sql.NullInt64 `json:"is_active"`
-	IsPermanentWfh         int64         `json:"is_permanent_wfh"`
 	IsExemptFromAssignment int64         `json:"is_exempt_from_assignment"`
 	RecurringWfhMonday     int64         `json:"recurring_wfh_monday"`
 	RecurringWfhTuesday    int64         `json:"recurring_wfh_tuesday"`

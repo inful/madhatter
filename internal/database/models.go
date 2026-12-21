@@ -75,6 +75,12 @@ func (m TeamMember) IsRecurringWFHOn(date time.Time) bool {
 
 // HasPermanentRecurringWFH reports whether all weekdays are
 // configured as recurring WFH.
+//
+// The permanent-WFH flag used to be a column of its own, kept in
+// step with the days by a CASE inside the query that writes them. Two
+// sources for one fact, and the column was never read: the model
+// derived the flag from the days anyway. The days are the fact, so
+// the flag is a reading of them and the column is gone.
 func (m TeamMember) HasPermanentRecurringWFH() bool {
 	return m.RecurringWFHMonday &&
 		m.RecurringWFHTuesday &&

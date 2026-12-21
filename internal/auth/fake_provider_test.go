@@ -361,7 +361,8 @@ func TestFakeCallbackHandler_HandleLogin_SelectedUser(t *testing.T) {
 // TestFakeProvider_GetUserInfo_SelectedUser tests selected user resolution from the fake OAuth flow.
 func TestFakeProvider_GetUserInfo_SelectedUser(t *testing.T) {
 	config := ProviderConfig{}
-	provider := NewFakeProviderWithUserStore(config,
+	provider := NewFakeProviderWithUserStore(
+		config,
 		func(ctx context.Context, key string) (*UserInfo, error) {
 			return &UserInfo{
 				ID:       "existing-user-id",

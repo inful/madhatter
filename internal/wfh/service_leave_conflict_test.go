@@ -373,7 +373,7 @@ func TestWithdrawWFHConflictingWithLeave_LeavesAPermanentlyRemoteMemberAlone(t *
 	alice := addWFHMember(t, db, "Alice")
 	addWFHMember(t, db, "Bob")
 
-	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, permanent, true))
+	db.SetTeamMemberPermanentWFH(ctx, permanent)
 
 	day := leaveConflictDay(t)
 	approvedWFH(t, db, permanent, day)
@@ -416,7 +416,7 @@ func TestWithdrawWFHConflictingWithLeave_KeepsTheLeaveesOwnDayWhenTheyNeverComeO
 	permanent := addWFHMember(t, db, "Permanent")
 	addWFHMember(t, db, "Bob")
 
-	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, permanent, true))
+	db.SetTeamMemberPermanentWFH(ctx, permanent)
 
 	day := leaveConflictDay(t)
 	approvedWFH(t, db, permanent, day)

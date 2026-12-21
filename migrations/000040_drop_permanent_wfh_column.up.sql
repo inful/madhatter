@@ -1,0 +1,16 @@
+-- The permanent-WFH flag is not stored any more.
+--
+-- The column was added in migration 000010 as a flag of its own and
+-- migration 000011 gave the team member their recurring WFH days.
+-- From then on the flag said exactly what the days said -- all five
+-- weekdays recurring -- and the query that wrote the days kept the
+-- column in step with a CASE. Two sources for one fact, and the
+-- column was never read: the model derived the flag from the days on
+-- every read, so the column was a cache nobody used.
+--
+-- The days are the fact. The flag is a reading of them, and the
+-- column goes.
+--
+-- SQLite rewrites the table for a DROP COLUMN, so this is a small
+-- table and a short lock.
+ALTER TABLE team_members DROP COLUMN is_permanent_wfh;

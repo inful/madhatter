@@ -42,7 +42,7 @@ func TestSettle_PermanentRemoteMembersDoNotInflateTheFloor(t *testing.T) {
 			alice = id
 		}
 		if i >= 4 {
-			require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, id, true))
+			db.SetTeamMemberPermanentWFH(ctx, id)
 		}
 	}
 
@@ -93,7 +93,7 @@ func TestSettle_FloorIsComputedAgainstThePool(t *testing.T) {
 		id, err := db.AddTeamMember(ctx, name, fmt.Sprintf("member%d@example.com", i), nil)
 		require.NoError(t, err)
 		if i >= 3 {
-			require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, id, true))
+			db.SetTeamMemberPermanentWFH(ctx, id)
 		}
 	}
 

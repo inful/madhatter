@@ -419,7 +419,7 @@ func TestLoadCurrentUserPresenceStatus_RecurringWFH(t *testing.T) {
 
 	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
-	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, aliceID, true))
+	db.SetTeamMemberPermanentWFH(ctx, aliceID)
 
 	today := time.Now().Format("2006-01-02")
 	_, err = db.CreateRotaAssignment(ctx, today, aliceID, false, nil)
@@ -564,7 +564,7 @@ func TestLoadCurrentUserPresenceStatus_WithdrawnRecurringWFH_ShowsOnSite(t *test
 	require.NoError(t, err)
 	// Permanent recurring WFH makes IsRecurringWFHOn(now) return true
 	// regardless of which weekday the test runs on.
-	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, aliceID, true))
+	db.SetTeamMemberPermanentWFH(ctx, aliceID)
 
 	today := time.Now().Format("2006-01-02")
 	// The materializer would normally insert this row; we seed it

@@ -24,7 +24,8 @@ func TestBrowserError_ReachesTheErrorTracker(t *testing.T) {
 
 	harness.loginAsFakeAdmin(t, ctx)
 
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Navigate(harness.BaseURL+"/"),
 		chromedp.WaitReady(`body`, chromedp.ByQuery),
 	); err != nil {
@@ -35,7 +36,8 @@ func TestBrowserError_ReachesTheErrorTracker(t *testing.T) {
 	// timer so the evaluation itself returns: the failure has to
 	// escape the script, which is what fires the window's error
 	// event the page listens for.
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.Evaluate(`setTimeout(function () { throw new Error('e2e browser failure'); }, 0)`, nil),
 	); err != nil {
 		t.Fatalf("throw in the page: %v", err)

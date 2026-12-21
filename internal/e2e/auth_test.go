@@ -26,7 +26,8 @@ func TestLogin_AndDashboardRender(t *testing.T) {
 	var title string
 	var currentURL string
 	var bodyHasHATMarker bool
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Run(
+		ctx,
 		chromedp.WaitVisible(`body`, chromedp.ByQuery),
 		chromedp.Title(&title),
 		chromedp.Evaluate(`window.location.href`, &currentURL),

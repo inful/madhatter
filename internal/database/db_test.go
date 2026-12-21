@@ -158,7 +158,15 @@ func TestAddTeamMember_Success(t *testing.T) {
 	require.False(t, members[0].RecurringWFHFriday)
 }
 
-func TestSetTeamMemberPermanentWFH(t *testing.T) {
+// TestSetTeamMemberRecurringWFHDays_PermanentWFHFlagFollows pins the
+// permanent-WFH flag: it is true exactly when all five weekdays are
+// recurring WFH days.
+//
+// The flag used to have a setter of its own, which no production
+// path called, and the model recomputed the flag from the days on
+// every read. The column is the one source now -- the query that
+// writes the days keeps it in step -- so the flag follows the days.
+func TestSetTeamMemberRecurringWFHDays_PermanentWFHFlagFollows(t *testing.T) {
 	db, cleanup := setupTestDB(t)
 	defer cleanup()
 
@@ -166,27 +174,30 @@ func TestSetTeamMemberPermanentWFH(t *testing.T) {
 	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, memberID, true))
+	// All five weekdays: the member never comes on site.
+	require.NoError(t, db.SetTeamMemberRecurringWFHDays(ctx, memberID, RecurringWFHDays{
+		Monday:    true,
+		Tuesday:   true,
+		Wednesday: true,
+		Thursday:  true,
+		Friday:    true,
+	}))
 
 	member, err := db.GetMemberByID(ctx, memberID)
 	require.NoError(t, err)
-	require.True(t, member.IsPermanentWFH)
-	require.True(t, member.RecurringWFHMonday)
-	require.True(t, member.RecurringWFHTuesday)
-	require.True(t, member.RecurringWFHWednesday)
-	require.True(t, member.RecurringWFHThursday)
-	require.True(t, member.RecurringWFHFriday)
+	require.True(t, member.IsPermanentWFH, "all five weekdays is the permanent-WFH flag")
 
-	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, memberID, false))
+	// One weekday off: no longer permanent.
+	require.NoError(t, db.SetTeamMemberRecurringWFHDays(ctx, memberID, RecurringWFHDays{
+		Monday:    true,
+		Tuesday:   true,
+		Wednesday: true,
+		Thursday:  true,
+	}))
 
 	member, err = db.GetMemberByID(ctx, memberID)
 	require.NoError(t, err)
-	require.False(t, member.IsPermanentWFH)
-	require.False(t, member.RecurringWFHMonday)
-	require.False(t, member.RecurringWFHTuesday)
-	require.False(t, member.RecurringWFHWednesday)
-	require.False(t, member.RecurringWFHThursday)
-	require.False(t, member.RecurringWFHFriday)
+	require.False(t, member.IsPermanentWFH, "one weekday off is not permanent")
 }
 
 func TestSetTeamMemberRecurringWFHDays(t *testing.T) {
@@ -246,10 +257,10 @@ func TestSetTeamMemberExemptFromAssignment_Roundtrip(t *testing.T) {
 }
 
 // TestSetTeamMemberExemptFromAssignment_IndependentOfPermanentWFH
-// pins the conceptual split: is_permanent_wfh is a "never on-site"
-// flag (set via SetTeamMemberPermanentWFH), is_exempt_from_assignment
-// is a "skip in picker rotation" flag. They are independent columns
-// on team_members and the setters do not touch each other.
+// pins the conceptual split: the permanent-WFH flag is a "never
+// on-site" flag (all five weekdays are recurring WFH days),
+// is_exempt_from_assignment is a "skip in picker rotation" flag.
+// They are independent, and the setters do not touch each other.
 func TestSetTeamMemberExemptFromAssignment_IndependentOfPermanentWFH(t *testing.T) {
 	db, cleanup := setupTestDB(t)
 	defer cleanup()
@@ -264,7 +275,7 @@ func TestSetTeamMemberExemptFromAssignment_IndependentOfPermanentWFH(t *testing.
 	require.True(t, m.IsExemptFromAssignment)
 	require.False(t, m.IsPermanentWFH, "exemption must not flip the permanent-WFH flag")
 
-	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, memberID, true))
+	db.SetTeamMemberPermanentWFH(ctx, memberID)
 	m, err = db.GetMemberByID(ctx, memberID)
 	require.NoError(t, err)
 	require.True(t, m.IsPermanentWFH)
@@ -278,7 +289,7 @@ func TestCreateWFHRequest_ContractualDayRefusedAfterMaterialization(t *testing.T
 	ctx := context.Background()
 	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
-	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, memberID, true))
+	db.SetTeamMemberPermanentWFH(ctx, memberID)
 
 	targetDate := nextWeekday(time.Now().UTC(), time.Monday)
 	dateStr := targetDate.Format("2006-01-02")
@@ -1011,4 +1022,18 @@ func latestMigrationWithDownBelow(upperLimit uint) uint {
 		}
 	}
 	return 0
+}
+
+// setPermanentWFH makes the member permanently WFH: all five weekdays
+// are recurring WFH days, which is what the permanent-WFH flag means.
+// The flag has no setter of its own -- it follows the days.
+func setPermanentWFH(t *testing.T, db *DB, ctx context.Context, memberID string) {
+	t.Helper()
+	require.NoError(t, db.SetTeamMemberRecurringWFHDays(ctx, memberID, RecurringWFHDays{
+		Monday:    true,
+		Tuesday:   true,
+		Wednesday: true,
+		Thursday:  true,
+		Friday:    true,
+	}))
 }

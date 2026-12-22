@@ -32,6 +32,10 @@ type capturedMessage struct {
 type testBackend struct {
 	mu       sync.Mutex
 	received []capturedMessage
+	// delay holds the server after it has taken the message, so a
+	// test can cancel the client's context while the conversation is
+	// still going.
+	delay time.Duration
 }
 
 func (b *testBackend) NewSession(_ *smtp.Conn) (smtp.Session, error) {
@@ -81,6 +85,9 @@ func (s *testSession) Data(r io.Reader) error {
 		body: string(b),
 	})
 	s.backend.mu.Unlock()
+	if delay := s.backend.delay; delay > 0 {
+		time.Sleep(delay)
+	}
 	return nil
 }
 

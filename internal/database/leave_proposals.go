@@ -86,8 +86,13 @@ func (db *DB) CreateLeaveProposal(ctx context.Context, p LeaveProposal) (string,
 		p.Status = LeaveProposalStatusProposed
 	}
 
+	// A member that is not on file is the caller's mistake; a broken
+	// database is not, and the two must not look the same.
 	if _, err := db.queries.GetMemberByID(ctx, p.MemberID); err != nil {
-		return "", ErrMemberNotFound
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", ErrMemberNotFound
+		}
+		return "", err
 	}
 
 	startTime, endTime, err := parseLeaveDates(p.StartDate, p.EndDate)
@@ -194,6 +199,16 @@ func (db *DB) ListLeaveProposalsSince(ctx context.Context, since string) ([]Leav
 // (status, start_date) index when the status column is an OR.
 func (db *DB) ListLeaveProposalsByStatus(ctx context.Context, status string) ([]LeaveProposal, error) {
 	rows, err := db.queries.ListLeaveProposalsByStatus(ctx, status)
+	if err != nil {
+		return nil, err
+	}
+	return leaveProposalsFromSQLC(rows), nil
+}
+
+// ListLeaveProposalsByMember returns the member's own requests,
+// oldest first.
+func (db *DB) ListLeaveProposalsByMember(ctx context.Context, memberID string) ([]LeaveProposal, error) {
+	rows, err := db.queries.ListLeaveProposalsByMember(ctx, memberID)
 	if err != nil {
 		return nil, err
 	}

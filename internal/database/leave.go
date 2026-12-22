@@ -53,10 +53,14 @@ func (db *DB) CreateLeaveRecord(ctx context.Context, memberID, startDate, endDat
 		leaveType = LeaveTypeLeave
 	}
 
-	// Verify member exists
-	_, err := db.queries.GetMemberByID(ctx, memberID)
-	if err != nil {
-		return "", ErrMemberNotFound
+	// Verify member exists. A member that is not on file is the
+	// caller's mistake; a broken database is not, and the two must
+	// not look the same.
+	if _, err := db.queries.GetMemberByID(ctx, memberID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", ErrMemberNotFound
+		}
+		return "", err
 	}
 
 	id := uuid.New().String()

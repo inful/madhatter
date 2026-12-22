@@ -41,8 +41,12 @@
             todayPeriod.dataset.periodStart <= date) {
             return todayPeriod;
         }
+        // The period's last day belongs to it: the quota period ends
+        // on periodEnd (it is inclusive), so the test has to be >=.
+        // With > the last day of the next period matched neither
+        // banner, and the button kept its old state.
         if (nextPeriod && nextPeriod.dataset.periodStart <= date &&
-            nextPeriod.dataset.periodEnd > date) {
+            nextPeriod.dataset.periodEnd >= date) {
             return nextPeriod;
         }
         return null;

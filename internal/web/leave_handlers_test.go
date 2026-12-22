@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -62,6 +64,31 @@ func TestHandleLeaveEdit_AdminEditsALeaveOfADeactivatedMember(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, aliceID, row.MemberID, "the leave keeps its own member")
 	assert.Equal(t, database.LeaveTypeConference, row.LeaveType, "the new type is saved")
+}
+
+// TestLeaveManagement_EditMemberIsNotRequired pins that the admin's
+// edit form can be submitted for a colleague who has left.
+//
+// The drop-down holds the ACTIVE members only. A deactivated
+// colleague's id is not among the options, so the browser leaves the
+// select empty — and with `required` the browser refuses to submit
+// the form at all, so the admin could not save any edit to that
+// leave. The server keeps the row's own member when the field comes
+// back empty.
+func TestLeaveManagement_EditMemberIsNotRequired(t *testing.T) {
+	body, err := os.ReadFile(filepath.Join("templates", "leave_management.html"))
+	require.NoError(t, err)
+
+	selectTag := ""
+	for line := range strings.SplitSeq(string(body), "\n") {
+		if strings.Contains(line, `id="editMemberID"`) && strings.Contains(line, "<select") {
+			selectTag = line
+			break
+		}
+	}
+	require.NotEmpty(t, selectTag, "the edit form must have a member select")
+	assert.NotContains(t, selectTag, "required",
+		"the member select must not be required: a deactivated colleague is not on the list")
 }
 
 // TestHandleLeaveManagement_RegularUserSeesOnlyOwn asserts the

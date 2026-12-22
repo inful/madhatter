@@ -303,7 +303,7 @@ func TestGetHATForDate_PrefersCover(t *testing.T) {
 	_, err = db.CreateRotaAssignment(ctx, date, coverID, true, &origAssignmentID)
 	require.NoError(t, err)
 
-	name, isCover, err := getHATForDate(ctx, db, date)
+	name, _, isCover, err := getHATForDate(ctx, db, date)
 	require.NoError(t, err)
 	assert.Equal(t, "Bob", name)
 	assert.True(t, isCover)
@@ -320,7 +320,7 @@ func TestGetHATForDate_OnlyOriginal(t *testing.T) {
 	_, err = db.CreateRotaAssignment(ctx, date, memberID, false, nil)
 	require.NoError(t, err)
 
-	name, isCover, err := getHATForDate(ctx, db, date)
+	name, _, isCover, err := getHATForDate(ctx, db, date)
 	require.NoError(t, err)
 	assert.Equal(t, "Alice", name)
 	assert.False(t, isCover)
@@ -331,7 +331,7 @@ func TestGetHATForDate_NoAssignments(t *testing.T) {
 	ctx := context.Background()
 	db := newCalendarTestDB(t)
 
-	name, isCover, err := getHATForDate(ctx, db, "2026-07-17")
+	name, _, isCover, err := getHATForDate(ctx, db, "2026-07-17")
 	require.NoError(t, err)
 	assert.Empty(t, name)
 	assert.False(t, isCover)
@@ -342,7 +342,7 @@ func TestGetHATForDate_InvalidDate(t *testing.T) {
 	ctx := context.Background()
 	db := newCalendarTestDB(t)
 
-	name, isCover, err := getHATForDate(ctx, db, "not-a-date")
+	name, _, isCover, err := getHATForDate(ctx, db, "not-a-date")
 	require.Error(t, err)
 	assert.Empty(t, name)
 	assert.False(t, isCover)

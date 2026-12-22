@@ -129,7 +129,7 @@ var CLI struct {
 		} `cmd:"" help:"Purge WFH requests older than the previous quota period"`
 		Report struct {
 			MemberID string `name:"member-id" help:"Member ID (UUID) or email" arg:""`
-		} `cmd:"" help:"Report WFH for today (settled inline against the on-site floor). The member is notified through the running server's outbox worker, so run this with the server's NOTIFY_* environment: a notification written for a channel the server does not have is never delivered."`
+		} `cmd:"" help:"Report WFH for today (settled inline against the on-site floor). It writes to the rota, so it refuses to run while the server holds the database: run it with the server stopped, and with the same NOTIFY_* environment, so the notification reaches the member when the server starts."`
 	} `cmd:"" help:"WFH management"`
 
 	Migrate struct {
@@ -303,6 +303,7 @@ var writeCapableCommands = map[string]bool{
 	"reassign-covers":                 true,
 	"schedule generate <start> <end>": true,
 	"wfh purge":                       true,
+	"wfh report <member-id>":          true,
 	"swap reconcile":                  true,
 }
 

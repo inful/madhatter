@@ -121,6 +121,14 @@ func ParseICalContent(content string) ([]Holiday, error) {
 		return nil, errors.New("empty content")
 	}
 
+	// A calendar that starts and never ends was cut off. The fallback
+	// parser below would happily return the events it did find, and
+	// the caller REPLACES the feed's set with them: a truncated feed
+	// would silently drop every holiday it did not carry.
+	if strings.Contains(content, "BEGIN:VCALENDAR") && !strings.Contains(content, "END:VCALENDAR") {
+		return nil, errors.New("the calendar is truncated: it has no END:VCALENDAR")
+	}
+
 	// Try the standard library parser first
 	reader := bytes.NewReader([]byte(content))
 	cal, err := ics.ParseCalendar(reader)
@@ -132,16 +140,24 @@ func ParseICalContent(content string) ([]Holiday, error) {
 	events := cal.Events()
 	holidays := make([]Holiday, 0, len(events))
 
+	// A valid calendar with no events: the provider lists no
+	// holidays. That is an empty set, not a failure — treating it as
+	// a failure kept the stale set alive and reported the same
+	// "error" every minute.
+	if len(events) == 0 {
+		return holidays, nil
+	}
+
 	for _, event := range events {
-		holiday, err := extractHolidayFromEvent(event)
+		eventHolidays, err := extractHolidaysFromEvent(event)
 		if err != nil {
 			// Skip invalid events but log for debugging
 			continue
 		}
-		holidays = append(holidays, holiday)
+		holidays = append(holidays, eventHolidays...)
 	}
 
-	// If no events found, try fallback
+	// If no holidays were extracted, try the fallback.
 	if len(holidays) == 0 {
 		return parseICalContentFallback(content)
 	}
@@ -237,45 +253,135 @@ func parseEventFallback(event map[string]string) (Holiday, error) {
 	}, nil
 }
 
-// extractHolidayFromEvent extracts a holiday from an iCal event.
-func extractHolidayFromEvent(event *ics.VEvent) (Holiday, error) {
+// extractHolidaysFromEvent extracts the holidays an iCal event
+// stands for.
+//
+// An event can be more than one holiday: a provider that closes the
+// office from the 24th to the 27th writes one event with a DTSTART
+// and a DTEND, and a yearly holiday — New Year's Day — is written
+// once with a recurrence rule.
+//
+// DTEND is the day AFTER the last day (iCalendar's dates are
+// exclusive), so the days are DTSTART..DTEND-1.
+func extractHolidaysFromEvent(event *ics.VEvent) ([]Holiday, error) {
 	// Get event summary (holiday name)
 	summary := event.GetProperty(ics.ComponentPropertySummary)
 	if summary == nil || summary.Value == "" {
-		return Holiday{}, errors.New("event has no summary")
+		return nil, errors.New("event has no summary")
 	}
 
-	name := summary.Value
+	name := sanitizeHolidayName(summary.Value)
 
-	// Get event date - try DTSTART first, then DTSTART;VALUE=DATE
-	var dateStr string
-
-	dtStart := event.GetProperty(ics.ComponentPropertyDtStart)
-	if dtStart != nil {
-		// Parse the date
-		dateStr = dtStart.Value
-	}
-
-	// If DTSTART is not available or invalid, try to get from other properties
-	if dateStr == "" {
-		return Holiday{}, errors.New("event has no start date")
-	}
-
-	// Parse the date to ensure it's valid and convert to YYYY-MM-DD format
-	parsedDate, err := parseICalDate(dateStr)
+	start, err := eventStartDate(event)
 	if err != nil {
-		return Holiday{}, fmt.Errorf("invalid date format %s: %w", dateStr, err)
+		return nil, err
 	}
 
-	// Validate the date
-	if err := ValidateHolidayDate(parsedDate); err != nil {
+	// The last day of the event: the same day, unless it has a DTEND.
+	end := eventLastDay(event, start)
+
+	// A yearly holiday: the same month-day every year. The rota looks
+	// a year ahead, so the set has to carry next year's dates too —
+	// otherwise New Year's Day is a holiday this year and not the
+	// next.
+	if isYearlyEvent(event) {
+		return yearlyHolidays(start, end, name), nil
+	}
+
+	holidays := make([]Holiday, 0, 1)
+	for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
+		holiday, err := holidayOnDay(day.Format("2006-01-02"), name)
+		if err != nil {
+			continue
+		}
+		holidays = append(holidays, holiday)
+	}
+	return holidays, nil
+}
+
+// eventStartDate reads the event's first day.
+func eventStartDate(event *ics.VEvent) (time.Time, error) {
+	dtStart := event.GetProperty(ics.ComponentPropertyDtStart)
+	if dtStart == nil || dtStart.Value == "" {
+		return time.Time{}, errors.New("event has no start date")
+	}
+	date, err := parseICalDate(dtStart.Value)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid date format %s: %w", dtStart.Value, err)
+	}
+	start, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid holiday date %s: %w", date, err)
+	}
+	return start, nil
+}
+
+// eventLastDay reads the event's last day.
+//
+// DTEND is the day AFTER the last day (iCalendar's dates are
+// exclusive), so a DTEND of the 28th closes the 27th.
+func eventLastDay(event *ics.VEvent, start time.Time) time.Time {
+	dtEnd := event.GetProperty(ics.ComponentPropertyDtEnd)
+	if dtEnd == nil || dtEnd.Value == "" {
+		return start
+	}
+	date, err := parseICalDate(dtEnd.Value)
+	if err != nil {
+		return start
+	}
+	last, err := time.Parse("2006-01-02", date)
+	if err != nil || !last.After(start) {
+		return start
+	}
+	return last.AddDate(0, 0, -1)
+}
+
+// isYearlyEvent reports whether the event repeats every year.
+func isYearlyEvent(event *ics.VEvent) bool {
+	rrule := event.GetProperty(ics.ComponentPropertyRrule)
+	return rrule != nil && strings.Contains(strings.ToUpper(rrule.Value), "FREQ=YEARLY")
+}
+
+// The window the yearly expansion covers: the rota reads a year back
+// and looks a year ahead.
+const (
+	holidayYearsBack  = 1
+	holidayYearsAhead = 2
+	// holidayYearlyCapacity is how many dates a yearly event carries:
+	// the years in the window, with room for the event's own days.
+	holidayYearlyCapacity = 4
+)
+
+// yearlyHolidays returns the same days in every year the rota reads:
+// from a year back to two years ahead.
+func yearlyHolidays(start, end time.Time, name string) []Holiday {
+	now := time.Now().UTC()
+	from := now.AddDate(-holidayYearsBack, 0, 0)
+	to := now.AddDate(holidayYearsAhead, 0, 0)
+
+	holidays := make([]Holiday, 0, holidayYearlyCapacity)
+	for year := from.Year(); year <= to.Year(); year++ {
+		for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
+			candidate := time.Date(year, day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
+			if candidate.Before(from) || candidate.After(to) {
+				continue
+			}
+			holiday, err := holidayOnDay(candidate.Format("2006-01-02"), name)
+			if err != nil {
+				continue
+			}
+			holidays = append(holidays, holiday)
+		}
+	}
+	return holidays
+}
+
+// holidayOnDay builds the holiday for one day, after the date rules.
+func holidayOnDay(date, name string) (Holiday, error) {
+	if err := ValidateHolidayDate(date); err != nil {
 		return Holiday{}, fmt.Errorf("invalid holiday date: %w", err)
 	}
-
-	return Holiday{
-		Date: parsedDate,
-		Name: sanitizeHolidayName(name),
-	}, nil
+	return Holiday{Date: date, Name: name}, nil
 }
 
 // parseICalDate parses various iCal date formats and returns YYYY-MM-DD.

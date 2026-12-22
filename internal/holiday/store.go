@@ -164,27 +164,6 @@ func (s *Store) GetUpcomingHolidays(daysAhead int) []Holiday {
 	return result
 }
 
-// GetAllHolidays returns all holidays in the store.
-func (s *Store) GetAllHolidays() []Holiday {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	result := make([]Holiday, 0, len(s.holidays))
-	for _, h := range s.holidays {
-		result = append(result, h)
-	}
-	return result
-}
-
-// Clear removes all holidays from the store.
-func (s *Store) Clear() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.feeds = make(map[string]map[string]Holiday)
-	s.holidays = make(map[string]Holiday)
-}
-
 // GetCount returns the number of holidays in the store.
 func (s *Store) GetCount() int {
 	s.mu.RLock()

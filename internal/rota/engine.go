@@ -576,27 +576,12 @@ func (e *Engine) markOnDutyAfter(ctx context.Context, d time.Time, members []dat
 	return nil
 }
 
-// findMemberIndex returns the position of memberID in the members
-// slice, or -1 if not found. Used to record the slot of the
-// person actually assigned as cover (so the next cover call
-// advances from that slot, not from the rotation algorithm's
-// "candidate" slot). When the member is in the slice, the
-// returned int is always in [0, len(members)).
-func (e *Engine) findMemberIndex(members []database.TeamMember, memberID string) int {
-	for i := range members {
-		if members[i].ID == memberID {
-			return i
-		}
-	}
-	return -1
-}
-
 // AssignCoversForLeave creates cover assignments for a leave record.
 // Reads and writes the ad-hoc rotation state. ReassignCovers uses
 // AssignCoversForLeaveWithReassignAnchor instead so its writes don't
 // disturb the state that single-call AssignCoversForLeave reads.
 func (e *Engine) AssignCoversForLeave(ctx context.Context, leaveID string) error {
-	_, err := e.assignCoversForLeave(ctx, leaveID, sourceAdHoc)
+	err := e.assignCoversForLeave(ctx, leaveID, sourceAdHoc)
 	return err
 }
 
@@ -608,7 +593,7 @@ func (e *Engine) AssignCoversForLeave(ctx context.Context, leaveID string) error
 // Both paths write to the same cover rows; only the rotation state
 // row differs.
 func (e *Engine) AssignCoversForLeaveWithReassignAnchor(ctx context.Context, leaveID string) error {
-	_, err := e.assignCoversForLeave(ctx, leaveID, sourceReassign)
+	err := e.assignCoversForLeave(ctx, leaveID, sourceReassign)
 	return err
 }
 
@@ -677,17 +662,67 @@ func (e *Engine) AssignCoversForActiveLeaves(ctx context.Context) error {
 	defer e.batchWalk.reset()
 
 	for _, l := range active {
-		coverDates, err := e.assignCoversForLeave(ctx, l.ID, sourceBatch)
-		if err != nil {
+		if err := e.assignCoversForLeave(ctx, l.ID, sourceBatch); err != nil {
 			return err
 		}
-		after := snapshotCoversForLeaves(ctx, e.db, []database.LeaveRecord{*l})[l.ID]
-		if sameCoverSet(before[l.ID], after) {
+	}
+
+	// The covers after the pass, for every leave at once. A cover can
+	// be moved by a LATER leave's walk, so the per-leave result the
+	// walk returned does not show it — one query over the span of all
+	// the leaves, not one per leave.
+	after := snapshotCoversForLeaves(ctx, e.db, activeRecords)
+
+	e.notifyCoverChanges(ctx, active, before, after, members)
+	return nil
+}
+
+// notifyCoverChanges tells the members whose cover changed.
+//
+// The member who GAINS a day and the member who LOSES one are both
+// told: the pass used to notify only the one who gained it, so a
+// colleague whose duty moved was never told, and their own calendar
+// still showed them on duty.
+func (e *Engine) notifyCoverChanges(ctx context.Context, active []*database.LeaveRecord, before, after map[string]map[string]string, members []database.TeamMember) {
+	for _, l := range active {
+		gained, lost := coverChanges(before[l.ID], after[l.ID])
+		if len(gained) == 0 && len(lost) == 0 {
 			continue
 		}
-		e.fireCoverAssigned(ctx, l, members, coverDates)
+		e.fireCover(ctx, l, members, gained, "")
+		for memberID, dates := range lost {
+			if _, still := gained[memberID]; still {
+				// Still on the rota for this leave: the ordinary
+				// "you are covering" event covers them.
+				continue
+			}
+			e.fireCoverMoved(ctx, l, members, memberID, dates)
+		}
 	}
-	return nil
+}
+
+// coverChanges returns the members who gained a cover day and the
+// members who lost one, with the days each of them had.
+func coverChanges(before, after map[string]string) (gained, lost map[string][]string) {
+	gained = make(map[string][]string)
+	lost = make(map[string][]string)
+	for date, memberID := range after {
+		if before[date] != memberID {
+			gained[memberID] = append(gained[memberID], date)
+		}
+	}
+	for date, memberID := range before {
+		if after[date] != memberID {
+			lost[memberID] = append(lost[memberID], date)
+		}
+	}
+	for _, dates := range gained {
+		sort.Strings(dates)
+	}
+	for _, dates := range lost {
+		sort.Strings(dates)
+	}
+	return gained, lost
 }
 
 // computeBatchRotationIndex returns the candidate slot for a cover
@@ -722,25 +757,25 @@ func (e *Engine) commitBatchRotationState(ctx context.Context, currentDate time.
 
 // assignCoversForLeave is the shared implementation. src picks which
 // rotation anchor to read and write.
-func (e *Engine) assignCoversForLeave(ctx context.Context, leaveID string, src rotationSource) (map[string][]string, error) {
+func (e *Engine) assignCoversForLeave(ctx context.Context, leaveID string, src rotationSource) error {
 	leave, err := e.db.GetLeaveByID(ctx, leaveID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	// If leave is not active, nothing to do (reconciliation handles cleanup)
 	if !IsLeaveActive(leave.Status) {
-		return map[string][]string{}, nil
+		return nil
 	}
 
 	members, err := e.db.GetActiveTeamMembers(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	coverDates, err := e.processLeaveDates(ctx, leave, members, leaveID, src)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	// Only the ad-hoc path fires CoverAssigned events. The reassign
@@ -751,7 +786,7 @@ func (e *Engine) assignCoversForLeave(ctx context.Context, leaveID string, src r
 	if src == sourceAdHoc {
 		e.fireCoverAssigned(ctx, leave, members, coverDates)
 	}
-	return coverDates, nil
+	return nil
 }
 
 // fireCoverAssigned emits one CoverAssigned event per cover member,
@@ -759,6 +794,20 @@ func (e *Engine) assignCoversForLeave(ctx context.Context, leaveID string, src r
 // resolves the email address; the engine only knows the member_id
 // and the dates.
 func (e *Engine) fireCoverAssigned(ctx context.Context, leave *database.LeaveRecord, members []database.TeamMember, coverDates map[string][]string) {
+	e.fireCover(ctx, leave, members, coverDates, "")
+}
+
+// fireCoverMoved tells a colleague that their cover moved to somebody
+// else.
+func (e *Engine) fireCoverMoved(ctx context.Context, leave *database.LeaveRecord, members []database.TeamMember, coverMemberID string, dates []string) {
+	if len(dates) == 0 {
+		return
+	}
+	e.fireCover(ctx, leave, members, map[string][]string{coverMemberID: dates}, "cover_moved")
+}
+
+// fireCover sends the cover notification for one member.
+func (e *Engine) fireCover(ctx context.Context, leave *database.LeaveRecord, members []database.TeamMember, coverDates map[string][]string, resolvedBy string) {
 	if e.notifier == nil || len(coverDates) == 0 {
 		return
 	}
@@ -775,6 +824,7 @@ func (e *Engine) fireCoverAssigned(ctx context.Context, leave *database.LeaveRec
 			CoverMemberName: memberNameByID(members, coverID),
 			StartDate:       dates[0],
 			EndDate:         dates[len(dates)-1],
+			ResolvedBy:      resolvedBy,
 		})
 	}
 }
@@ -811,7 +861,24 @@ func memberNameByID(members []database.TeamMember, id string) string {
 // rotation anchor to use for the compute/commit pair.
 func (e *Engine) processLeaveDates(ctx context.Context, leave *database.LeaveRecord, members []database.TeamMember, leaveID string, src rotationSource) (map[string][]string, error) {
 	coverDates := make(map[string][]string)
-	for d := leave.StartDate; d.Before(leave.EndDate.AddDate(0, 0, 1)); d = d.AddDate(0, 0, 1) {
+
+	// The walk stops at the last day the rota has an assignment for.
+	// A day after it cannot have the leaver's own assignment, so it
+	// cannot have a cover either — and the walk used to ask the
+	// database for every day of the leave: a three-month leave is
+	// sixty-five queries of nothing on every later leave report.
+	end := leave.EndDate
+	last, err := e.db.GetLatestAssignmentDate(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if last != "" {
+		if lastDay, parseErr := time.Parse("2006-01-02", last); parseErr == nil && lastDay.Before(end) {
+			end = lastDay
+		}
+	}
+
+	for d := leave.StartDate; d.Before(end.AddDate(0, 0, 1)); d = d.AddDate(0, 0, 1) {
 		coverID, err := e.processLeaveDate(ctx, d, members, leave, leaveID, src)
 		if err != nil {
 			return nil, err
@@ -1233,7 +1300,7 @@ func (e *Engine) coverCanServe(
 	members []database.TeamMember,
 	leaves []database.LeaveRecord,
 ) bool {
-	if e.findMemberIndex(members, memberID) < 0 {
+	if memberSlot(members, memberID) < 0 {
 		// Not an active team member any more.
 		return false
 	}
@@ -1278,7 +1345,7 @@ func (e *Engine) computeRotationIndex(ctx context.Context, d time.Time, members 
 // missed rotation commit only affects the distribution of covers on
 // subsequent days, not the correctness of this one.
 func (e *Engine) recordActualCoverSlotFor(ctx context.Context, d time.Time, members []database.TeamMember, coverID string, src rotationSource) {
-	idx := e.findMemberIndex(members, coverID)
+	idx := memberSlot(members, coverID)
 	if idx < 0 {
 		return
 	}

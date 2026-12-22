@@ -30,19 +30,6 @@ func (q *Queries) ClearAdminWFHForDate(ctx context.Context, arg ClearAdminWFHFor
 	return q.db.ExecContext(ctx, clearAdminWFHForDate, arg.WithdrawnBy, arg.ID)
 }
 
-const countApprovedWFHByDate = `-- name: CountApprovedWFHByDate :one
-SELECT COUNT(*) AS count
-FROM wfh_requests
-WHERE julianday(date) = julianday(?) AND status = 'approved'
-`
-
-func (q *Queries) CountApprovedWFHByDate(ctx context.Context, julianday interface{}) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countApprovedWFHByDate, julianday)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const countVoluntaryWFHDaysByMemberInPeriod = `-- name: CountVoluntaryWFHDaysByMemberInPeriod :many
 SELECT member_id, COUNT(*) AS used_days
 FROM wfh_requests
@@ -162,20 +149,6 @@ type CreateWFHRequestParams struct {
 // request was rejected.
 func (q *Queries) CreateWFHRequest(ctx context.Context, arg CreateWFHRequestParams) (sql.Result, error) {
 	return q.db.ExecContext(ctx, createWFHRequest, arg.ID, arg.MemberID, arg.Date)
-}
-
-const denyWFHRequest = `-- name: DenyWFHRequest :execresult
-UPDATE wfh_requests SET status = 'denied', settled_at = ?, denial_reason = ? WHERE id = ?
-`
-
-type DenyWFHRequestParams struct {
-	SettledAt    sql.NullTime   `json:"settled_at"`
-	DenialReason sql.NullString `json:"denial_reason"`
-	ID           string         `json:"id"`
-}
-
-func (q *Queries) DenyWFHRequest(ctx context.Context, arg DenyWFHRequestParams) (sql.Result, error) {
-	return q.db.ExecContext(ctx, denyWFHRequest, arg.SettledAt, arg.DenialReason, arg.ID)
 }
 
 const getAllWFHRequests = `-- name: GetAllWFHRequests :many
@@ -780,24 +753,6 @@ func (q *Queries) HasAnyWFHRequest(ctx context.Context) (int64, error) {
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
-}
-
-const isAdminMarkedWFH = `-- name: IsAdminMarkedWFH :one
-SELECT is_admin_marked
-FROM wfh_requests
-WHERE member_id = ? AND julianday(date) = julianday(?)
-`
-
-type IsAdminMarkedWFHParams struct {
-	MemberID  string      `json:"member_id"`
-	Julianday interface{} `json:"julianday"`
-}
-
-func (q *Queries) IsAdminMarkedWFH(ctx context.Context, arg IsAdminMarkedWFHParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, isAdminMarkedWFH, arg.MemberID, arg.Julianday)
-	var is_admin_marked int64
-	err := row.Scan(&is_admin_marked)
-	return is_admin_marked, err
 }
 
 const markAdminWFH = `-- name: MarkAdminWFH :execresult

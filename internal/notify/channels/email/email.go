@@ -177,9 +177,10 @@ func sendWithDeadline(ctx context.Context, addr string, auth smtp.Auth, from str
 	if err := client.Quit(); err != nil {
 		return fmt.Errorf("quit: %w", err)
 	}
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("send: %w", err)
-	}
+	// The message is out: the relay accepted it. A context that was
+	// cancelled during the conversation is not a reason to call it a
+	// failure — the worker would reschedule the row and send the
+	// same mail again on the next start.
 	return nil
 }
 

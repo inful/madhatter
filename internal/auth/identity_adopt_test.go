@@ -2,11 +2,55 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 
+	"github.com/inful/madhatter/internal/database/sqlc"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// TestEnsureTeamMember_AnAddressHeldByAnotherAccountRefusesTheSignIn
+// pins that the same person signing in through a second provider does
+// not get a second rota row.
+//
+// Ann is on the team at ann@corp.example and a Forgejo account already
+// holds that address. Ann signs in through GitLab: the adoption finds
+// Ann by name, but the address belongs to the Forgejo account, so the
+// sign-in is refused. Before, the refusal fell through to the insert
+// the adoption exists to prevent: a second "Ann" row, and a headcount
+// that counts her twice.
+func TestEnsureTeamMember_AnAddressHeldByAnotherAccountRefusesTheSignIn(t *testing.T) {
+	db := setupTestDB(t)
+	t.Setenv("TOKEN_ENCRYPTION_KEY", "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=")
+
+	ctx := context.Background()
+	_, err := db.AddTeamMember(ctx, "Ann", "ann@corp.example", nil)
+	require.NoError(t, err)
+	// The Forgejo account that already holds the member's address.
+	_, err = db.GetQueries().CreateActiveUser(ctx, sqlc.CreateActiveUserParams{
+		ID:         "forgejo-1",
+		Email:      "ann@corp.example",
+		Name:       "Ann",
+		Provider:   "forgejo",
+		ProviderID: "forgejo-1",
+		IsAdmin:    sql.NullInt64{},
+	})
+	require.NoError(t, err)
+
+	userService := NewUserService(db.GetQueries())
+	provider := &UserInfo{ID: "gitlab-1", Email: "ann.smith@corp.example", Name: "Ann"}
+	account, err := userService.GetOrCreateUser(ctx, provider, "gitlab")
+	require.NoError(t, err)
+
+	err = userService.EnsureTeamMember(ctx, account, provider, true)
+	require.Error(t, err,
+		"the sign-in must be refused rather than answered with a second member row")
+
+	members, err := db.GetActiveTeamMembers(ctx)
+	require.NoError(t, err)
+	require.Len(t, members, 1, "one person must not be on the rota twice")
+}
 
 // TestEnsureTeamMember_FirstSignInAdoptsTheMemberOnFile pins that a
 // first sign-in does not put one person on the rota twice.

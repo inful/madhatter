@@ -82,7 +82,7 @@ func TestChannelNotifier_EnqueuesOneRowPerRecipientPerChannel(t *testing.T) {
 	resolver := stubResolver{byID: map[string]fakeRecipient{
 		"tgt": {email: "tgt@example.com", name: "Target"},
 	}}
-	r, err := newRenderer("https://x", nil)
+	r, err := NewRenderer("https://x", nil)
 	require.NoError(t, err)
 
 	n := NewChannelNotifier(db, resolver, r, []string{"test"}, nil)
@@ -155,7 +155,7 @@ func TestChannelNotifier_UnknownRecipient_Skipped(t *testing.T) {
 	ctx := context.Background()
 
 	resolver := stubResolver{byID: map[string]fakeRecipient{}}
-	r, err := newRenderer("https://x", nil)
+	r, err := NewRenderer("https://x", nil)
 	require.NoError(t, err)
 
 	n := NewChannelNotifier(db, resolver, r, []string{"test"}, nil)
@@ -182,7 +182,7 @@ func TestChannelNotifier_DisabledRecipient_NotEnqueued(t *testing.T) {
 	defer cleanup()
 	ctx := t.Context()
 
-	r, err := newRenderer("https://x", nil)
+	r, err := NewRenderer("https://x", nil)
 	require.NoError(t, err)
 	ch := &recordingChannel{}
 	worker := NewWorker(db, NewStaticResolver(ch), OutboxConfig{
@@ -227,7 +227,7 @@ func TestChannelNotifier_MalformedRecipient_NotEnqueued(t *testing.T) {
 	defer cleanup()
 	ctx := t.Context()
 
-	r, err := newRenderer("https://x", nil)
+	r, err := NewRenderer("https://x", nil)
 	require.NoError(t, err)
 	ch := &recordingChannel{}
 	worker := NewWorker(db, NewStaticResolver(ch), OutboxConfig{

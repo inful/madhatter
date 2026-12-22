@@ -480,7 +480,7 @@ func TestGetSupportForDate_PrefersCover(t *testing.T) {
 	_, err = db.CreateRotaAssignment(ctx, date, coverID, true, &origAssignmentID)
 	require.NoError(t, err)
 
-	name, isCover, err := getSupportForDate(ctx, db, date)
+	name, _, isCover, err := getSupportForDate(ctx, db, date)
 	require.NoError(t, err)
 	assert.Equal(t, "Bob", name)
 	assert.True(t, isCover)
@@ -500,7 +500,7 @@ func TestGetSupportForDate_OnlyOriginal(t *testing.T) {
 	_, err = db.CreateRotaAssignment(ctx, date, memberID, false, nil)
 	require.NoError(t, err)
 
-	name, isCover, err := getSupportForDate(ctx, db, date)
+	name, _, isCover, err := getSupportForDate(ctx, db, date)
 	require.NoError(t, err)
 	assert.Equal(t, "Alice", name)
 	assert.False(t, isCover)
@@ -514,7 +514,7 @@ func TestGetSupportForDate_NoAssignments(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 
-	name, isCover, err := getSupportForDate(ctx, db, "2026-07-17")
+	name, _, isCover, err := getSupportForDate(ctx, db, "2026-07-17")
 	require.NoError(t, err)
 	assert.Empty(t, name)
 	assert.False(t, isCover)
@@ -528,7 +528,7 @@ func TestGetSupportForDate_InvalidDate(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 
-	name, isCover, err := getSupportForDate(ctx, db, "not-a-date")
+	name, _, isCover, err := getSupportForDate(ctx, db, "not-a-date")
 	require.Error(t, err)
 	assert.Empty(t, name)
 	assert.False(t, isCover)

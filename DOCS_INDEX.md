@@ -38,7 +38,7 @@ Status legend: **Current** — kept in step with the code · **Historical** — 
 | [docs/ASSIGNED_WFH.md](docs/ASSIGNED_WFH.md) | Users + admins | 204 | 2026-12-21 | Current |
 | [docs/LEAVE_PROPOSALS.md](docs/LEAVE_PROPOSALS.md) | Users + admins + ops | 217 | 2026-12-21 | Current |
 | [docs/SIGNIFICANT_DATES.md](docs/SIGNIFICANT_DATES.md) | Users + admins + ops | 122 | 2026-12-21 | Current |
-| [docs/ROTATION_FAIRNESS.md](docs/ROTATION_FAIRNESS.md) | Operators + devs | 887 | 2026-12-19 | Current |
+| [docs/ROTATION_FAIRNESS.md](docs/ROTATION_FAIRNESS.md) | Operators + devs | 876 | 2026-12-22 | Current |
 | [docs/INTERFACE_REVIEW.md](docs/INTERFACE_REVIEW.md) | Operators + devs | 153 | 2026-12-19 | Current |
 | [plans/assigned-wfh-plan.md](plans/assigned-wfh-plan.md) | Mixed | 700 | 2026-09-03 | Live (status-tracked plan) |
 | [internal/database/sqlc/queries/USAGE.md](internal/database/sqlc/queries/USAGE.md) | Developers | 60 | 2026-09-05 | Current |

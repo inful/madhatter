@@ -325,6 +325,45 @@ func TestUserApprovalFlow_MissingSessionIsUnauthorized(t *testing.T) {
 	require.Equal(t, int64(0), post.IsActive.Int64, "the pending user must stay pending")
 }
 
+// TestHandleUserDeny_DoesNotDeactivateAnActiveMember pins that
+// denying a duplicate sign-up does not take a colleague off the rota.
+//
+// The sign-in path adopts a sign-up onto the member row already on
+// file, and the account's address moves onto the member's. The admin
+// then sees two accounts for one person and denies the pending one as
+// a duplicate. The deny path looked the member up by that address and
+// deactivated it — the colleague's row, not the sign-up's.
+func TestHandleUserDeny_DoesNotDeactivateAnActiveMember(t *testing.T) {
+	db, cleanup := setupApprovalTestDB(t)
+	defer cleanup()
+	h, _ := newApprovalHandler(t, db)
+	ctx := context.Background()
+
+	// The colleague the admin added.
+	_, err := db.AddTeamMember(ctx, "Ann", "ann@corp.example", nil)
+	require.NoError(t, err)
+
+	// A pending sign-up that was adopted onto that member: its
+	// account carries the member's address.
+	pending, err := db.GetQueries().CreateUser(ctx, pendingUserParams("pending-ann", "ann@corp.example", "Ann"))
+	require.NoError(t, err)
+
+	admin, err := db.GetQueries().CreateActiveUser(ctx, activeUserParams("admin-deny-active", "admin-deny-active@example.com", "Admin", 1))
+	require.NoError(t, err)
+
+	req := buildDenyRequest(pending.ID)
+	req = withAdminContext(req, admin.ID)
+	rec := httptest.NewRecorder()
+	h.handleUserDeny(rec, req)
+
+	require.Equal(t, http.StatusSeeOther, rec.Code, "body=%s", rec.Body.String())
+
+	member, err := db.GetMemberByEmail(ctx, "ann@corp.example")
+	require.NoError(t, err)
+	assert.True(t, member.IsActive,
+		"denying a duplicate sign-up must not deactivate the colleague")
+}
+
 // TestHandleUserApprove_RefusesDeactivatedUser pins that approve is
 // not a second way back in: a deactivated user comes back through
 // /reactivate.

@@ -16,7 +16,7 @@ import (
 // says "from ... to ..." rather than claiming that every day in
 // between is a WFH day.
 func TestRenderer_WFHRangeRendersOneMessage(t *testing.T) {
-	r, err := newRenderer("https://rota.example.com", nil)
+	r, err := NewRenderer("https://rota.example.com", nil)
 	require.NoError(t, err)
 
 	subject, body, err := r.render(EventWFHStateChange, WFHEvent{
@@ -46,7 +46,7 @@ func TestRenderer_WFHRangeRendersOneMessage(t *testing.T) {
 
 //nolint:goconst // test fixtures intentionally reuse sample names and dates
 func TestRenderer_RendersAllEventKinds(t *testing.T) {
-	r, err := newRenderer("https://rota.example.com", nil)
+	r, err := NewRenderer("https://rota.example.com", nil)
 	require.NoError(t, err)
 
 	cases := []struct {
@@ -171,7 +171,7 @@ func TestRenderer_OverrideViaEnvVar(t *testing.T) {
 
 	t.Setenv("NOTIFY_SWAP_REQUESTED_SUBJECT_TXT_PATH", override)
 
-	r, err := newRenderer("https://x", nil)
+	r, err := NewRenderer("https://x", nil)
 	require.NoError(t, err)
 
 	subject, _, err := r.render(EventSwapRequested, SwapEvent{
@@ -185,7 +185,7 @@ func TestRenderer_OverrideViaEnvVar(t *testing.T) {
 func TestRenderer_OverrideFileMissing_ReturnsError(t *testing.T) {
 	t.Setenv("NOTIFY_SWAP_REQUESTED_SUBJECT_TXT_PATH", "/no/such/file")
 
-	_, err := newRenderer("https://x", nil)
+	_, err := NewRenderer("https://x", nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "NOTIFY_SWAP_REQUESTED_SUBJECT_TXT_PATH")
 }
@@ -199,7 +199,7 @@ func TestRenderer_UnsubscribeURL_AppliesPerRecipient(t *testing.T) {
 	urlFn := func(memberID string) string {
 		return "https://example.com/unsubscribe?token=" + memberID
 	}
-	r, err := newRenderer("https://example.com", urlFn)
+	r, err := NewRenderer("https://example.com", urlFn)
 	require.NoError(t, err)
 
 	_, body, err := r.render(EventSwapRequested, SwapEvent{
@@ -219,7 +219,7 @@ func TestRenderer_UnsubscribeURL_AppliesPerRecipient(t *testing.T) {
 // but the footer block is suppressed.
 func TestRenderer_UnsubscribeURL_NilFnLeavesFooterBlank(t *testing.T) {
 	t.Parallel()
-	r, err := newRenderer("https://example.com", nil)
+	r, err := NewRenderer("https://example.com", nil)
 	require.NoError(t, err)
 
 	_, body, err := r.render(EventSwapRequested, SwapEvent{
@@ -246,7 +246,7 @@ func TestRenderer_UnsubscribeURL_NilFnLeavesFooterBlank(t *testing.T) {
 //   - body MUST NOT contain "HAT"
 func TestRenderer_SwapTemplatesAreKindNeutral(t *testing.T) {
 	t.Parallel()
-	r, err := newRenderer("https://rota.example.com", nil)
+	r, err := NewRenderer("https://rota.example.com", nil)
 	require.NoError(t, err)
 
 	cases := []struct {
@@ -313,7 +313,7 @@ func writeFile(path, content string) error {
 // registered" and the notifier silently skipped every admin, so
 // nobody was ever told a new user was waiting for approval.
 func TestRenderer_RendersPendingApproval(t *testing.T) {
-	r, err := newRenderer("https://rota.example.com", nil)
+	r, err := NewRenderer("https://rota.example.com", nil)
 	require.NoError(t, err)
 
 	subject, body, err := r.render(EventUserPendingApproval, UserPendingApprovalEvent{

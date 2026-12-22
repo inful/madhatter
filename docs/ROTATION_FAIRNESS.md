@@ -74,27 +74,26 @@ R2 is independent of R1 and lives in `cover_rotation_state`
 **actually covered** `last_date`, not the slot the algorithm started looking at:
 
 ```go
-// internal/rota/engine.go:321-325
-func (e *Engine) recordActualCoverSlot(ctx context.Context, d time.Time, members []database.TeamMember, coverID string) {
-	if actualIndex := e.findMemberIndex(members, coverID); actualIndex >= 0 {
-		_ = e.commitCoverRotationState(ctx, d, actualIndex)
+// internal/rota/engine.go — recordActualCoverSlotFor
+func (e *Engine) recordActualCoverSlotFor(ctx context.Context, d time.Time, members []database.TeamMember, coverID string, src rotationSource) {
+	if actualIndex := memberSlot(members, coverID); actualIndex >= 0 {
+		_ = e.commitCoverRotationState(ctx, d, actualIndex, src)
 	}
 }
 ```
 
-The candidate for a later date is that slot plus the working days in between, modulo the team size:
+The candidate for the next cover is the member after that one:
 
 ```go
-// internal/rota/engine.go:518-525
+// internal/rota/engine.go — computeCoverRotationIndex
 case currentDate.After(lastDate):
-	delta := e.workingDaysBetween(lastDate, currentDate)
-	return modNonNegative(lastIndex+delta, teamSize), nil
+	// Advance one member per cover.
+	return anchorIndex(anchor, lastIndex, 1, teamSize), nil
 ```
 
-`findCover` then walks forward from the candidate to the first member who is not on leave
-(`internal/rota/engine.go:275-295`). If nobody can cover, no cover row is written and the person who
-is on leave stays the only assignment for that day (`internal/rota/engine.go:181-190`,
-`internal/rota/engine.go:759-762`).
+`findCover` then walks forward from the candidate to the first member who is not on leave, skipping
+the ones who are on duty the day before or after. If nobody can cover, no cover row is written and
+the person who is on leave stays the only assignment for that day.
 
 ### The rolling window and "static as possible"
 
@@ -479,34 +478,23 @@ prioritises the cover — "they're the one actually doing support"
 
 ### How the cover load is actually distributed
 
-The R2 candidate advances by **the number of working days between two covers**, not by one per
-cover:
+The R2 candidate advances by **one member per cover**: the next cover is the member after the one
+who covered the last cover. The anchor holds the **actual** cover's slot, so the members skipped
+over on the way are consumed.
 
-```go
-// internal/rota/engine.go:518-525
-case currentDate.After(lastDate):
-	delta := e.workingDaysBetween(lastDate, currentDate)
-	return modNonNegative(lastIndex+delta, teamSize), nil
-```
+> The cover rotation moves one slot per cover, reduced modulo the team size `N`. With `N` members
+> and no leave among them, the covers of a long absence land on different colleagues.
 
-where `lastDate` is the date of the previous cover and `lastIndex` the slot of the person who
-actually covered it. `findCover` then walks forward from the candidate to the first member who is
-not on leave, and the anchor is updated to the **actual** cover's slot
-(`internal/rota/engine.go:312-325`) — so the slots that were skipped over are consumed, and two
-consecutive covers are always at least one slot apart when more than one person can serve
-(`internal/rota/r2_actual_cover_test.go:42-123`).
-
-This gives the rule that governs cover fairness:
-
-> The cover rotation moves by `s` slots per cover, where `s` is the number of working days between
-> two covers, reduced modulo the team size `N`. Only `N / gcd(s, N)` distinct members ever cover.
-> If `s` is a multiple of `N`, **the rotation freezes and the same person covers every time**.
+That was not always so: the rotation used to advance by the number of **working days** between two
+covers, which froze it — with a team of `N` and covers `N` working days apart, the advance was `N`,
+which is `N mod N`. The same colleague covered every day of the absence. It was fixed in v0.46.5;
+see *Where fairness breaks* below.
 
 ### The frozen rotation, measured
 
-The worst case is the ordinary one: **one member on a long leave.** The absent member is rostered
-every `N` working days, so the covers fall exactly `N` working days apart, and `N mod N = 0` — the
-candidate never moves.
+The measurement below is of the **old** rotation, kept because it shows what the rule used to do:
+**one member on a long leave.** The absent member is rostered every `N` working days, so the covers
+fall exactly `N` working days apart, and `N mod N = 0` — the candidate never moves.
 
 ```
 Five members (Alice, Bob, Carol, Dave, Erin), Alice on leave for March 2024:
@@ -568,11 +556,11 @@ rostered during the leave, and the cover's rises by exactly the same amount.
 
 ## 5. Other things that bear on fairness over time
 
-* **The R1 anchor can move backwards.** A hole in the middle of the schedule is refilled by writing
-  an earlier date, and the anchor is written with whatever date was processed
-  (`internal/rota/engine.go:240`, `internal/rota/engine.go:253`). `internal/rota/r1_anchor_test.go:23-51`
-  pins "the anchor is the last date written", which holds for a forward generation but not after a
-  hole refill. Measured: the anchor went from `(2024-02-09, 4)` back to `(2024-02-06, 1)`.
+* **The R1 anchor does not move backwards.** A hole in the middle of the schedule is refilled by
+  writing an earlier date, and the anchor used to be written with whatever date was processed — so
+  the anchor walked back into the gap and every day after it derived from the gap instead of from
+  the day that was really last. The write refuses an older day since v0.46.6
+  (`internal/rota/r1_anchor_test.go`).
 
 * **The order in which leaves are processed changes who covers.** The R2 anchor is a single shared
   row, so the second leave processed reads the anchor the first one left behind. Measured with five
@@ -609,12 +597,13 @@ rostered during the leave, and the cover's rises by exactly the same amount.
   date fails, and because the R1 anchor only advances on a successful write, the failed day leaves
   the rotation where it was (`internal/rota/engine.go:250-253`).
 
-* **The old "stuck" bug is gone, but a new one replaced it.**
-  `internal/rota/cover_rotation_stuck_test.go:26-111` guards the historical failure mode — a
+* **The old "stuck" bug is gone, and so is the frozen rotation.** The historical failure mode — a
   DB-anchored rotation that latched onto a future-dated cover and made one person cover every new
-  leave. The date-derived rotation cannot recur (`internal/rota/engine.go:414-420`,
-  `internal/rota/engine.go:490-536`). The frozen rotation described above is a different failure
-  with the same symptom, and no test pins it.
+  leave — is guarded by `internal/rota/cover_rotation_stuck_test.go`. The frozen rotation described
+  above was a different failure with the same symptom; it was fixed in v0.46.5, and the shape it
+  took in v0.55.3 — a cursor that stood still over a leave overlapping another leave, so one
+  colleague covered every day of it — is pinned by
+  `internal/rota/batch_cover_cursor_test.go`.
 
 ---
 

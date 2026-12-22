@@ -31,6 +31,19 @@ jobs:
       - name: Run the test suite
         run: go test -count=1 ./...
 
+      # The tag must be on main. A tag pushed from a branch that
+      # never passed CI would publish binaries and push the container
+      # image as :latest without ever passing the race detector or
+      # the browser suite.
+      - name: Check the tag is on main
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::the tag is not on main — nothing is published"
+            exit 1
+          fi
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 

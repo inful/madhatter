@@ -63,13 +63,11 @@ type Querier interface {
 	ClearAdminWFHForDate(ctx context.Context, arg ClearAdminWFHForDateParams) (sql.Result, error)
 	CompleteEndedLeaveRecords(ctx context.Context, arg CompleteEndedLeaveRecordsParams) error
 	CountAdmins(ctx context.Context) (int64, error)
-	CountApprovedWFHByDate(ctx context.Context, julianday interface{}) (int64, error)
 	// The size of the approval queue. The menu badge needs the number,
 	// not the rows: loading every proposal to print a count is N times
 	// the work for no extra information.
 	//
 	CountLeaveProposalsByStatus(ctx context.Context, status string) (int64, error)
-	CountPendingSwapsForMember(ctx context.Context, targetMemberID string) (int64, error)
 	CountPendingUsers(ctx context.Context) (int64, error)
 	// How many voluntary days each member has used in the period, in one
 	// query. The settlement's priority sort needs this count for every
@@ -178,7 +176,6 @@ type Querier interface {
 	// demotable, so the roster can be pruned even when the last admin
 	// is the only one left.
 	DemoteUserUnlessLastAdmin(ctx context.Context, id string) (User, error)
-	DenyWFHRequest(ctx context.Context, arg DenyWFHRequestParams) (sql.Result, error)
 	// The datetime() wrapper is required: the driver writes expires_at as
 	// RFC3339 with an offset ("2026-12-03T22:26:18.118295+01:00") while
 	// CURRENT_TIMESTAMP is "2026-12-03 23:31:04". Without normalisation
@@ -432,7 +429,6 @@ type Querier interface {
 	//
 	HasOverlappingLeaveExcluding(ctx context.Context, arg HasOverlappingLeaveExcludingParams) (int64, error)
 	HasOverlappingLeaveProposal(ctx context.Context, arg HasOverlappingLeaveProposalParams) (int64, error)
-	IsAdminMarkedWFH(ctx context.Context, arg IsAdminMarkedWFHParams) (int64, error)
 	// Returns 1 when the member has not disabled email, 0 when they
 	// have. Returns 1 by default (no row) so callers don't have to
 	// special-case "no preference set yet". The query is a single
@@ -446,6 +442,12 @@ type Querier interface {
 	// requests page shows them all at once.
 	//
 	ListLeaveProposals(ctx context.Context) ([]LeaveProposal, error)
+	// The member's own requests, whatever became of them. The API's
+	// caller sees their own list and nobody else's, so the query asks
+	// for the member instead of reading every status and filtering in
+	// Go.
+	//
+	ListLeaveProposalsByMember(ctx context.Context, memberID string) ([]LeaveProposal, error)
 	ListLeaveProposalsByStatus(ctx context.Context, status string) ([]LeaveProposal, error)
 	// The range queries use named parameters on purpose: with positional
 	// placeholders the two dates bind to the comparison in the order they

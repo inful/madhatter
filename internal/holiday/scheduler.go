@@ -204,13 +204,19 @@ func (s *Scheduler) runFetch(ctx context.Context) {
 	err := errors.Join(errs...)
 
 	s.mu.Lock()
+	wasFailing := s.lastError != nil
 	s.lastFetch = time.Now()
 	s.lastError = err
 	s.mu.Unlock()
 
 	if err != nil {
 		slog.Error("error fetching holidays", "error", err)
-		errreport.Capture(ctx, fmt.Errorf("holiday fetch: %w", err))
+		// Only on the transition into failure: a feed that 404s is
+		// retried every minute, and the tracker would hold 1 440
+		// copies of the same event a day.
+		if !wasFailing {
+			errreport.Capture(ctx, fmt.Errorf("holiday fetch: %w", err))
+		}
 		return
 	}
 

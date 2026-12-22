@@ -492,7 +492,7 @@ func (s *Service) IsHoliday(date string) bool {
 // on-site roster has been acted on. This applies to both
 // self-withdraw and admin-withdraw.
 func (s *Service) CanWithdraw(wfhDate time.Time) bool {
-	return !wfhDate.UTC().Before(todayUTC())
+	return !wfhDate.UTC().Before(dates.Today())
 }
 
 // MaxRequestDate returns the latest date (midnight UTC) up to which an
@@ -567,7 +567,7 @@ func (s *Service) SettlePendingRequests(ctx context.Context) error {
 	// processing pending requests, so approved recurring rows are visible to
 	// the on-site-minimums accounting. Materialization is idempotent and
 	// bounded to the next SettlementDays.
-	today := todayUTC()
+	today := dates.Today()
 	if _, err := s.EnsureRecurringMaterialized(ctx, today, cutoff); err != nil {
 		slog.Error("WFH recurring materializer failed", "error", err)
 	}
@@ -868,7 +868,7 @@ func (s *Service) backfillCoPresenceWindow(ctx context.Context) {
 // exactly on the cutoff survives, so the picker still sees a full
 // retention window of history.
 func (s *Service) pruneCoPresence(ctx context.Context) error {
-	cutoff := todayUTC().AddDate(0, 0, -s.cfg.CoPresenceRetentionDays)
+	cutoff := dates.Today().AddDate(0, 0, -s.cfg.CoPresenceRetentionDays)
 	return s.db.PruneWFHCoPresenceOlderThan(ctx, cutoff)
 }
 
@@ -969,7 +969,7 @@ func (s *Service) ReportToday(ctx context.Context, memberID string) (database.WF
 // underlying call; this method is the date-keyed entry point
 // for callers that don't have a row ID.
 func (s *Service) SignalOnSiteToday(ctx context.Context, memberID string) (database.WFHRequest, error) {
-	today := todayUTC().Format("2006-01-02")
+	today := dates.Today().Format("2006-01-02")
 	return s.withdrawApprovedRowOnDate(ctx, memberID, today)
 }
 
@@ -1009,7 +1009,7 @@ func (s *Service) SignalOnSiteOnDate(ctx context.Context, memberID, date string)
 		return database.WFHRequest{}, database.ErrWFHInvalidDate
 	}
 
-	nowUTC := todayUTC()
+	nowUTC := dates.Today()
 	today := time.Date(nowUTC.Year(), nowUTC.Month(), nowUTC.Day(), 0, 0, 0, 0, time.UTC)
 	target := time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 0, 0, 0, 0, time.UTC)
 	if target.Before(today) {
@@ -1448,7 +1448,7 @@ func parseWFHRange(from, to string) (time.Time, time.Time, error) {
 // sequence (feature on → valid date → not a holiday) is short enough
 // that one helper covers it.
 func (s *Service) reportTodayValidate(_ context.Context) (string, error) {
-	today := todayUTC().Format("2006-01-02")
+	today := dates.Today().Format("2006-01-02")
 	wfhDate, err := time.Parse("2006-01-02", today)
 	if err != nil {
 		return "", database.ErrWFHInvalidDate

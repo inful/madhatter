@@ -1,9 +1,9 @@
 # Generated queries — caller pattern
 
-SQLC emits one Go method per `-- name: <Query>` line. The 138
-generated methods in `internal/database/sqlc/*.sql.go` all have
-non-zero callers, but the counting is subtle because callers take
-**two** forms:
+SQLC emits one Go method per `-- name: <Query>` line. Every generated
+method in `internal/database/sqlc/*.sql.go` has a non-zero caller —
+the recipe below checks it — but the counting is subtle because
+callers take **two** forms:
 
 ## Form A: wrapper methods in `internal/database`
 

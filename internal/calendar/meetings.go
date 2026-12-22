@@ -458,7 +458,7 @@ func buildMeetingDescriptionData(
 		return meetingDescriptionData{}, err
 	}
 
-	supportName, supportIsCover, err := getSupportForDate(ctx, db, dateStr)
+	supportName, _, supportIsCover, err := getSupportForDate(ctx, db, dateStr)
 	if err != nil {
 		return meetingDescriptionData{}, err
 	}
@@ -535,6 +535,13 @@ func setTimedEventWithTZID(event *ics.VEvent, startAt, endAt time.Time, timezone
 	event.AddProperty(ics.ComponentPropertyDtEnd, endAt.Format("20060102T150405"), ics.WithTZID(timezone))
 }
 
+// getPresenceForDate returns the people at the meeting and the people
+// who are not.
+//
+// The split is the one the rota feed uses: on site, on leave and
+// working from home. A colleague working from home is at the meeting
+// — the meeting is a call — so they are with the people who are
+// there, and only the people on leave are away.
 func getPresenceForDate(ctx context.Context, db *database.DB, dateStr string) ([]database.TeamMember, []database.TeamMember, error) {
 	members, err := db.GetActiveTeamMembers(ctx)
 	if err != nil {
@@ -546,20 +553,23 @@ func getPresenceForDate(ctx context.Context, db *database.DB, dateStr string) ([
 		return nil, nil, err
 	}
 
-	onLeave := make(map[string]struct{}, len(leaveRecords))
-	for i := range leaveRecords {
-		onLeave[leaveRecords[i].MemberID] = struct{}{}
+	wfhRequests, err := db.GetWFHRequestsByDateAndStatus(ctx, dateStr, database.WFHStatusApproved)
+	if err != nil {
+		return nil, nil, err
 	}
 
-	present := make([]database.TeamMember, 0, len(members))
-	away := make([]database.TeamMember, 0, len(leaveRecords))
+	onSite, onLeave, wfh := splitActiveByFlags(members, leaveRecords, wfhRequests)
 
-	for _, m := range members {
-		if _, ok := onLeave[m.ID]; ok {
-			away = append(away, m)
-			continue
-		}
-		present = append(present, m)
+	present := make([]database.TeamMember, 0, len(onSite)+len(wfh))
+	away := make([]database.TeamMember, 0, len(onLeave))
+	for _, m := range onSite {
+		present = append(present, database.TeamMember{ID: m.ID, Name: m.Name, Email: m.Email})
+	}
+	for _, m := range wfh {
+		present = append(present, database.TeamMember{ID: m.ID, Name: m.Name, Email: m.Email})
+	}
+	for _, m := range onLeave {
+		away = append(away, database.TeamMember{ID: m.ID, Name: m.Name, Email: m.Email})
 	}
 
 	sort.Slice(present, func(i, j int) bool { return present[i].Name < present[j].Name })
@@ -573,7 +583,7 @@ func getPresenceForDate(ctx context.Context, db *database.DB, dateStr string) ([
 // semantically it is identical to getHATForDate in presence.go
 // (the day's assignment is either the original HAT or a cover),
 // so this is a thin alias to keep the call site readable.
-func getSupportForDate(ctx context.Context, db *database.DB, dateStr string) (string, bool, error) {
+func getSupportForDate(ctx context.Context, db *database.DB, dateStr string) (string, string, bool, error) {
 	return getHATForDate(ctx, db, dateStr)
 }
 

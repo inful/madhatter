@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"strconv"
-	"strings"
 
 	"github.com/inful/madhatter/internal/auth"
 )
@@ -270,10 +269,14 @@ func csrfMiddleware(next http.Handler) http.Handler {
 const maxFormBytes = 1 << 20
 
 // requestBodyLimit returns the largest body the request may carry.
-// A form is small; the database restore uploads a database file, so a
-// multipart request gets the larger limit.
+//
+// A form is small. The one upload — the database restore — has its
+// own, larger limit, and only on its own route: a multipart body on
+// any other route was parsed into memory and a temp file before the
+// CSRF token was even checked, so an anonymous request could make the
+// server allocate 32 MB.
 func requestBodyLimit(r *http.Request) int64 {
-	if r != nil && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+	if r != nil && r.URL != nil && r.URL.Path == databaseRestorePath {
 		return maxRestoreUploadBytes
 	}
 	return maxFormBytes

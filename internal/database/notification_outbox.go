@@ -107,14 +107,17 @@ func (db *DB) MarkOutboxSent(ctx context.Context, id string) error {
 	return err
 }
 
-// PurgeSentOutboxEntries deletes delivered rows created before the
-// cutoff. The outbox otherwise grew without bound: every notification
-// kept its recipient, name, rendered body and unsubscribe URL for
-// ever.
+// PurgeSentOutboxEntries deletes delivered and dead rows created
+// before the cutoff. The outbox otherwise grew without bound: every
+// notification kept its recipient, name, rendered body and unsubscribe
+// URL for ever.
 //
-// Only delivered rows are removed. A pending row is the queue, and a
-// dead row is the record of a delivery that failed — the operator
-// needs to see those.
+// A dead row is a delivery that exhausted its attempts: it is never
+// picked up again, so keeping it only keeps the recipient address,
+// the rendered body and the live unsubscribe URL in the table — and
+// an SMTP outage turns the whole queue dead at once, which is
+// exactly when the table must not grow. A pending row is the queue
+// and stays.
 func (db *DB) PurgeSentOutboxEntries(ctx context.Context, cutoff time.Time) (int64, error) {
 	res, err := db.queries.PurgeSentOutboxEntries(ctx, cutoff)
 	if err != nil {

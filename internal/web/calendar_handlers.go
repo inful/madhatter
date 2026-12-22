@@ -632,7 +632,9 @@ func (h *Handler) handleCalendarSubscriptionsCleanup(w http.ResponseWriter, r *h
 		}
 	}
 
-	cutoff := time.Now().AddDate(0, 0, -days)
+	// UTC: the app's day is the UTC day, and the subscription
+	// timestamps are UTC.
+	cutoff := time.Now().UTC().AddDate(0, 0, -days)
 	deleted, err := h.db.DeleteStaleSubscriptions(ctx, cutoff)
 	if err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)

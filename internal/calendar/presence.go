@@ -78,6 +78,14 @@ type presenceBuilder struct {
 	db            *database.DB
 	holidayLookup HolidayLookup
 	shuffleSeed   string
+
+	// active is the roster the request works from, read once. The
+	// snapshot is built once per day of the feed's window — 90 days
+	// for a member feed, the whole horizon for the team feed — and
+	// every one of those days used to read the same team again. The
+	// team does not change mid-request.
+	active       []database.TeamMember
+	activeLoaded bool
 }
 
 func newPresenceBuilder(db *database.DB, h HolidayLookup, seed string) *presenceBuilder {
@@ -126,9 +134,9 @@ func (b *presenceBuilder) SnapshotFor(ctx context.Context, dateStr string) (*pre
 // for the date, and the approved WFH requests for the date. Returned
 // in one call so the error returns don't add branches to Build.
 func (b *presenceBuilder) loadActiveAndFlags(ctx context.Context, dateStr string) ([]database.TeamMember, []database.LeaveRecord, []database.WFHRequest, error) {
-	active, err := b.db.GetActiveTeamMembers(ctx)
+	active, err := b.activeMembers(ctx)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("get active team members: %w", err)
+		return nil, nil, nil, err
 	}
 	leaveRecords, err := b.db.GetLeaveByDate(ctx, dateStr)
 	if err != nil {
@@ -139,6 +147,22 @@ func (b *presenceBuilder) loadActiveAndFlags(ctx context.Context, dateStr string
 		return nil, nil, nil, fmt.Errorf("get WFH requests by date: %w", err)
 	}
 	return active, leaveRecords, wfhRequests, nil
+}
+
+// activeMembers returns the active team members, reading them once
+// per request and reusing them for every day of the feed's window.
+// The team does not change while a feed is being built.
+func (b *presenceBuilder) activeMembers(ctx context.Context) ([]database.TeamMember, error) {
+	if b.activeLoaded {
+		return b.active, nil
+	}
+	active, err := b.db.GetActiveTeamMembers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("get active team members: %w", err)
+	}
+	b.active = active
+	b.activeLoaded = true
+	return active, nil
 }
 
 // splitActiveByFlags partitions active members into on-site, on-leave,

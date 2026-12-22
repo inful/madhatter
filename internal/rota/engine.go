@@ -100,8 +100,18 @@ func (w *coverWalk) reset() {
 	w.lastMemberID = ""
 }
 
-// indexFor returns the candidate slot for a cover day.
-func (w *coverWalk) indexFor(d time.Time, members []database.TeamMember) int {
+// indexFor returns the candidate slot for a cover day: the member
+// after the one who covered the last cover of the pass.
+//
+// The candidate does not depend on the order the days are walked in.
+// The rotation advances one member per cover — the rule the persisted
+// anchor follows — so a leave that is walked after a longer one takes
+// the next member of the rotation, not the member before the last
+// cover. The date delta this replaced turned the covers of an
+// overlapping leave into a walk backwards: the member who had already
+// covered came back for a second day, and the batch and the ad-hoc
+// path ended up describing different rotations for the same day.
+func (w *coverWalk) indexFor(members []database.TeamMember) int {
 	teamSize := len(members)
 	if teamSize <= 0 {
 		return 0
@@ -110,26 +120,27 @@ func (w *coverWalk) indexFor(d time.Time, members []database.TeamMember) int {
 		// First cover day of the pass: seed at index 0.
 		return 0
 	}
-	lastDate := w.lastDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
 	anchor := -1
 	if w.lastMemberID != "" {
 		anchor = memberSlot(members, w.lastMemberID)
 	}
-	switch {
-	case d.Equal(lastDate):
-		return anchorIndex(anchor, w.lastIndex, 0, teamSize)
-	case d.After(lastDate):
-		return anchorIndex(anchor, w.lastIndex, 1, teamSize)
-	default:
-		// The pass walked past this date (an overlapping leave).
-		// Walk backward defensively.
-		return anchorIndex(anchor, w.lastIndex, -1, teamSize)
-	}
+	return anchorIndex(anchor, w.lastIndex, 1, teamSize)
 }
 
 // commit records the slot and the member who covered a day.
+//
+// The anchor is the last cover day of the pass, in date order: a
+// leave that starts earlier than another is walked after it, and its
+// covers are older days. Moving the anchor back to them would make
+// every later cover derive from the gap instead of from the day that
+// was really last — and the persisted anchor, which the ad-hoc path
+// reads, refuses to move backwards for the same reason.
 func (w *coverWalk) commit(d time.Time, index int, memberID string) {
-	w.lastDate = d.UTC().Truncate(dates.HoursPerDay * time.Hour)
+	truncated := d.UTC().Truncate(dates.HoursPerDay * time.Hour)
+	if !w.lastDate.IsZero() && truncated.Before(w.lastDate) {
+		return
+	}
+	w.lastDate = truncated
 	w.lastIndex = index
 	w.lastMemberID = memberID
 }
@@ -683,12 +694,16 @@ func (e *Engine) AssignCoversForActiveLeaves(ctx context.Context) error {
 // day in the batch pass. It reads the pass's in-memory cursor, not
 // the persisted state row, so the pass is a pure function of the
 // leave set and the team.
-func (e *Engine) computeBatchRotationIndex(_ context.Context, currentDate time.Time, members []database.TeamMember) (int, error) {
+//
+// The day is not consulted: the candidate is the member after the one
+// who covered last in the pass, whatever the order the days were
+// walked in. The cursor stands where the persisted anchor stands, so
+// the two describe the same rotation.
+func (e *Engine) computeBatchRotationIndex(_ context.Context, _ time.Time, members []database.TeamMember) (int, error) {
 	if len(members) == 0 {
 		return 0, nil
 	}
-	currentDate = currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
-	return e.batchWalk.indexFor(currentDate, members), nil
+	return e.batchWalk.indexFor(members), nil
 }
 
 // commitBatchRotationState records the member who covered a day in
@@ -966,14 +981,18 @@ func (e *Engine) commitCoverRotationState(ctx context.Context, currentDate time.
 //
 // On the first call of a reassign run the in-memory state is
 // zero-valued; we seed the candidate at index 0, the same default
-// the ad-hoc path uses when the cover_rotation_state row is
-// absent.
-func (e *Engine) computeReassignRotationIndex(_ context.Context, currentDate time.Time, members []database.TeamMember) (int, error) {
+// the ad-hoc path uses when the cover_rotation_state row is absent.
+//
+// The day is not consulted: the candidate is the member after the one
+// who covered last in the run, whatever the order the days were
+// walked in. The cursor stands where the last cover day of the run
+// stands, so an overlapping leave does not walk the rotation
+// backwards.
+func (e *Engine) computeReassignRotationIndex(_ context.Context, _ time.Time, members []database.TeamMember) (int, error) {
 	if len(members) == 0 {
 		return 0, nil
 	}
-	currentDate = currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
-	return e.reassignWalk.indexFor(currentDate, members), nil
+	return e.reassignWalk.indexFor(members), nil
 }
 
 // commitReassignRotationState updates the in-memory

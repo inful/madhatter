@@ -494,8 +494,6 @@ func scheduleGenerateCommand(ctx context.Context, db *database.DB) {
 		os.Exit(1)
 	}
 
-	engine := rota.NewEngine(db)
-
 	// The holiday set decides which days are working days. Without
 	// it the engine hands out HAT duty on Christmas Eve and New
 	// Year's Day — and those rows then stick, because the fill
@@ -507,11 +505,19 @@ func scheduleGenerateCommand(ctx context.Context, db *database.DB) {
 	if err != nil {
 		log.Printf("Holiday service init failed (continuing without holidays): %v\n", err)
 		holidayService = nil
-	} else {
-		engine.SetHolidayChecker(holidayService.ShouldSkipDate)
 	}
 
-	err = engine.GenerateSchedule(ctx, startDate, endDate)
+	// The same path the web and the API use: fill the gaps, and
+	// leave the days that already have assignments alone. The bare
+	// engine walked EVERY day of the range, and on a day that
+	// already had a cover it computed the cover and recorded the
+	// rotation slot before the insert was skipped on the unique
+	// constraint — so the cover rotation advanced for days the
+	// command did not write, and the CLI filled the same gap with a
+	// different person than the server did.
+	maintenance := buildMaintenance(db, holidayCheckerFor(holidayService))
+
+	_, err = maintenance.GenerateMissingDays(ctx, startDate, endDate)
 	stopHolidayService(holidayService)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
@@ -629,7 +635,7 @@ func reassignCoversCommand(ctx context.Context, db *database.DB) {
 		holidayService = nil
 	}
 
-	maintenance := buildReassignmentMaintenance(db, holidayCheckerFor(holidayService))
+	maintenance := buildMaintenance(db, holidayCheckerFor(holidayService))
 
 	result, err := maintenance.ReassignCovers(ctx)
 	if err != nil {
@@ -658,7 +664,7 @@ func reassignCoversCommand(ctx context.Context, db *database.DB) {
 // resolve the same working days the server does, or it would
 // rewrite covers the server would not have.
 func runCoverReassignment(ctx context.Context, db *database.DB, holidayChecker func(time.Time) bool) {
-	maintenance := buildReassignmentMaintenance(db, holidayChecker)
+	maintenance := buildMaintenance(db, holidayChecker)
 
 	result, err := maintenance.ReassignCovers(ctx)
 	if err != nil {
@@ -701,12 +707,12 @@ func stopHolidayService(service *holiday.Service) {
 	}
 }
 
-// buildReassignmentMaintenance constructs a *rota.ScheduleMaintenance
-// configured to match what api.NewServer wires up for the live server:
-// holiday checker attached on the engine. The reassignment runner must
-// use the same configuration as production or it would diverge on any
-// leave that spans a holiday — a leave that the live server would skip
-// would get a cover from the cmd-side runner.
+// buildMaintenance constructs a *rota.ScheduleMaintenance configured to
+// match what api.NewServer wires up for the live server: holiday checker
+// attached on the engine. The CLI's runners must use the same
+// configuration as production or they would diverge on any leave that
+// spans a holiday — a leave that the live server would skip would get a
+// cover from the cmd-side runner.
 //
 // Note: the returned maintenance is intentionally NOT wired with a
 // notifier. The reassignment follows the same HandleLeaveChange
@@ -716,7 +722,7 @@ func stopHolidayService(service *holiday.Service) {
 // CoverAssigned events. The cmd runner is for catch-up / self-heal
 // runs that shouldn't spam the cover assignee with notifications
 // every time a deploy reconverges the rota.
-func buildReassignmentMaintenance(db *database.DB, holidayChecker func(time.Time) bool) *rota.ScheduleMaintenance {
+func buildMaintenance(db *database.DB, holidayChecker func(time.Time) bool) *rota.ScheduleMaintenance {
 	maintenance := rota.NewScheduleMaintenance(db)
 	if holidayChecker != nil {
 		maintenance.SetHolidayChecker(holidayChecker)

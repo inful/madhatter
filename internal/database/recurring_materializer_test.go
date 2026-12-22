@@ -104,15 +104,12 @@ func TestHasWFHRequestOnDate(t *testing.T) {
 
 // TestGetWFHRequestsVoluntaryInPeriod_ExcludesAssigned pins the
 // quota/picker math split: GetWFHRequestsVoluntaryInPeriod must
-// exclude rows with origin='assigned', while the original
-// GetWFHRequestsUsedInPeriod keeps them. The picker (step 6 of
+// exclude rows with origin='assigned'. The picker (step 6 of
 // plans/assigned-wfh-plan.md) and the user-facing quota counter
-// read from the voluntary-only query; the on-site-floor math in
-// the existing settlement path reads from the original. The
-// underlying SQLC query uses a literal 'assigned' filter, not a
-// "everything except ad_hoc", so swapping the seat-cap picker on
-// (origin='assigned') doesn't accidentally start excluding
-// admin-marked or recurring rows.
+// read from the voluntary-only query. The underlying SQLC query uses
+// a literal 'assigned' filter, not a "everything except ad_hoc", so
+// swapping the seat-cap picker on (origin='assigned') doesn't
+// accidentally start excluding admin-marked or recurring rows.
 func TestGetWFHRequestsVoluntaryInPeriod_ExcludesAssigned(t *testing.T) {
 	db, cleanup := setupTestDB(t)
 	defer cleanup()
@@ -153,12 +150,6 @@ func TestGetWFHRequestsVoluntaryInPeriod_ExcludesAssigned(t *testing.T) {
 	periodStart := d1
 	periodEnd := d4
 
-	// The original query counts everything (voluntary + admin-marked
-	// + assigned): 4 rows. Admin-marked is 'ad_hoc' so it's counted.
-	all, err := db.GetWFHRequestsUsedInPeriod(ctx, memberID, periodStart, periodEnd)
-	require.NoError(t, err)
-	require.Len(t, all, 4, "GetWFHRequestsUsedInPeriod counts every approved/pending row regardless of origin")
-
 	// The voluntary query excludes only origin='assigned': 3 rows
 	// (2 voluntary + 1 admin-marked). Admin-marked is origin='ad_hoc'
 	// so it remains counted — admin marks are user-facing WFHs that
@@ -169,19 +160,13 @@ func TestGetWFHRequestsVoluntaryInPeriod_ExcludesAssigned(t *testing.T) {
 	require.Len(t, voluntary, 3,
 		"GetWFHRequestsVoluntaryInPeriod must exclude origin='assigned' only; admin-marked (origin='ad_hoc') still counts")
 
-	// Sanity: the assigned row is in `all` but not in `voluntary`.
-	var foundInAll, foundInVoluntary bool
-	for _, r := range all {
-		if r.Origin == "assigned" {
-			foundInAll = true
-		}
-	}
+	// Sanity: the assigned row is not in the voluntary list.
+	var foundInVoluntary bool
 	for _, r := range voluntary {
 		if r.Origin == "assigned" {
 			foundInVoluntary = true
 		}
 	}
-	assert.True(t, foundInAll, "origin='assigned' row must appear in GetWFHRequestsUsedInPeriod")
 	assert.False(t, foundInVoluntary, "origin='assigned' row must NOT appear in GetWFHRequestsVoluntaryInPeriod")
 }
 

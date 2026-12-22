@@ -131,6 +131,36 @@ func (db *DB) UpdateLeaveStatus(ctx context.Context, leaveID, status string) err
 	return db.queries.UpdateLeaveStatus(ctx, params)
 }
 
+// leaveRecordFromSQLC converts one row into the app's leave record.
+//
+// One converter for every reader: three of the wrappers did not copy
+// source_proposal_id and filed_by, so the request that produced a
+// leave was invisible to them and the planning chart drew an approved
+// request twice — once as the request and once as the absence.
+func leaveRecordFromSQLC(l sqlc.LeaveRecord) LeaveRecord {
+	return LeaveRecord{
+		ID:               l.ID,
+		MemberID:         l.MemberID,
+		StartDate:        l.StartDate,
+		EndDate:          l.EndDate,
+		CoverMemberID:    nullString(l.CoverMemberID),
+		Status:           l.Status,
+		LeaveType:        l.LeaveType,
+		SourceProposalID: nullString(l.SourceProposalID),
+		FiledBy:          nullString(l.FiledBy),
+		CreatedAt:        l.CreatedAt.Time,
+	}
+}
+
+// nullString unwraps a nullable column: the empty string when the
+// column is NULL.
+func nullString(v sql.NullString) string {
+	if !v.Valid {
+		return ""
+	}
+	return v.String
+}
+
 func (db *DB) GetLeaveByID(ctx context.Context, leaveID string) (*LeaveRecord, error) {
 	leave, err := db.queries.GetLeaveByID(ctx, leaveID)
 	if err != nil {
@@ -140,20 +170,8 @@ func (db *DB) GetLeaveByID(ctx context.Context, leaveID string) (*LeaveRecord, e
 		return nil, err
 	}
 
-	coverMemberID := ""
-	if leave.CoverMemberID.Valid {
-		coverMemberID = leave.CoverMemberID.String
-	}
-	return &LeaveRecord{
-		ID:            leave.ID,
-		MemberID:      leave.MemberID,
-		StartDate:     leave.StartDate,
-		EndDate:       leave.EndDate,
-		CoverMemberID: coverMemberID,
-		Status:        leave.Status,
-		LeaveType:     leave.LeaveType,
-		CreatedAt:     leave.CreatedAt.Time,
-	}, nil
+	record := leaveRecordFromSQLC(leave)
+	return &record, nil
 }
 
 // GetLeaveRecords retrieves all leave records (optionally filtered by status).
@@ -174,21 +192,7 @@ func (db *DB) GetLeaveRecords(ctx context.Context, statusFilter ...string) ([]Le
 
 	result := make([]LeaveRecord, len(leaveRecords))
 	for i := range leaveRecords {
-		l := &leaveRecords[i]
-		coverMemberID := ""
-		if l.CoverMemberID.Valid {
-			coverMemberID = l.CoverMemberID.String
-		}
-		result[i] = LeaveRecord{
-			ID:            l.ID,
-			MemberID:      l.MemberID,
-			StartDate:     l.StartDate,
-			EndDate:       l.EndDate,
-			CoverMemberID: coverMemberID,
-			Status:        l.Status,
-			LeaveType:     l.LeaveType,
-			CreatedAt:     l.CreatedAt.Time,
-		}
+		result[i] = leaveRecordFromSQLC(leaveRecords[i])
 	}
 	return result, nil
 }
@@ -204,31 +208,7 @@ func (db *DB) GetLeaveRecordsByMember(ctx context.Context, memberID string) ([]L
 	}
 	result := make([]LeaveRecord, len(rows))
 	for i := range rows {
-		l := &rows[i]
-		coverMemberID := ""
-		if l.CoverMemberID.Valid {
-			coverMemberID = l.CoverMemberID.String
-		}
-		sourceProposalID := ""
-		if l.SourceProposalID.Valid {
-			sourceProposalID = l.SourceProposalID.String
-		}
-		filedBy := ""
-		if l.FiledBy.Valid {
-			filedBy = l.FiledBy.String
-		}
-		result[i] = LeaveRecord{
-			ID:               l.ID,
-			MemberID:         l.MemberID,
-			StartDate:        l.StartDate,
-			EndDate:          l.EndDate,
-			CoverMemberID:    coverMemberID,
-			Status:           l.Status,
-			LeaveType:        l.LeaveType,
-			SourceProposalID: sourceProposalID,
-			FiledBy:          filedBy,
-			CreatedAt:        l.CreatedAt.Time,
-		}
+		result[i] = leaveRecordFromSQLC(rows[i])
 	}
 	return result, nil
 }
@@ -251,21 +231,7 @@ func (db *DB) GetLeaveRecordsInRange(ctx context.Context, startDate, endDate str
 
 	result := make([]LeaveRecord, len(leaveRecords))
 	for i := range leaveRecords {
-		l := &leaveRecords[i]
-		coverMemberID := ""
-		if l.CoverMemberID.Valid {
-			coverMemberID = l.CoverMemberID.String
-		}
-		result[i] = LeaveRecord{
-			ID:            l.ID,
-			MemberID:      l.MemberID,
-			StartDate:     l.StartDate,
-			EndDate:       l.EndDate,
-			CoverMemberID: coverMemberID,
-			Status:        l.Status,
-			LeaveType:     l.LeaveType,
-			CreatedAt:     l.CreatedAt.Time,
-		}
+		result[i] = leaveRecordFromSQLC(leaveRecords[i])
 	}
 	return result, nil
 }

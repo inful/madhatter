@@ -3,11 +3,14 @@ package database
 import (
 	"context"
 	"database/sql"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
+	"github.com/inful/madhatter/migrations"
 	_ "github.com/ncruces/go-sqlite3/driver"
 	_ "github.com/ncruces/go-sqlite3/embed"
 	"github.com/stretchr/testify/assert"
@@ -756,6 +759,41 @@ func TestGetMigrationStatus_DoesNotWriteToTheDatabase(t *testing.T) {
 
 	assert.Equal(t, 0, countTables(t, db, "schema_migrations"),
 		"reading the migration status must not create the schema_migrations table")
+}
+
+// TestPendingMigrationCount_FallsBackToEmbeddedMigrations pins that
+// the "your schema is behind" note fires in a packaged release.
+//
+// The count read only the on-disk migrations/ directory. A release
+// tarball ships the binary alone — the migrations travel inside it —
+// so the count was 0, the note never printed, and the operator met
+// "sqlite3: SQL logic error: no such column: filed_by" with no
+// explanation.
+func TestPendingMigrationCount_FallsBackToEmbeddedMigrations(t *testing.T) {
+	// An empty migrations directory: the same "no migration files on
+	// disk" signal a tarball install gives.
+	t.Setenv("MIGRATIONS_PATH", t.TempDir())
+
+	dbPath := filepath.Join(t.TempDir(), "pending.db")
+	db, err := Open(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	pending, err := db.PendingMigrationCount(context.Background())
+	require.NoError(t, err)
+
+	entries, err := fs.ReadDir(migrations.FS, ".")
+	require.NoError(t, err)
+	embedded := 0
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".up.sql") {
+			embedded++
+		}
+	}
+	require.Positive(t, embedded, "the binary carries migrations")
+
+	assert.Equal(t, embedded, pending,
+		"with no migrations on disk the count must fall back to the embedded set")
 }
 
 // TestPendingMigrationCount_DoesNotWriteToTheDatabase pins the same

@@ -274,33 +274,43 @@ func (db *DB) CreateBackup(ctx context.Context) ([]byte, error) {
 // Unlike CreateBackup (which materializes the snapshot in os.TempDir and
 // returns the bytes for HTTP streaming), this writes directly to the
 // caller's path — the cheap-and-simple primitive the CLI backup command
-// uses. The destination file is overwritten on every call; VACUUM INTO
-// refuses to overwrite an existing non-SQLite file ("file is not a
-// database"), so the target is removed first when present.
+// uses. The destination file is overwritten on every call.
 //
-// The race window between Remove and VACUUM INTO is benign: an
-// attacker who places a symlink at backupPath between the two calls
-// would only be able to redirect VACUUM INTO's write, which still
-// produces a fresh SQLite snapshot at the path the caller asked for.
-// The CLI caller (running with the binary's uid) is the only one in
-// the loop.
+// The snapshot is written to a temp file next to the target and renamed
+// over it. The rename is atomic, so a failed run (a killed process, a
+// full disk) leaves the operator's last good backup in place. The old
+// behavior removed the target first and wrote the new snapshot into the
+// gap: between the two the path held nothing, and a failure took the
+// backup with it.
+//
+// The temp file sits in the target's own directory so the rename stays
+// on one filesystem — a rename across filesystems is a copy, which is
+// not atomic.
 func (db *DB) CreateBackupTo(ctx context.Context, backupPath string) error {
-	if _, err := os.Stat(backupPath); err == nil {
-		if err := os.Remove(backupPath); err != nil {
-			return fmt.Errorf("remove existing backup file: %w", err)
-		}
+	tempFile, err := os.CreateTemp(filepath.Dir(backupPath), ".madhatter-backup-*.db")
+	if err != nil {
+		return fmt.Errorf("create the temporary backup file: %w", err)
 	}
+	tempPath := tempFile.Name()
+	// VACUUM INTO refuses to write over an existing file, so the
+	// placeholder goes away first.
+	_ = tempFile.Close()
+	_ = os.Remove(tempPath)
+	defer func() { _ = os.Remove(tempPath) }()
 
-	if _, err := db.db.ExecContext(ctx, "VACUUM INTO ?", backupPath); err != nil {
+	if _, err := db.db.ExecContext(ctx, "VACUUM INTO ?", tempPath); err != nil {
 		return err
 	}
 
 	// VACUUM INTO creates the snapshot with the process umask, so it
-	// would sit in the temp directory world-readable for the length
-	// of the request — and it holds the whole database (sessions,
-	// OAuth tokens, API token hashes).
-	if err := os.Chmod(backupPath, privateFileMode); err != nil {
+	// would sit there world-readable for the length of the write — and
+	// it holds the whole database (sessions, API token hashes).
+	if err := os.Chmod(tempPath, privateFileMode); err != nil {
 		return fmt.Errorf("tighten permissions on %s: %w", backupPath, err)
+	}
+
+	if err := os.Rename(tempPath, backupPath); err != nil {
+		return fmt.Errorf("move the snapshot into place: %w", err)
 	}
 	return nil
 }

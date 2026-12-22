@@ -47,6 +47,10 @@ type Querier interface {
 	// the same YYYY-MM-DD HH:MM:SS form that datetime('now') returns, so
 	// the comparison is meaningful. Without this normalisation SQLite
 	// compares strings and 'T' > ' ' lexically, so no row would ever be due.
+	//
+	// The ORDER BY needs the same normalisation: the claim writes the
+	// timestamp through datetime('now') and the retry through the driver,
+	// and the two forms sort differently as text.
 	ClaimDueOutboxEntries(ctx context.Context, arg ClaimDueOutboxEntriesParams) ([]NotificationOutbox, error)
 	// Same datetime() normalisation as GetAPITokenByHash: with a raw
 	// string compare against CURRENT_TIMESTAMP no expired row ever

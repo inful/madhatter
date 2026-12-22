@@ -17,13 +17,17 @@ INSERT INTO notification_outbox (
 -- the same YYYY-MM-DD HH:MM:SS form that datetime('now') returns, so
 -- the comparison is meaningful. Without this normalisation SQLite
 -- compares strings and 'T' > ' ' lexically, so no row would ever be due.
+--
+-- The ORDER BY needs the same normalisation: the claim writes the
+-- timestamp through datetime('now') and the retry through the driver,
+-- and the two forms sort differently as text.
 UPDATE notification_outbox
 SET next_attempt_at = datetime('now', '+' || @lease_seconds || ' seconds')
 WHERE id IN (
     SELECT id FROM notification_outbox
     WHERE status = 'pending'
       AND datetime(next_attempt_at) <= datetime('now')
-    ORDER BY next_attempt_at
+    ORDER BY datetime(next_attempt_at)
     LIMIT @batch_limit
 )
 RETURNING id, event_kind, channel, recipient, recipient_name, subject, body, unsubscribe_url,

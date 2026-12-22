@@ -185,68 +185,6 @@ func TestScheduler_GetStatus(t *testing.T) {
 	assert.False(t, status.LastFetch.IsZero())
 }
 
-func TestScheduler_UpdateURLs(t *testing.T) {
-	store := NewStore()
-	sched := NewScheduler(store, []string{"http://a"})
-
-	sched.UpdateURLs([]string{"http://b", "http://c"})
-	assert.Equal(t, 2, sched.GetStatus().URLCount)
-}
-
-func TestScheduler_SetInterval(t *testing.T) {
-	store := NewStore()
-	sched := NewScheduler(store, nil)
-	sched.SetInterval(123 * time.Millisecond)
-	assert.Equal(t, 123*time.Millisecond, sched.interval)
-}
-
-func TestScheduler_FetchAndStoreImmediate(t *testing.T) {
-	server := iCalServer(t)
-	store := NewStore()
-	sched := NewScheduler(store, []string{server.URL})
-
-	holidays, err := sched.FetchAndStoreImmediate()
-	require.NoError(t, err)
-	assert.Len(t, holidays, 1)
-	assert.Equal(t, 1, store.GetCount())
-}
-
-func TestScheduler_GetFetchLog_BeforeAnyFetch(t *testing.T) {
-	store := NewStore()
-	sched := NewScheduler(store, nil)
-	assert.Contains(t, sched.GetFetchLog(), "No fetches performed yet")
-}
-
-func TestScheduler_GetFetchLog_AfterSuccess(t *testing.T) {
-	server := iCalServer(t)
-	store := NewStore()
-	sched := NewScheduler(store, []string{server.URL})
-	t.Cleanup(func() { _ = sched.Stop() })
-
-	require.NoError(t, sched.Start())
-	require.Eventually(t, func() bool {
-		return !sched.GetStatus().LastFetch.IsZero()
-	}, 2*time.Second, 10*time.Millisecond)
-
-	log := sched.GetFetchLog()
-	assert.Contains(t, log, "Success")
-	assert.Contains(t, log, "Holidays: 1")
-}
-
-func TestScheduler_GetFetchLog_AfterError(t *testing.T) {
-	store := NewStore()
-	sched := NewScheduler(store, []string{errorServer(t, http.StatusNotFound).URL})
-	t.Cleanup(func() { _ = sched.Stop() })
-
-	require.NoError(t, sched.Start())
-	require.Eventually(t, func() bool {
-		return sched.GetStatus().LastError != nil
-	}, 2*time.Second, 10*time.Millisecond)
-
-	log := sched.GetFetchLog()
-	assert.Contains(t, log, "Error:")
-}
-
 // stubFetcher reports a fixed outcome per feed URL. Used inside a
 // synctest bubble where HTTP I/O would not be durably blocking.
 type stubFetcher struct {

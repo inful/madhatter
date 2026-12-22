@@ -5,6 +5,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/inful/madhatter/internal/dates"
 )
 
 const (
@@ -133,13 +135,15 @@ func (s *Store) GetUpcomingHolidays(daysAhead int) []Holiday {
 
 	// The app's day is the UTC day: the holiday dates are stored as
 	// plain dates against UTC midnights, and the rota, the WFH
-	// service and the database's own date('now') all work in UTC. The
-	// local clock made today's holiday fail the comparison below: the
-	// date parses to midnight UTC, which is before any "now" on the
-	// same day, so the holiday the team is currently on was never
-	// listed as upcoming.
-	now := time.Now().UTC()
-	endDate := now.AddDate(0, 0, daysAhead)
+	// service and the database's own date('now') all work in UTC.
+	//
+	// The window starts at TODAY's UTC midnight, not at the current
+	// instant: a holiday's date is midnight UTC, which is before any
+	// "now" on that day, so comparing against the instant dropped the
+	// holiday the team is currently on — the API answered "Found 0
+	// upcoming holidays" on Christmas Day.
+	today := time.Now().UTC().Truncate(dates.HoursPerDay * time.Hour)
+	endDate := today.AddDate(0, 0, daysAhead)
 
 	var result []Holiday
 	for _, h := range s.holidays {
@@ -147,7 +151,7 @@ func (s *Store) GetUpcomingHolidays(daysAhead int) []Holiday {
 		if err != nil {
 			continue
 		}
-		if hDate.After(now) && hDate.Before(endDate) {
+		if !hDate.Before(today) && hDate.Before(endDate) {
 			result = append(result, h)
 		}
 	}

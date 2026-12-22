@@ -320,29 +320,3 @@ func (f *ICalFetcher) FetchFeeds(ctx context.Context, urls []string) []FeedResul
 
 	return results
 }
-
-// FilterHolidaysByDateRange filters holidays to include only those within the specified date range.
-func FilterHolidaysByDateRange(holidays []Holiday, startDate, endDate string) ([]Holiday, error) {
-	start, err := time.Parse("2006-01-02", startDate)
-	if err != nil {
-		return nil, fmt.Errorf("invalid start date: %w", err)
-	}
-
-	end, err := time.Parse("2006-01-02", endDate)
-	if err != nil {
-		return nil, fmt.Errorf("invalid end date: %w", err)
-	}
-
-	filtered := make([]Holiday, 0)
-	for _, h := range holidays {
-		hDate, err := time.Parse("2006-01-02", h.Date)
-		if err != nil {
-			continue
-		}
-		if (hDate.Equal(start) || hDate.After(start)) && !hDate.After(end) {
-			filtered = append(filtered, h)
-		}
-	}
-
-	return filtered, nil
-}

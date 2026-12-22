@@ -161,25 +161,6 @@ func (s *Service) ShouldSkipDate(date time.Time) bool {
 	return s.IsHoliday(dateStr)
 }
 
-// GetSkipReason returns the reason why a date should be skipped.
-func (s *Service) GetSkipReason(date time.Time) string {
-	if dates.IsWeekend(date) {
-		return "Weekend"
-	}
-
-	dateStr := date.Format("2006-01-02")
-	if holiday, exists := s.GetHoliday(dateStr); exists {
-		return fmt.Sprintf("Holiday: %s", holiday.Name)
-	}
-
-	return ""
-}
-
-// GetHolidaysForDateRange returns holidays within a date range.
-func (s *Service) GetHolidaysForDateRange(startDate, endDate string) ([]Holiday, error) {
-	return FilterHolidaysByDateRange(s.GetAllHolidays(), startDate, endDate)
-}
-
 // ServiceStatus represents the status of the holiday service.
 type ServiceStatus struct {
 	SchedulerRunning bool      `json:"scheduler_running"`

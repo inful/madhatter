@@ -84,7 +84,8 @@ func TestServer_Maintenance_TellsTheCoverColleague(t *testing.T) {
 	for start.Weekday() == time.Saturday || start.Weekday() == time.Sunday {
 		start = start.AddDate(0, 0, 1)
 	}
-	require.NoError(t, server.engine.GenerateSchedule(ctx, start, start.AddDate(0, 0, 6)))
+	_, err = server.maintenance.GenerateMissingDays(ctx, start, start.AddDate(0, 0, 6))
+	require.NoError(t, err)
 
 	rows, err := server.db.GetAssignmentsByDateRange(ctx,
 		start.Format("2006-01-02"), start.AddDate(0, 0, 6).Format("2006-01-02"))

@@ -95,3 +95,43 @@ func TestSwapAPI_AcceptPastSwap_Returns409(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, body["detail"], "passed")
 }
+
+// TestDeleteSwap_ForASwapThatIsNotThereAnswers404 pins that a stale
+// id is a 404.
+//
+// The delete is an :exec query: zero rows affected is not an error,
+// so a stale id was answered "deleted successfully" while the swap
+// was still on file.
+func TestDeleteSwap_ForASwapThatIsNotThereAnswers404(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	ctx := createTestContext(t, server)
+
+	_, err := server.handleDeleteSwap(ctx, &SwapIDInput{ID: "00000000-0000-0000-0000-000000000000"})
+	require.Error(t, err)
+	assert.Equal(t, http.StatusNotFound, statusOf(t, err),
+		"a swap that is not there must be a 404")
+}
+
+// TestSwapAPI_ResolveMemberID_DBFailureReturns500 pins that a
+// database failure while resolving the caller's member is a 500, not
+// a 403.
+//
+// The swaps had their own copy of the resolver, and it answered 403
+// for every error from the lookup -- swallowed, never logged. A dead
+// database was reported to the caller as "you are not registered as a
+// team member".
+func TestSwapAPI_ResolveMemberID_DBFailureReturns500(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	ctx := createTestContext(t, server)
+
+	require.NoError(t, server.db.Close())
+
+	_, err := server.handleListSwaps(ctx, &struct{}{})
+	require.Error(t, err)
+	assert.Equal(t, http.StatusInternalServerError, statusOf(t, err),
+		"a database failure must be a 500")
+}

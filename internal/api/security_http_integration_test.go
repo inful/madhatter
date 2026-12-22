@@ -393,11 +393,12 @@ func TestAPIAuth_AllOperations(t *testing.T) {
 	require.NoError(t, err)
 
 	// Generate schedule so leave/ICS endpoints have data.
-	require.NoError(t, server.engine.GenerateSchedule(
+	_, err = server.maintenance.GenerateMissingDays(
 		ctx,
 		time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
 		time.Date(2024, 1, 31, 0, 0, 0, 0, time.UTC),
-	))
+	)
+	require.NoError(t, err)
 
 	leaveToUpdate, err := server.db.CreateLeaveRecord(ctx, memberA, "2024-01-17", "2024-01-17", database.LeaveTypeLeave)
 	require.NoError(t, err)

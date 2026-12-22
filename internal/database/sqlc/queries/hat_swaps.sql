@@ -38,11 +38,17 @@ ORDER BY created_at DESC;
 -- whatever its age: it still needs an answer.
 --
 -- name: GetSwapsForMemberSince :many
+-- created_at is written by SQLite (CURRENT_TIMESTAMP, so
+-- "YYYY-MM-DD HH:MM:SS") while the ?from= date arrives as an RFC3339
+-- string ("YYYY-MM-DDTHH:MM:SSZ"). Compared as text, the space sorts
+-- before the "T", so a swap made on the boundary day reads as older
+-- than the boundary and drops off the page. datetime() puts both
+-- sides in the same shape.
 SELECT id, requester_assignment_id, target_assignment_id,
        requester_member_id, target_member_id, status, created_at, updated_at
 FROM hat_swaps
 WHERE (requester_member_id = ? OR target_member_id = ?)
-  AND (created_at >= ? OR (status = 'pending' AND target_member_id = ?))
+  AND (datetime(created_at) >= datetime(?) OR (status = 'pending' AND target_member_id = ?))
 ORDER BY created_at DESC;
 
 -- name: GetOpenSwapForAssignment :one

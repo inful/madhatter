@@ -390,8 +390,8 @@ const getUpcomingWFHForMember = `-- name: GetUpcomingWFHForMember :many
 SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE member_id = ?
-  AND date >= date('now')
-  AND date <= date('now', '+' || ? || ' days')
+  AND julianday(date) >= julianday(date('now'))
+  AND julianday(date) <= julianday(date('now', '+' || ? || ' days'))
   AND status = 'approved'
 ORDER BY date
 `
@@ -403,6 +403,11 @@ type GetUpcomingWFHForMemberParams struct {
 
 // The column order matches the table, so sqlc returns the shared
 // WfhRequest model instead of a row type per query.
+//
+// The bounds compare with julianday(), like GetUpcomingAssignments:
+// the driver stores a date as an RFC3339 string ("2026-12-29T00:00:00Z")
+// and a bare date ("2026-12-29") sorts before it, so a plain text
+// comparison dropped the last day of the window.
 func (q *Queries) GetUpcomingWFHForMember(ctx context.Context, arg GetUpcomingWFHForMemberParams) ([]WfhRequest, error) {
 	rows, err := q.db.QueryContext(ctx, getUpcomingWFHForMember, arg.MemberID, arg.Column2)
 	if err != nil {
@@ -671,62 +676,6 @@ ORDER BY date DESC
 // WfhRequest model instead of a row type per query.
 func (q *Queries) GetWFHRequestsByMember(ctx context.Context, memberID string) ([]WfhRequest, error) {
 	rows, err := q.db.QueryContext(ctx, getWFHRequestsByMember, memberID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []WfhRequest{}
-	for rows.Next() {
-		var i WfhRequest
-		if err := rows.Scan(
-			&i.ID,
-			&i.MemberID,
-			&i.Date,
-			&i.Status,
-			&i.IsRecurring,
-			&i.IsAdminMarked,
-			&i.Origin,
-			&i.CreatedAt,
-			&i.SettledAt,
-			&i.WithdrawnBy,
-			&i.WithdrawnAt,
-			&i.MarkedBy,
-			&i.MarkedAt,
-			&i.DenialReason,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const getWFHRequestsByMemberAndPeriod = `-- name: GetWFHRequestsByMemberAndPeriod :many
-SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
-FROM wfh_requests
-WHERE member_id = ?
-  AND julianday(date) >= julianday(?)
-  AND julianday(date) <= julianday(?)
-  AND status IN ('pending', 'approved')
-ORDER BY date ASC
-`
-
-type GetWFHRequestsByMemberAndPeriodParams struct {
-	MemberID    string      `json:"member_id"`
-	Julianday   interface{} `json:"julianday"`
-	Julianday_2 interface{} `json:"julianday_2"`
-}
-
-// The column order matches the table, so sqlc returns the shared
-// WfhRequest model instead of a row type per query.
-func (q *Queries) GetWFHRequestsByMemberAndPeriod(ctx context.Context, arg GetWFHRequestsByMemberAndPeriodParams) ([]WfhRequest, error) {
-	rows, err := q.db.QueryContext(ctx, getWFHRequestsByMemberAndPeriod, arg.MemberID, arg.Julianday, arg.Julianday_2)
 	if err != nil {
 		return nil, err
 	}

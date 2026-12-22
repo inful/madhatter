@@ -323,6 +323,13 @@ func (db *DB) AddTeamMember(ctx context.Context, name, email string, birthdate *
 	if name == "" || email == "" {
 		return "", errors.New("name and email cannot be empty")
 	}
+	// The check lives here so every write path refuses the same
+	// values: the web form and the API validate before they get
+	// here, but the OAuth sign-up (which writes the display name the
+	// identity provider gives) and the CLI's team add do not.
+	if err := RejectControlCharacters("name", name); err != nil {
+		return "", err
+	}
 
 	id := uuid.New().String()
 	var bday sql.NullTime
@@ -443,7 +450,7 @@ func (db *DB) GetUpcomingBirthdays(ctx context.Context, today time.Time, windowD
 		if !r.Birthdate.Valid {
 			continue // defensive — query already filters IS NOT NULL
 		}
-		bdayMM := leapDayMMDD(r.Birthdate.Time)
+		bdayMM := leapDayMMDD(r.Birthdate.Time, today.UTC().Year())
 		offset, ok := mmddToOffset[bdayMM]
 		if !ok {
 			continue
@@ -514,8 +521,27 @@ func (db *DB) GetActiveMembersWithBirthdates(ctx context.Context) ([]CalendarBir
 // The set is computed from today's calendar (which knows
 // whether THIS year is leap), so a member born on Feb 29 will
 // show up in the banner on Feb 28 in 2027, 2029, etc.
-func leapDayMMDD(t time.Time) string {
-	return t.Format("01-02")
+// leapDayMMDD returns the "MM-DD" form of a birthdate, moving a
+// February 29 birthday to February 28 in a year that has no
+// February 29.
+//
+// The birthday is shown on the day it falls in the CURRENT year: the
+// 29th in a leap year, the 28th in the three years out of four that
+// are not. Without the collapse a February-29 birthday matched no
+// window slot at all in a non-leap year, so the banner never appeared.
+//
+// year is the year of the window the birthday is looked for in.
+func leapDayMMDD(birthdate time.Time, year int) string {
+	if birthdate.Month() == time.February && birthdate.Day() == 29 && !isLeapYear(year) {
+		return "02-28"
+	}
+	return birthdate.Format("01-02")
+}
+
+// isLeapYear reports whether year is a leap year: every fourth year,
+// except the centuries, unless they are divisible by 400.
+func isLeapYear(year int) bool {
+	return year%4 == 0 && (year%100 != 0 || year%400 == 0)
 }
 
 func (db *DB) GetMemberByEmail(ctx context.Context, email string) (*TeamMember, error) {
@@ -531,6 +557,11 @@ func (db *DB) GetMemberByEmail(ctx context.Context, email string) (*TeamMember, 
 func (db *DB) UpdateTeamMember(ctx context.Context, id, name, email string, birthdate *time.Time) error {
 	if id == "" || name == "" || email == "" {
 		return errors.New("id, name and email cannot be empty")
+	}
+	// The same rule as the create path: a name with a control
+	// character is refused wherever it comes from.
+	if err := RejectControlCharacters("name", name); err != nil {
+		return err
 	}
 
 	var bday sql.NullTime
@@ -748,11 +779,18 @@ func (db *DB) GetAllSubscriptions(ctx context.Context) ([]CalendarSubscription, 
 
 // DeleteStaleSubscriptions deletes subscriptions that have not been used since the given cutoff time.
 // Subscriptions that have never been used are considered stale if created before the cutoff.
+//
+// The cutoff is compared with datetime() on both sides: the stored
+// timestamps are SQLite's CURRENT_TIMESTAMP format
+// ("YYYY-MM-DD HH:MM:SS") and the cutoff arrives as an RFC3339
+// string ("YYYY-MM-DDTHH:MM:SSZ"). Compared as text, the space sorts
+// before the "T", so a subscription created on the cutoff day read as
+// older than the cutoff and was deleted a day early.
 func (db *DB) DeleteStaleSubscriptions(ctx context.Context, cutoff time.Time) (int64, error) {
 	cutoffNull := sql.NullTime{Time: cutoff, Valid: true}
 	result, err := db.queries.DeleteStaleSubscriptions(ctx, sqlc.DeleteStaleSubscriptionsParams{
-		LastUsedAt: cutoffNull,
-		CreatedAt:  cutoffNull,
+		Datetime:   cutoffNull,
+		Datetime_2: cutoffNull,
 	})
 	if err != nil {
 		return 0, err

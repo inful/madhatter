@@ -20,9 +20,15 @@ SET last_used_at = CURRENT_TIMESTAMP,
 WHERE token = ?;
 
 -- name: DeleteStaleSubscriptions :execresult
+-- The timestamps are written by SQLite (CURRENT_TIMESTAMP, so
+-- "YYYY-MM-DD HH:MM:SS") while the cutoff arrives as an RFC3339
+-- string ("YYYY-MM-DDTHH:MM:SSZ"). Compared as text, the space sorts
+-- before the "T", so a row created on the cutoff day reads as older
+-- than the cutoff and is deleted a day early. datetime() puts both
+-- sides in the same shape.
 DELETE FROM calendar_subscriptions
-WHERE last_used_at < ?
-   OR (last_used_at IS NULL AND created_at < ?);
+WHERE datetime(last_used_at) < datetime(?)
+   OR (last_used_at IS NULL AND datetime(created_at) < datetime(?));
 
 -- name: GetAllSubscriptions :many
 SELECT id, member_id, token, created_at, last_used_at, last_used_rota_at, last_used_meetings_at

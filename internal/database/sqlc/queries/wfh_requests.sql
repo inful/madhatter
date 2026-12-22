@@ -21,11 +21,16 @@ WHERE member_id = ? AND julianday(date) = julianday(?);
 -- name: GetUpcomingWFHForMember :many
 -- The column order matches the table, so sqlc returns the shared
 -- WfhRequest model instead of a row type per query.
+--
+-- The bounds compare with julianday(), like GetUpcomingAssignments:
+-- the driver stores a date as an RFC3339 string ("2026-12-29T00:00:00Z")
+-- and a bare date ("2026-12-29") sorts before it, so a plain text
+-- comparison dropped the last day of the window.
 SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
 FROM wfh_requests
 WHERE member_id = ?
-  AND date >= date('now')
-  AND date <= date('now', '+' || ? || ' days')
+  AND julianday(date) >= julianday(date('now'))
+  AND julianday(date) <= julianday(date('now', '+' || ? || ' days'))
   AND status = 'approved'
 ORDER BY date;
 
@@ -124,17 +129,6 @@ WHERE julianday(date) >= julianday(?)
   AND status IN ('pending', 'approved')
   AND origin != 'assigned'
 GROUP BY member_id;
-
--- name: GetWFHRequestsByMemberAndPeriod :many
--- The column order matches the table, so sqlc returns the shared
--- WfhRequest model instead of a row type per query.
-SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, created_at, settled_at, withdrawn_by, withdrawn_at, marked_by, marked_at, denial_reason
-FROM wfh_requests
-WHERE member_id = ?
-  AND julianday(date) >= julianday(?)
-  AND julianday(date) <= julianday(?)
-  AND status IN ('pending', 'approved')
-ORDER BY date ASC;
 
 -- name: GetPendingWFHRequestsForSettlement :many
 -- The column order matches the table, so sqlc returns the shared

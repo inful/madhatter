@@ -335,18 +335,6 @@ func (q *Queries) GetFutureAssignmentsForMember(ctx context.Context, memberID st
 	return items, nil
 }
 
-const getLatestAssignmentDate = `-- name: GetLatestAssignmentDate :one
-SELECT MAX(date) AS max_date
-FROM rota_assignments
-`
-
-func (q *Queries) GetLatestAssignmentDate(ctx context.Context) (interface{}, error) {
-	row := q.db.QueryRowContext(ctx, getLatestAssignmentDate)
-	var max_date interface{}
-	err := row.Scan(&max_date)
-	return max_date, err
-}
-
 const getUpcomingAssignments = `-- name: GetUpcomingAssignments :many
 SELECT id, date, member_id, is_cover, original_assignment_id, is_swapped
 FROM rota_assignments

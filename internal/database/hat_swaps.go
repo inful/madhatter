@@ -272,7 +272,7 @@ func (db *DB) GetSwapsForMemberSince(ctx context.Context, memberID, since string
 	rows, err := db.queries.GetSwapsForMemberSince(ctx, sqlc.GetSwapsForMemberSinceParams{
 		RequesterMemberID: memberID,
 		TargetMemberID:    memberID,
-		CreatedAt:         sql.NullTime{Time: sinceTime, Valid: true},
+		Datetime:          sql.NullTime{Time: sinceTime, Valid: true},
 		TargetMemberID_2:  memberID,
 	})
 	if err != nil {

@@ -299,7 +299,7 @@ go test ./internal/database -v
 The system supports a development mode with fake OAuth authentication:
 
 - **CLI Flag**: `--development` or `--development=true`
-- **Command**: `./support-rota serve --port 8080 --development`
+- **Command**: `./support-rota serve 8080 --development`
 - **Features**: Bypasses full OAuth setup, uses fake provider
 - **Web Interface**: Special development login page at `/login`
 - **Auto-login**: Creates admin user automatically
@@ -440,10 +440,10 @@ go test ./internal/database -v
 ### Development
 ```bash
 # Development mode (no OAuth required)
-./support-rota serve --port 8080 --development
+./support-rota serve 8080 --development
 
 # Production mode
-./support-rota serve --port 8080
+./support-rota serve 8080
 ```
 
 ### Migrations

@@ -176,7 +176,10 @@ func (h *Handler) isBusinessDay(date time.Time) bool {
 }
 
 func (h *Handler) getUpcomingPresence(ctx context.Context) ([]presenceDay, error) {
-	return h.getUpcomingPresenceFrom(ctx, time.Now())
+	// UTC: the app's day is the UTC day. The server's local time
+	// would start the matrix on tomorrow's date in the hour before
+	// midnight UTC on a server east of Greenwich.
+	return h.getUpcomingPresenceFrom(ctx, time.Now().UTC())
 }
 
 // getAssignedMember picks the assigned member and swap status for a
@@ -318,6 +321,11 @@ func isoDate(raw string) string {
 //
 //nolint:cyclop // Presence assembly coordinates assignment, leave, and WFH sources.
 func (h *Handler) getUpcomingPresenceFrom(ctx context.Context, start time.Time) ([]presenceDay, error) {
+	// UTC: the app's day is the UTC day. The start is normalized here
+	// so the days below are the UTC days whoever called: a start
+	// carrying a local zone would otherwise shift every column.
+	start = start.UTC()
+
 	members, err := h.db.GetActiveTeamMembers(ctx)
 	if err != nil {
 		return nil, err

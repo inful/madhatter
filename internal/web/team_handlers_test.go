@@ -133,41 +133,41 @@ func withAdminContext(req *http.Request, userID string) *http.Request {
 }
 
 // ---------------------------------------------------------------------------
-// validateTeamMemberInput
+// ValidateTeamMemberInput
 // ---------------------------------------------------------------------------
 
 func TestValidateTeamMemberInput_RejectsEmptyName(t *testing.T) {
-	err := validateTeamMemberInput("", "alice@example.com")
+	err := ValidateTeamMemberInput("", "alice@example.com")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "name cannot be empty")
 }
 
 func TestValidateTeamMemberInput_RejectsEmptyEmail(t *testing.T) {
-	err := validateTeamMemberInput("Alice", "")
+	err := ValidateTeamMemberInput("Alice", "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "email cannot be empty")
 }
 
 func TestValidateTeamMemberInput_RejectsLongName(t *testing.T) {
-	err := validateTeamMemberInput(strings.Repeat("x", 256), "alice@example.com")
+	err := ValidateTeamMemberInput(strings.Repeat("x", 256), "alice@example.com")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "name is too long")
 }
 
 func TestValidateTeamMemberInput_RejectsLongEmail(t *testing.T) {
-	err := validateTeamMemberInput("Alice", strings.Repeat("x", 256)+"@example.com")
+	err := ValidateTeamMemberInput("Alice", strings.Repeat("x", 256)+"@example.com")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "email is too long")
 }
 
 func TestValidateTeamMemberInput_RejectsInvalidEmailFormat(t *testing.T) {
-	err := validateTeamMemberInput("Alice", "not-an-email")
+	err := ValidateTeamMemberInput("Alice", "not-an-email")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid email format")
 }
 
 func TestValidateTeamMemberInput_AcceptsValidInput(t *testing.T) {
-	err := validateTeamMemberInput("Alice", "alice@example.com")
+	err := ValidateTeamMemberInput("Alice", "alice@example.com")
 	require.NoError(t, err)
 }
 
@@ -342,29 +342,6 @@ func TestHandleTeam_Get_DevelopmentModeSyncsTeamMembersToApplicationUsers(t *tes
 	assert.Equal(t, "Dev Member", users[0].Name)
 	assert.Equal(t, "fake", users[0].Provider)
 	assert.False(t, auth.IsAdmin(users[0].IsAdmin))
-}
-
-func TestHandleTeam_Post_DelegatesToHandleTeamPost(t *testing.T) {
-	db, err := database.New(":memory:")
-	require.NoError(t, err)
-	defer func() { _ = db.Close() }()
-
-	h, err := NewHandler(db, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
-	require.NoError(t, err)
-
-	form := url.Values{}
-	form.Set("name", "Bob")
-	form.Set("email", "bob@example.com")
-
-	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/team", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req = withUser(req, "admin@example.com", "Admin", true)
-	w := httptest.NewRecorder()
-
-	h.handleTeam(w, req)
-
-	assert.Equal(t, http.StatusSeeOther, w.Code)
-	assert.True(t, strings.HasPrefix(w.Header().Get("Location"), "/team"), "redirect must land on /team, got %q", w.Header().Get("Location"))
 }
 
 // ---------------------------------------------------------------------------

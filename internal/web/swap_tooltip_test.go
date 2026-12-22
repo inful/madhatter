@@ -24,7 +24,8 @@ func TestGetUpcomingPresenceFrom_ShowsSwapBadgeOnBothDays(t *testing.T) {
 	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
 
-	start := testutil.NextBusinessDay(time.Now().AddDate(0, 0, 7))
+	// UTC: the presence list's days are the UTC days.
+	start := testutil.NextBusinessDay(time.Now().UTC().AddDate(0, 0, 7))
 	next := testutil.NextBusinessDay(start.AddDate(0, 0, 1))
 
 	aliceAssignmentID, err := db.CreateRotaAssignment(ctx, start.Format("2006-01-02"), aliceID, false, nil)

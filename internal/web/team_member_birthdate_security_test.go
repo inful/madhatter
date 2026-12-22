@@ -60,7 +60,7 @@ func TestHandleTeamPost_Birthdate_RawHTTPRejectsMissingSession(t *testing.T) {
 	body := "name=Alice&[email protected]&birthdate=1990-05-15"
 	req := rawPost("/team", body)
 	rr := httptest.NewRecorder()
-	h.handleTeam(rr, req)
+	h.handleTeamPost(rr, req)
 
 	require.Equal(t, http.StatusUnauthorized, rr.Code,
 		"a /team POST with no session must be rejected with 401; body=%s", rr.Body.String())
@@ -123,7 +123,7 @@ func TestHandleTeamPost_Birthdate_ValidDateAccepted(t *testing.T) {
 	req := rawPost("/team", form.Encode())
 	req = withUser(req, "[email protected]", "Admin", true)
 	rr := httptest.NewRecorder()
-	h.handleTeam(rr, req)
+	h.handleTeamPost(rr, req)
 
 	require.True(t, rr.Code == http.StatusOK || rr.Code == http.StatusSeeOther,
 		"admin POST with valid birthdate must succeed; got %d, body=%s",
@@ -151,7 +151,7 @@ func TestHandleTeamPost_Birthdate_MissingFieldAccepted(t *testing.T) {
 	req := rawPost("/team", form.Encode())
 	req = withUser(req, "[email protected]", "Admin", true)
 	rr := httptest.NewRecorder()
-	h.handleTeam(rr, req)
+	h.handleTeamPost(rr, req)
 
 	require.True(t, rr.Code == http.StatusOK || rr.Code == http.StatusSeeOther,
 		"admin POST without birthdate must succeed; got %d, body=%s",
@@ -176,7 +176,7 @@ func TestHandleTeamPost_Birthdate_FutureDateRejected(t *testing.T) {
 	req := rawPost("/team", form.Encode())
 	req = withUser(req, "[email protected]", "Admin", true)
 	rr := httptest.NewRecorder()
-	h.handleTeam(rr, req)
+	h.handleTeamPost(rr, req)
 
 	require.Equal(t, http.StatusBadRequest, rr.Code,
 		"a future birthdate must be rejected with 400; body=%s", rr.Body.String())
@@ -199,7 +199,7 @@ func TestHandleTeamPost_Birthdate_Pre1900Rejected(t *testing.T) {
 	req := rawPost("/team", form.Encode())
 	req = withUser(req, "[email protected]", "Admin", true)
 	rr := httptest.NewRecorder()
-	h.handleTeam(rr, req)
+	h.handleTeamPost(rr, req)
 
 	require.Equal(t, http.StatusBadRequest, rr.Code,
 		"a pre-1900 birthdate must be rejected with 400; body=%s", rr.Body.String())
@@ -232,7 +232,7 @@ func TestHandleTeamPost_Birthdate_MalformedDateRejected(t *testing.T) {
 			req := rawPost("/team", form.Encode())
 			req = withUser(req, "[email protected]", "Admin", true)
 			rr := httptest.NewRecorder()
-			h.handleTeam(rr, req)
+			h.handleTeamPost(rr, req)
 
 			require.Equal(t, http.StatusBadRequest, rr.Code,
 				"malformed birthdate %q must be rejected with 400", raw)

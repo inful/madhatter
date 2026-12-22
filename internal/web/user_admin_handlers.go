@@ -136,7 +136,10 @@ func (h *Handler) denyPendingUser(ctx context.Context, user sqlc.User) error {
 	// GetMemberByEmail is best-effort; an absent member row is not
 	// an error.
 	if member, err := h.db.GetMemberByEmail(ctx, user.Email); err == nil && member != nil {
-		_ = h.db.GetQueries().DeactivateTeamMember(ctx, member.ID)
+		if deactivateErr := h.db.GetQueries().DeactivateTeamMember(ctx, member.ID); deactivateErr != nil {
+			slog.Error("failed to deactivate the user's team member",
+				"user_id", user.ID, "member_id", member.ID, "error", deactivateErr)
+		}
 	}
 
 	return nil
@@ -179,9 +182,14 @@ func (h *Handler) handleUserDeactivate(w http.ResponseWriter, r *http.Request) {
 	_ = deactivated
 
 	// Also deactivate the team member so they don't show up on
-	// the active schedule. Best-effort.
+	// the active schedule. Best-effort, but the failure is logged:
+	// a member left on the rota after their login was deactivated is
+	// exactly what an operator needs to see.
 	if member, err := h.db.GetMemberByEmail(ctx, user.Email); err == nil && member != nil {
-		_ = h.db.GetQueries().DeactivateTeamMember(ctx, member.ID)
+		if deactivateErr := h.db.GetQueries().DeactivateTeamMember(ctx, member.ID); deactivateErr != nil {
+			slog.Error("failed to deactivate the user's team member",
+				"user_id", userID, "member_id", member.ID, "error", deactivateErr)
+		}
 	}
 
 	http.Redirect(w, r, "/team", http.StatusSeeOther)
@@ -216,9 +224,12 @@ func (h *Handler) handleUserReactivate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Reactivate the team member too so they reappear on the
-	// schedule. Best-effort.
+	// schedule. Best-effort, but the failure is logged.
 	if member, err := h.db.GetMemberByEmail(ctx, user.Email); err == nil && member != nil {
-		_ = h.db.GetQueries().ActivateTeamMember(ctx, member.ID)
+		if activateErr := h.db.GetQueries().ActivateTeamMember(ctx, member.ID); activateErr != nil {
+			slog.Error("failed to reactivate the user's team member",
+				"user_id", userID, "member_id", member.ID, "error", activateErr)
+		}
 	}
 
 	http.Redirect(w, r, "/team", http.StatusSeeOther)

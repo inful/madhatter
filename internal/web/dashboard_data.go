@@ -189,9 +189,19 @@ func (h *Handler) loadCurrentUserPresenceStatus(ctx context.Context, data map[st
 	// surface a flash banner, but a constrained picker avoids the
 	// round trip. Rows from system-assigned origins are excluded
 	// for the same reason as CanSignalOnSiteToday.
-	h.loadSignalOnSiteOptions(ctx, data, member.ID, today)
+	//
+	// The member's WFH rows are fetched once here and handed to both
+	// consumers below: the on-site override buttons and the "next WFH
+	// day" read the same rows, and the dashboard used to ask the
+	// database for them twice.
+	wfhRows, wfhRowsErr := h.db.GetWFHRequestsByMember(ctx, member.ID)
+	if wfhRowsErr != nil {
+		wfhRows = nil
+	}
 
-	h.loadCurrentUserUpcomingDates(ctx, data, member.ID, today, leaveDates)
+	h.loadSignalOnSiteOptions(data, today, wfhRows)
+
+	h.loadCurrentUserUpcomingDates(ctx, data, member.ID, today, leaveDates, wfhRows)
 
 	if _, onLeave := leaveDates[today]; onLeave {
 		data["CurrentUserPresenceStatus"] = currentUserStatusOnLeave
@@ -286,7 +296,7 @@ func (h *Handler) buildUserLeaveDates(ctx context.Context, memberID, today strin
 // leave" fields used in the dashboard's right-rail summary card.
 //
 //nolint:cyclop // Upcoming date resolution combines multiple domain queries.
-func (h *Handler) loadCurrentUserUpcomingDates(ctx context.Context, data map[string]any, memberID, today string, leaveDates map[string]struct{}) {
+func (h *Handler) loadCurrentUserUpcomingDates(ctx context.Context, data map[string]any, memberID, today string, leaveDates map[string]struct{}, wfhRows []database.WFHRequest) {
 	futureAssignments, err := h.db.GetFutureAssignmentsForMember(ctx, memberID)
 	if err == nil {
 		for i := range futureAssignments {
@@ -298,24 +308,21 @@ func (h *Handler) loadCurrentUserUpcomingDates(ctx context.Context, data map[str
 		}
 	}
 
-	wfhRequests, err := h.db.GetWFHRequestsByMember(ctx, memberID)
-	if err == nil {
-		nextWFHDay := ""
-		for i := range wfhRequests {
-			if wfhRequests[i].Date < today {
-				continue
-			}
-			if wfhRequests[i].Status != database.WFHStatusPending && wfhRequests[i].Status != database.WFHStatusApproved {
-				continue
-			}
-			if nextWFHDay == "" || wfhRequests[i].Date < nextWFHDay {
-				nextWFHDay = wfhRequests[i].Date
-			}
+	nextWFHDay := ""
+	for i := range wfhRows {
+		if wfhRows[i].Date < today {
+			continue
 		}
+		if wfhRows[i].Status != database.WFHStatusPending && wfhRows[i].Status != database.WFHStatusApproved {
+			continue
+		}
+		if nextWFHDay == "" || wfhRows[i].Date < nextWFHDay {
+			nextWFHDay = wfhRows[i].Date
+		}
+	}
 
-		if nextWFHDay != "" {
-			data["CurrentUserNextWFHDay"] = nextWFHDay
-		}
+	if nextWFHDay != "" {
+		data["CurrentUserNextWFHDay"] = nextWFHDay
 	}
 
 	if len(leaveDates) > 0 {
@@ -352,12 +359,10 @@ func (h *Handler) loadCurrentUserUpcomingDates(ctx context.Context, data map[str
 // internal/wfh/service.go SignalOnSiteToday for the rejection
 // reason; the dashboard's exclusion keeps the click affordance
 // honest about what the user can do.
-func (h *Handler) loadSignalOnSiteOptions(ctx context.Context, data map[string]any, memberID, today string) {
-	rows, err := h.db.GetWFHRequestsByMember(ctx, memberID)
-	if err != nil {
-		return
-	}
-
+//
+// The rows are the member's WFH rows, fetched once by the caller and
+// shared with the "next WFH day" lookup.
+func (h *Handler) loadSignalOnSiteOptions(data map[string]any, today string, rows []database.WFHRequest) {
 	cutoff := time.Now().UTC().AddDate(0, 0, signalOnSiteFutureWindowDays).Format("2006-01-02")
 	futureOptions := make([]signalOnSiteFutureOption, 0, len(rows))
 	for i := range rows {
@@ -849,13 +854,7 @@ func (h *Handler) wfhFloor(ctx context.Context) int {
 	if err != nil {
 		return 0
 	}
-	pool := 0
-	for i := range members {
-		if !members[i].IsPermanentWFH {
-			pool++
-		}
-	}
-	return h.wfhService.MinOnsiteCount(pool)
+	return h.wfhService.MinOnsiteCount(onSitePoolSize(members))
 }
 
 // loadChairsData populates today's "on-site headcount vs. seat cap"

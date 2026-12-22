@@ -63,7 +63,7 @@ func (h *Handler) handleTeamPost(w http.ResponseWriter, r *http.Request) {
 	// Validate at handler level so an admin typing an env-var
 	// name (or any other non-address) into the email field gets
 	// immediate feedback, not a 30-minute outbox retry loop.
-	if err := validateTeamMemberInput(name, email); err != nil {
+	if err := ValidateTeamMemberInput(name, email); err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
 		return
 	}
@@ -126,11 +126,6 @@ func (h *Handler) handleTeam(w http.ResponseWriter, r *http.Request) {
 	// The name filter. The rota list is a wall of forms, so finding
 	// one person meant scrolling the page.
 	nameFilter := strings.TrimSpace(r.URL.Query().Get("name"))
-
-	if r.Method == http.MethodPost {
-		h.handleTeamPost(w, r)
-		return
-	}
 
 	members, err := h.db.GetActiveTeamMembers(ctx)
 	if err != nil {
@@ -290,8 +285,13 @@ func (h *Handler) syncDevelopmentUsersWithTeamMembers(ctx context.Context, membe
 	return nil
 }
 
-// validateTeamMemberInput validates name and email inputs.
-func validateTeamMemberInput(name, email string) error {
+// ValidateTeamMemberInput validates name and email inputs.
+//
+// Exported so the API can use the same rules: the API had its own,
+// looser copy that checked only the control characters, so an empty
+// name reached the database layer and an unparseable email was
+// stored. One validator, one answer.
+func ValidateTeamMemberInput(name, email string) error {
 	if name == "" {
 		return errors.New("name cannot be empty")
 	}
@@ -397,7 +397,7 @@ func (h *Handler) handleTeamMemberEdit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Validate input at handler level.
-	if err := validateTeamMemberInput(name, email); err != nil {
+	if err := ValidateTeamMemberInput(name, email); err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
 		return
 	}

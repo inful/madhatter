@@ -153,7 +153,7 @@ func (h *Handler) newGuidanceContext(ctx context.Context, start, end time.Time) 
 		leaves:    leaves,
 		wfh:       wfhRows,
 		proposals: proposals,
-		floor:     h.minOnsiteCount(len(members)),
+		floor:     h.minOnsiteCount(members),
 		states:    make(map[string]leaveDayStates),
 	}, nil
 }
@@ -270,11 +270,32 @@ func (h *Handler) guidanceRangeWithinBounds(start, end time.Time) error {
 // minOnsiteCount returns the minimum on-site headcount the team keeps.
 // It comes from the WFH service's own floor configuration, so the
 // leave guidance and the WFH settlement always agree.
-func (h *Handler) minOnsiteCount(totalActive int) int {
+//
+// The floor is computed on the ON-SITE POOL: the active members minus
+// the ones who never come on site. The seat-cap picker and the
+// dashboard count that pool, so counting the whole headcount here
+// would demand more people in the room than the office is allowed to
+// hold — a day the cap permits would be painted red as below floor.
+func (h *Handler) minOnsiteCount(members []database.TeamMember) int {
 	if h.wfhService == nil {
 		return 1
 	}
-	return h.wfhService.MinOnsiteCount(totalActive)
+	return h.wfhService.MinOnsiteCount(onSitePoolSize(members))
+}
+
+// onSitePoolSize returns the number of members who could be in the
+// office: the active team minus the ones who never come on site.
+//
+// One place counts the pool, so the guidance's floor and the
+// dashboard's floor band cannot drift apart.
+func onSitePoolSize(members []database.TeamMember) int {
+	pool := 0
+	for i := range members {
+		if !members[i].IsPermanentWFH {
+			pool++
+		}
+	}
+	return pool
 }
 
 // isNonBusinessDay reports whether a date is a weekend or a public

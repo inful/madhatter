@@ -67,7 +67,6 @@ type Server struct {
 	router         *chi.Mux
 	api            huma.API
 	db             *database.DB
-	engine         *rota.Engine
 	maintenance    *rota.ScheduleMaintenance
 	authManager    *auth.AuthManager
 	authMiddleware *auth.Middleware
@@ -153,12 +152,6 @@ func NewServer(db *database.DB, development bool) (*Server, error) {
 		db.SetHolidayChecker(holidayService.ShouldSkipDate)
 	}
 
-	// Create engine and set holiday checker
-	engine := rota.NewEngine(db)
-	if holidayService != nil {
-		engine.SetHolidayChecker(holidayService.ShouldSkipDate)
-	}
-
 	// One maintenance service for the server's lifetime. It owns the
 	// engine, and with it the rotation cursor and the lock that
 	// serializes the cover passes: a fresh service per request would
@@ -171,7 +164,6 @@ func NewServer(db *database.DB, development bool) (*Server, error) {
 	s := &Server{
 		router:         router,
 		db:             db,
-		engine:         engine,
 		maintenance:    maintenance,
 		authManager:    authManager,
 		authMiddleware: authMiddleware,

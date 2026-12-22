@@ -62,7 +62,13 @@ func (h *Handler) handleWFHList(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			if _, mErr := h.wfhService.EnsureRecurringMaterializedForMember(ctx, memberID, start, end); mErr != nil {
 				// Non-fatal: the user sees a slightly stale list.
-				data["Error"] = "Failed to materialize recurring WFH days: " + mErr.Error()
+				// The cause goes to the log; the page carries a
+				// fixed message, because the raw error would put
+				// the database's own words on the screen
+				// ("database is locked (5) (SQLITE_BUSY)").
+				slog.ErrorContext(ctx, "failed to materialize recurring WFH days",
+					"member", memberID, "error", mErr)
+				data["Error"] = "Some recurring WFH days could not be prepared — the list may be incomplete."
 			}
 		}
 	}

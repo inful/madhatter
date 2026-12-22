@@ -82,7 +82,8 @@ func TestGetUpcomingPresenceFrom_ShowsSwapBadgeForSwappedAssignment(t *testing.T
 	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	require.NoError(t, err)
 
-	start := testutil.NextBusinessDay(time.Now().AddDate(0, 0, 7))
+	// UTC: the presence list's days are the UTC days.
+	start := testutil.NextBusinessDay(time.Now().UTC().AddDate(0, 0, 7))
 	next := testutil.NextBusinessDay(start.AddDate(0, 0, 1))
 
 	aliceAssignmentID, err := db.CreateRotaAssignment(ctx, start.Format("2006-01-02"), aliceID, false, nil)
@@ -141,6 +142,38 @@ func TestLoadCurrentUserPresenceStatus_SetsHatDayAndLeave(t *testing.T) {
 	assert.Equal(t, tomorrow, data["CurrentUserNextHATDay"])
 	assert.Equal(t, tomorrow, data["CurrentUserNextWFHDay"])
 	assert.Equal(t, today, data["CurrentUserNextLeaveDay"])
+}
+
+// TestLoadCurrentUserPresenceStatus_SharesTheWFHRows pins that the
+// dashboard's two WFH consumers read the same rows: the on-site
+// override buttons and the "next WFH day" both come from the
+// member's WFH rows, which the loader fetches once and hands down.
+func TestLoadCurrentUserPresenceStatus_SharesTheWFHRows(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupPresenceTestDB(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	// The row is inserted directly: the create helper refuses
+	// weekends, and today must be the row's date for the on-site
+	// button to show.
+	today := time.Now().UTC().Format("2006-01-02")
+	_, err = db.ExecContext(ctx,
+		`INSERT INTO wfh_requests (id, member_id, date, status, origin, is_recurring) VALUES (?, ?, ?, 'approved', 'ad_hoc', 0)`,
+		"wfh-today", aliceID, today)
+	require.NoError(t, err)
+
+	handler := &Handler{db: db}
+	data := map[string]any{}
+
+	handler.loadCurrentUserPresenceStatus(ctx, data, "alice@example.com")
+
+	assert.Equal(t, true, data["CanSignalOnSiteToday"],
+		"the on-site button must see the member's approved row today")
+	assert.Equal(t, today, data["CurrentUserNextWFHDay"],
+		"the next-WFH-day lookup must see the same row")
 }
 
 func TestLoadCurrentUserPresenceStatus_CoverDutyIsNextHAT(t *testing.T) {

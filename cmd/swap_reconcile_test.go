@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"context"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -209,4 +211,40 @@ func TestRunSwapReconcile_AllBulk(t *testing.T) {
 	}
 
 	_ = swapID2
+}
+
+// TestSwapReconcile_FailedSwapExitsNonZero pins the exit code of the
+// swap reconcile command.
+//
+// The bulk walk reports a swap it could not repair as an ERROR line
+// and still exits 0, so a cron job that repairs the historical drift
+// reported success while a swap was left unrepaired.
+func TestSwapReconcile_FailedSwapExitsNonZero(t *testing.T) {
+	bin := buildCLI(t)
+
+	db := setupSwapTestDB(t)
+	//nolint:dogsled // only the swap ID matters here; the rest of the fixture is not asserted on.
+	_, _, swapID, _, _ := seedDriftedSwap(t, db)
+
+	// The repair write fails, so the swap cannot be reconciled.
+	_, err := db.ExecContext(context.Background(), `
+		CREATE TRIGGER block_assignment_update BEFORE UPDATE ON rota_assignments
+		BEGIN
+			SELECT RAISE(ABORT, 'assignment update blocked by the test');
+		END;
+	`)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+
+	//nolint:gosec // G204: the arguments are literals and the path is a test-owned temp dir.
+	cmd := exec.CommandContext(t.Context(), bin, "swap", "reconcile", "--all", "--apply")
+	cmd.Env = append(os.Environ(), "DATABASE_PATH="+db.Path())
+	out, err := cmd.CombinedOutput()
+
+	require.Error(t, err, "the command must fail; output: %s", out)
+	var exitErr *exec.ExitError
+	require.ErrorAs(t, err, &exitErr)
+	assert.NotZero(t, exitErr.ExitCode(), "the command must exit non-zero; output: %s", out)
+	assert.Contains(t, string(out), swapID,
+		"the failure must name the swap that could not be repaired; output: %s", out)
 }

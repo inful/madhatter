@@ -1,19 +1,14 @@
 package web
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
 )
 
-// pendingLeaveCountKey is the context key for the number of leave
-// requests waiting for a decision.
-type pendingLeaveCountKey struct{}
-
 // pendingLeaveCountMiddleware counts the leave requests that are
-// waiting for a decision and puts the count in the request context,
+// waiting for a decision and hands the count to the template layer,
 // so the menu can show it next to the "Approve Leave" entry.
 //
 // The count is the size of the approval queue, so every admin sees
@@ -40,8 +35,6 @@ func pendingLeaveCountMiddleware(db *database.DB) func(http.Handler) http.Handle
 				next.ServeHTTP(w, r)
 				return
 			}
-			ctx = context.WithValue(ctx, pendingLeaveCountKey{}, int(count))
-			r = r.WithContext(ctx)
 			// The template layer reads the count from the writer the
 			// middleware carries, so the count has to travel there.
 			if rw, ok := w.(*requestWriter); ok {

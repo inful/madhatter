@@ -66,9 +66,14 @@ func wfhDomainToHumaError(ctx context.Context, err error) error {
 	return huma.NewError(info.Status, info.Message)
 }
 
-// resolveWFHMemberID resolves the team member ID for the logged-in user; returns
-// the empty string when the user is not a team member.
-func (s *Server) resolveWFHMemberID(ctx context.Context) (string, error) {
+// resolveMemberID resolves the team member ID for the logged-in user;
+// returns the empty string when the user is not a team member.
+//
+// One copy for the whole API: the swaps and the calendar used to have
+// their own, and theirs answered 403 for every error from the lookup
+// — swallowed, never logged — so a dead database was reported to the
+// caller as "you are not registered as a team member".
+func (s *Server) resolveMemberID(ctx context.Context) (string, error) {
 	user, ok := auth.GetUserFromContext(ctx)
 	if !ok {
 		return "", huma.Error401Unauthorized("Authentication required")
@@ -112,7 +117,7 @@ func (s *Server) handleReportWFHToday(ctx context.Context, _ *struct{}) (*WFHReq
 		return nil, huma.Error503ServiceUnavailable("Authentication not available")
 	}
 
-	memberID, err := s.resolveWFHMemberID(ctx)
+	memberID, err := s.resolveMemberID(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +152,7 @@ func (s *Server) handleRequestWFH(ctx context.Context, input *CreateWFHInput) (*
 		return nil, wfhDomainToHumaError(ctx, database.ErrWFHDisabled)
 	}
 
-	memberID, err := s.resolveWFHMemberID(ctx)
+	memberID, err := s.resolveMemberID(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +200,7 @@ func (s *Server) handleListWFH(ctx context.Context, _ *struct{}) (*ListWFHOutput
 	if auth.IsAdminSession(user) {
 		requests, err = s.db.GetAllWFHRequests(ctx)
 	} else {
-		memberID, resolveErr := s.resolveWFHMemberID(ctx)
+		memberID, resolveErr := s.resolveMemberID(ctx)
 		if resolveErr != nil {
 			return nil, resolveErr
 		}
@@ -225,7 +230,7 @@ func (s *Server) handleCancelWFH(ctx context.Context, input *WFHIDInput) (*WFHMe
 		return nil, huma.Error503ServiceUnavailable("Authentication not available")
 	}
 
-	memberID, err := s.resolveWFHMemberID(ctx)
+	memberID, err := s.resolveMemberID(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -273,6 +278,15 @@ func (s *Server) handleSettleWFH(ctx context.Context, _ *struct{}) (*WFHSettleOu
 	if !ok {
 		return nil, huma.Error401Unauthorized("Authentication required")
 	}
+
+	// The published spec says sessionAuth for this endpoint and
+	// nothing else, so the server has to agree: a bearer token that
+	// leaked must not be able to settle the queue. The three token
+	// endpoints enforce the same rule.
+	if err := requireSessionAuth(ctx); err != nil {
+		return nil, err
+	}
+
 	if !auth.IsAdminSession(user) {
 		return nil, huma.Error403Forbidden("Admin access required")
 	}
@@ -296,7 +310,7 @@ func (s *Server) handleWFHQuota(ctx context.Context, _ *struct{}) (*WFHQuotaOutp
 		return nil, huma.Error503ServiceUnavailable("Authentication not available")
 	}
 
-	memberID, err := s.resolveWFHMemberID(ctx)
+	memberID, err := s.resolveMemberID(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -96,6 +96,65 @@ func TestHandleWFHList_MaterializesRecurringRows(t *testing.T) {
 	assert.GreaterOrEqual(t, inserted, 1, "materializer must insert at least one row in a 14-day forward window")
 }
 
+// TestHandleWFHList_MaterializerFailureDoesNotLeakTheError pins the
+// page's error hygiene: when the recurring materializer fails, the
+// page says so in its own words. The raw error used to be pasted into
+// the banner, so a busy database showed the reader "database is
+// locked (5) (SQLITE_BUSY)" — the database's own words, telling
+// nobody what to do next.
+func TestHandleWFHList_MaterializerFailureDoesNotLeakTheError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		db, cleanup := setupSwapTestDB(t)
+		t.Cleanup(cleanup)
+
+		memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+		require.NoError(t, err)
+		require.NoError(t, db.SetTeamMemberRecurringWFHDays(ctx, memberID, database.RecurringWFHDays{
+			Wednesday: true,
+		}))
+
+		// A Monday, so the current period — anchored to 2026-01-05, a
+		// Monday — holds the Wednesday the member is contracted to.
+		testutil.PinClock(t, time.Date(2026, 3, 2, 9, 0, 0, 0, time.Local))
+
+		// The insert fails the way a busy database makes it fail.
+		_, err = db.ExecContext(ctx, `
+CREATE TRIGGER block_wfh_insert
+BEFORE INSERT ON wfh_requests
+BEGIN
+    SELECT RAISE(ABORT, 'database is locked (5) (SQLITE_BUSY)');
+END`)
+		require.NoError(t, err)
+
+		svc := wfh.NewService(db, wfh.Config{
+			Enabled:             true,
+			MinOnsitePercentage: 50,
+			MinOnsiteAbsolute:   1,
+			MaxDaysPerPeriod:    2,
+			PeriodDays:          7,
+			PeriodAnchor:        "2026-01-05",
+			SettlementDays:      2,
+			RequestHorizonDays:  90,
+		})
+		h, err := NewHandler(db, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
+		require.NoError(t, err)
+		h.wfhService = svc
+
+		rec := httptest.NewRequestWithContext(ctx, http.MethodGet, "/wfh", nil)
+		rec = withUser(rec, "alice@example.com", "Alice", false)
+		rr := httptest.NewRecorder()
+		h.handleWFHList(rr, rec)
+
+		require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+		body := rr.Body.String()
+		assert.NotContains(t, body, "SQLITE_BUSY",
+			"the raw database error must not reach the page")
+		assert.Contains(t, body, "recurring WFH days",
+			"the page must say in its own words what went wrong")
+	})
+}
+
 // TestHandleWFHRequestPost_BeyondHorizon_RendersError ensures that a POST
 // with a date beyond the configured request horizon re-renders the form with
 // an error and does not create a row.
@@ -1000,6 +1059,54 @@ func TestRenderWFHRequestForm_CurrentPeriodBannerIsActiveByDefault(t *testing.T)
 	assert.Contains(t, out, `id="wfh-submit"`)
 	assert.NotContains(t, out, `id="wfh-submit"[^>]*disabled`,
 		"submit must be enabled when the user has unused quota")
+}
+
+// TestRenderWFHRequest_QuotaUnsetDoesNotFail pins the page's
+// resilience against a partial quota lookup. The two period quotas
+// come from independent queries, so one of them can fail while the
+// other succeeds — and the banner must not dereference the quota that
+// is not there.
+//
+// Two shapes of "not there" are covered: the key missing from the
+// data map, and the key present but nil. The nil case is the one that
+// broke the page: the template dereferenced it and the execution died
+// with "nil pointer evaluating interface {}.PeriodStart", so the
+// page answered 500 after the response had already started.
+func TestRenderWFHRequest_QuotaUnsetDoesNotFail(t *testing.T) {
+	_, h, cleanup := setupLeaveTestDB(t)
+	defer cleanup()
+
+	// The data map the form renderer builds when the selected date's
+	// quota lookup failed but the two period lookups succeeded.
+	base := func() map[string]any {
+		return map[string]any{
+			"Template":           "wfh_request",
+			"Today":              "2026-01-05",
+			"SelectedDate":       "2026-01-05",
+			"MaxRequestDate":     "2026-04-05",
+			"CurrentPeriodQuota": wfh.QuotaStatus{PeriodStart: "2026-01-05", PeriodEnd: "2026-01-11", Used: 1, Remaining: 1},
+			"NextPeriodQuota":    wfh.QuotaStatus{PeriodStart: "2026-01-12", PeriodEnd: "2026-01-18", Used: 0, Remaining: 2},
+		}
+	}
+
+	cases := map[string]func(map[string]any){
+		"quota key missing": func(data map[string]any) {},
+		"quota key nil":     func(data map[string]any) { data["Quota"] = nil },
+	}
+
+	for name, arrange := range cases {
+		t.Run(name, func(t *testing.T) {
+			data := base()
+			arrange(data)
+
+			rr := httptest.NewRecorder()
+			err := h.tmpl.ExecuteTemplate(rr, "wfh_request.html", data)
+
+			require.NoError(t, err, "the page must render when the quota lookup failed")
+			require.Contains(t, rr.Body.String(), `id="wfh-period-today"`,
+				"the current-period banner must still render")
+		})
+	}
 }
 
 // TestRenderWFHRequestForm_NextPeriodBannerActiveWhenQueryParamDateIsInNextPeriod

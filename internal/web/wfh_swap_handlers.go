@@ -45,8 +45,10 @@ func (h *Handler) handleWFHAdminReassign(w http.ResponseWriter, r *http.Request)
 
 	user := mustGetUser(ctx)
 
-	newID, err := h.wfhService.AdminReassignWFH(ctx, id, replacementID, user.UserID, user.Name)
-	if err != nil {
+	// The service fires the notifications for both rows — the
+	// original member's withdrawal and the replacement's approval —
+	// with the day the WFH is actually for.
+	if _, err := h.wfhService.AdminReassignWFH(ctx, id, replacementID, user.UserID, user.Name); err != nil {
 		slog.ErrorContext(ctx, "admin reassign failed", "id", id, "replacement", replacementID, "error", err)
 		SetFlash(w, r, "/admin/wfh", Flash{
 			Kind:   FlashKindWFHReassign,
@@ -55,23 +57,6 @@ func (h *Handler) handleWFHAdminReassign(w http.ResponseWriter, r *http.Request)
 		})
 		return
 	}
-	_ = newID // currently unused at the handler level — the notifier fires inside the service
-
-	// Fire an extra notification for the audit trail so the
-	// admin's reassign is visible in the email outbox. The
-	// service already fires per-row notifications; this adds
-	// an admin-side log entry. Use a synthetic RequestID
-	// that combines the original and replacement row IDs so
-	// the audit log can correlate.
-	h.notifierOrNil().WFHStateChanged(ctx, notify.WFHEvent{
-		RequestID:  "reassign:" + id + "->" + replacementID,
-		MemberID:   replacementID,
-		MemberName: h.memberName(ctx, replacementID),
-		Date:       time.Now().UTC().Format("2006-01-02"),
-		OldStatus:  database.WFHStatusApproved,
-		NewStatus:  database.WFHStatusApproved,
-		ActorName:  user.Name + " (reassign)",
-	})
 
 	SetFlash(w, r, "/admin/wfh", Flash{
 		Kind:   FlashKindWFHReassign,
@@ -131,15 +116,6 @@ func (h *Handler) handleWFHSwapForm(w http.ResponseWriter, r *http.Request) {
 	data["WFHRequestID"] = id
 	data["WFHDate"] = wfh.Date
 	data["EligibleTargets"] = targets
-	data["ActiveSwap"] = false
-
-	// Surface existing pending swap (if any) so the form
-	// knows to disable submit. The 409 path in
-	// handleWFHSwapCreate is the authoritative check; this is
-	// just UX.
-	if existing, _ := h.db.GetPendingWFHSwapForRequesterRow(ctx, id); existing != nil {
-		data["ActiveSwap"] = true
-	}
 
 	if err := h.tmpl.ExecuteTemplate(w, "wfh_swap.html", data); err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)

@@ -842,6 +842,38 @@ func TestCreateBackupTo_WritesSQLiteFileToTargetPath(t *testing.T) {
 		"CreateBackupTo must produce a valid SQLite file (header prefix)")
 }
 
+// TestCreateBackupTo_FailedRunKeepsThePreviousBackup pins that a
+// failed snapshot does not take the operator's last good backup with
+// it.
+//
+// The backup removed the target file and only then wrote the new
+// snapshot into it: between the two the path held nothing, so a
+// killed process (or a full disk) left the operator with no backup at
+// all. The snapshot now lands in a temp file next to the target and is
+// renamed over it, so a failed run leaves the old file in place.
+func TestCreateBackupTo_FailedRunKeepsThePreviousBackup(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	targetPath := filepath.Join(t.TempDir(), "out.db")
+	require.NoError(t, db.CreateBackupTo(ctx, targetPath))
+
+	before, err := os.ReadFile(targetPath) //nolint:gosec // targetPath is constructed from t.TempDir().
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(string(before), "SQLite format 3\x00"))
+
+	// The snapshot cannot be written: the database is closed.
+	require.NoError(t, db.Close())
+
+	err = db.CreateBackupTo(ctx, targetPath)
+	require.Error(t, err, "the snapshot must fail")
+
+	after, err := os.ReadFile(targetPath) //nolint:gosec // targetPath is constructed from t.TempDir().
+	require.NoError(t, err, "the previous backup must still be there")
+	assert.Equal(t, before, after, "a failed snapshot must leave the previous backup intact")
+}
+
 func TestCreateBackupTo_OverwritesExistingFile(t *testing.T) {
 	db, cleanup := setupTestDB(t)
 	defer cleanup()

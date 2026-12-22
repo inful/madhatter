@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -49,21 +50,6 @@ type SwapMessageOutput struct {
 }
 
 // -- Helpers ------------------------------------------------------------------
-
-// resolveAPIMemberID resolves the team member ID for the logged-in user.
-func (s *Server) resolveAPIMemberID(ctx context.Context) (string, error) {
-	user, ok := auth.GetUserFromContext(ctx)
-	if !ok {
-		return "", huma.Error401Unauthorized("Authentication required")
-	}
-
-	member, err := s.db.GetMemberByEmail(ctx, user.Email)
-	if err != nil || member == nil {
-		return "", huma.Error403Forbidden("You are not registered as a team member")
-	}
-
-	return member.ID, nil
-}
 
 // -- Handlers -----------------------------------------------------------------
 
@@ -123,7 +109,7 @@ func (s *Server) handleCreateSwap(ctx context.Context, input *CreateSwapInput) (
 		return nil, huma.Error503ServiceUnavailable("Authentication not available")
 	}
 
-	memberID, err := s.resolveAPIMemberID(ctx)
+	memberID, err := s.resolveMemberID(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +166,7 @@ func (s *Server) handleListSwaps(ctx context.Context, _ *struct{}) (*ListSwapsOu
 		return nil, huma.Error503ServiceUnavailable("Authentication not available")
 	}
 
-	memberID, err := s.resolveAPIMemberID(ctx)
+	memberID, err := s.resolveMemberID(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +192,7 @@ func (s *Server) handleAcceptSwap(ctx context.Context, input *SwapIDInput) (*Swa
 		return nil, huma.Error503ServiceUnavailable("Authentication not available")
 	}
 
-	memberID, err := s.resolveAPIMemberID(ctx)
+	memberID, err := s.resolveMemberID(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -243,7 +229,7 @@ func (s *Server) handleRejectSwap(ctx context.Context, input *SwapIDInput) (*Swa
 		return nil, huma.Error503ServiceUnavailable("Authentication not available")
 	}
 
-	memberID, err := s.resolveAPIMemberID(ctx)
+	memberID, err := s.resolveMemberID(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +266,7 @@ func (s *Server) handleCancelSwap(ctx context.Context, input *SwapIDInput) (*Swa
 		return nil, huma.Error503ServiceUnavailable("Authentication not available")
 	}
 
-	memberID, err := s.resolveAPIMemberID(ctx)
+	memberID, err := s.resolveMemberID(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -324,6 +310,16 @@ func (s *Server) handleDeleteSwap(ctx context.Context, input *SwapIDInput) (*Swa
 
 	if !auth.IsAdminSession(userSession) {
 		return nil, huma.Error403Forbidden("Admin privileges required")
+	}
+
+	// The row must be there. The delete is an :exec query: zero rows
+	// affected is not an error, so a stale id was answered "deleted
+	// successfully" while the swap was still on file.
+	if _, err := s.db.GetHatSwapByID(ctx, input.ID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, huma.Error404NotFound("Swap not found")
+		}
+		return nil, internalError(ctx, "Failed to fetch swap", err)
 	}
 
 	if err := s.db.DeleteHatSwap(ctx, input.ID); err != nil {

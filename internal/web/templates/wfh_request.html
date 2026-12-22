@@ -53,7 +53,7 @@
 
 {{if .CurrentPeriodQuota}}
 <div id="wfh-period-today"
-     class="notification wfh-period-banner is-info is-light mb-4 {{if eq .Quota.PeriodStart .CurrentPeriodQuota.PeriodStart}}is-active{{end}}"
+     class="notification wfh-period-banner is-info is-light mb-4 {{if and .Quota (eq .Quota.PeriodStart .CurrentPeriodQuota.PeriodStart)}}is-active{{end}}"
      data-period-start="{{.CurrentPeriodQuota.PeriodStart}}"
      data-period-end="{{.CurrentPeriodQuota.PeriodEnd}}"
      data-remaining="{{.CurrentPeriodQuota.Remaining}}">
@@ -67,7 +67,7 @@
 
 {{if .NextPeriodQuota}}
 <div id="wfh-period-next"
-     class="notification wfh-period-banner is-info is-light mb-4 {{if eq .Quota.PeriodStart .NextPeriodQuota.PeriodStart}}is-active{{end}}"
+     class="notification wfh-period-banner is-info is-light mb-4 {{if and .Quota (eq .Quota.PeriodStart .NextPeriodQuota.PeriodStart)}}is-active{{end}}"
      data-period-start="{{.NextPeriodQuota.PeriodStart}}"
      data-period-end="{{.NextPeriodQuota.PeriodEnd}}"
      data-remaining="{{.NextPeriodQuota.Remaining}}">

@@ -52,7 +52,7 @@ func TestWFHAPI_ResolveMemberID_DBFailureReturns500(t *testing.T) {
 
 	require.NoError(t, server.db.Close())
 
-	_, err := server.resolveWFHMemberID(ctx)
+	_, err := server.resolveMemberID(ctx)
 	require.Error(t, err)
 
 	var statusErr huma.StatusError
@@ -108,6 +108,42 @@ func TestWFHAPI_RequestWithFeatureDisabled_Refuses(t *testing.T) {
 	rows, err := server.db.GetWFHRequestsByMember(ctx, memberID)
 	require.NoError(t, err)
 	assert.Empty(t, rows, "a refused request must not write a row")
+}
+
+// TestSettleWFH_RequiresASessionLogin pins that the settle endpoint
+// refuses a bearer token.
+//
+// The OpenAPI declaration says sessionAuth for this endpoint and
+// nothing else, but the handler only checked the admin flag -- and an
+// admin's bearer token carries it. The token endpoints have always
+// refused a bearer token for the same reason: a token that leaked
+// must not be able to drive the queue.
+func TestSettleWFH_RequiresASessionLogin(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	sessionToken, err := server.createTestSession(ctx)
+	require.NoError(t, err)
+
+	// Mint a bearer token for the admin.
+	sessionCookie := &http.Cookie{Name: "session_token", Value: sessionToken, Path: "/", HttpOnly: true, Secure: false, SameSite: http.SameSiteLaxMode} //nolint:gosec // G124 false positive: cookie has all required security attributes
+	w := doJSONRequest(t, server, http.MethodPost, "/api/v1/tokens/generate",
+		map[string]any{"name": "settle"}, nil,
+		[]*http.Cookie{sessionCookie})
+	require.Equal(t, http.StatusOK, w.Code)
+
+	var tokenResp struct {
+		Token string `json:"token"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &tokenResp))
+	require.NotEmpty(t, tokenResp.Token)
+
+	// The bearer token must not settle.
+	w = doJSONRequest(t, server, http.MethodPost, "/api/v1/wfh/settle", nil,
+		map[string]string{"Authorization": "Bearer " + tokenResp.Token}, nil)
+	assert.Equal(t, http.StatusForbidden, w.Code,
+		"the settle endpoint is session-only")
 }
 
 // TestWFHAPI_ListExposesOriginField is the Step 19 regression test

@@ -42,7 +42,7 @@ A comprehensive support duty management system with automatic scheduling, leave 
 - **Automatic schedule maintenance**: 14-day rolling schedule; fills gaps but preserves existing assignments ("static as possible"). Triggers on team changes, leave reports, and page loads.
 - **Static scheduling**: Existing assignments are preserved; only gaps are filled.
 - **Event-driven updates**: Schedule maintenance runs on team changes, leave reports, and web requests — no manual cron.
-- **Dual-mode generation**: `schedule generate` supports `fill gaps` (default) and `regenerate from scratch`.
+- **Dual-mode generation**: The web form on `/schedule/generate` offers `fill gaps` (default) and `regenerate from scratch` (the `regenerate` checkbox). The CLI's `schedule generate` always fills gaps — it has no mode flag.
 - **Presence tracking**: Dashboard visual indicators for who's available, on leave, or WFH.
 - **Work From Home (WFH)**: Ad-hoc requests plus contractual recurring weekdays. The settlement scheduler auto-approves or denies pending requests within a configurable window ahead. Same-day WFH via the dashboard button, `POST /api/v1/wfh/report-today`, or `wfh report <member-id>` CLI. The seat-cap picker, swap mechanic, quota rules, and withdrawal semantics are in [`docs/ASSIGNED_WFH.md`](docs/ASSIGNED_WFH.md); env vars are in [Configuration → Work From Home (WFH)](#work-from-home-wfh); the full design rationale is in [`plans/assigned-wfh-plan.md`](plans/assigned-wfh-plan.md).
 - **Email notifications**: Team members are emailed on HAT-swap requests, WFH state changes, and cover assignments. One-click unsubscribe via HMAC-signed token in every email (RFC 8058 `List-Unsubscribe` headers). See [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md).
@@ -589,7 +589,7 @@ The full route table is in [`internal/web/routes.go`](internal/web/routes.go) �
 - **Dashboard**: Shows today's assignment, upcoming presence, current/next week, holidays
 - **Team Management**: Add/remove team members, triggers schedule updates
 - **Leave Reporting**: Unified leave types with automatic cover assignment
-- **Schedule Generation**: Dual-mode (fill gaps vs. regenerate)
+- **Schedule Generation**: Dual-mode via the web form's checkbox (fill gaps vs. regenerate)
 - **Calendar Subscriptions**: Copy button with clipboard API and visual notifications
 - **WFH Admin Override**: An admin can set a member's WFH for a date or for a range of dates (`POST /admin/wfh/set`), and clear it again (`POST /admin/wfh/clear`), whatever state the row is in. The set bypasses the quota and the on-site floor, and the days it sets survive a leave approval. The admin list on `/admin/wfh` shows the last 90 days and the next 90 in every state, minus the member's contractual recurring days.
 
@@ -683,7 +683,7 @@ Mirrors the web UI's `/admin/database/backup` and `/admin/database/restore` so s
 ./support-rota restore /var/backups/support-rota-2026-09-30.db --apply
 ```
 
-`backup` produces a 0o600 SQLite snapshot via the same `VACUUM INTO` the web handler uses — the file is a drop-in replacement for the one downloaded from `/admin/database/backup`. `restore` reads the candidate, validates against the live schema, and (with `--apply`) commits. By default it validates only, so an operator can dry-run before committing. Empty input is refused with a clear error before any database method is dispatched. Restore is capped at 50 MB to match the web handler's upload ceiling.
+`backup` produces a 0o600 SQLite snapshot via the same `VACUUM INTO` the web handler uses — the file is a drop-in replacement for the one downloaded from `/admin/database/backup`. The snapshot is written to a temp file next to the target and renamed into place, so a failed run leaves the previous backup intact. `restore` reads the candidate, validates against the live schema, and (with `--apply`) commits. By default it validates only, so an operator can dry-run before committing. Empty input is refused with a clear error before any database method is dispatched. Restore is capped at 50 MB to match the web handler's upload ceiling.
 
 ### Cover reassignment
 
@@ -695,6 +695,8 @@ The pass repairs the rota: it creates the cover for a leave day that has none, a
 # Run on demand.
 ./support-rota reassign-covers
 ```
+
+A leave that could not be processed is named on stderr and the command exits 1: the covers for that leave are missing, and a cron job that reports success while covers are missing is worse than one that reports the failure.
 
 ### HAT Swap Repair
 
@@ -714,7 +716,7 @@ The pass repairs the rota: it creates the cover for a leave day that has none, a
 ./support-rota swap reconcile --all --apply
 ```
 
-The output lists each swap with a per-side drift report (`member_id: old → new`, `is_swapped: old → new`, or `<none>` if the row already matches). The command is idempotent — re-running on an already-reconciled swap produces no drift. `--id` and `--all` are mutually exclusive.
+The output lists each swap with a per-side drift report (`member_id: old → new`, `is_swapped: old → new`, or `<none>` if the row already matches). The command is idempotent — re-running on an already-reconciled swap produces no drift. `--id` and `--all` are mutually exclusive. A swap that could not be reconciled is printed as an `ERROR` line and the command exits 1 — the bulk walk still reports every other swap's drift in the same pass.
 
 ### Migration Status
 
@@ -931,13 +933,21 @@ docker run -d --name madhatter \
 Building an image from source:
 
 ```dockerfile
-FROM golang:1.25-alpine AS builder
+FROM golang:1.26-alpine AS builder
 WORKDIR /app
 COPY . .
 RUN go build -o support-rota
 
 FROM alpine:latest
+# The CA store is what makes the HTTPS calls work at all: the OAuth
+# code exchange, the holiday iCal fetch and SMTP-over-TLS all fail with
+# "certificate signed by unknown authority" without it.
+RUN apk --no-cache add ca-certificates
 COPY --from=builder /app/support-rota /usr/local/bin/
+# The published image runs unprivileged (uid 100, gid 101).
+RUN addgroup -S madhatter && adduser -S madhatter -G madhatter
+USER madhatter
+WORKDIR /home/madhatter
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/support-rota", "serve"]
 CMD ["8080"]

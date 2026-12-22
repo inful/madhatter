@@ -99,7 +99,13 @@ func (f *ICalFetcher) FetchAndParse(ctx context.Context, url string) ([]Holiday,
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected status code %d from %s", resp.StatusCode, url)
+		// The feed URL can carry a credential, and this error reaches
+		// the public /api/v1/holidays/status endpoint — so it names
+		// the status code and nothing else. The operator's log line
+		// carries the URL.
+		slog.Error("the holiday feed answered with an error status",
+			"url", url, "status", resp.StatusCode)
+		return nil, fmt.Errorf("unexpected status code %d from the holiday feed", resp.StatusCode)
 	}
 
 	// Parse the iCal content

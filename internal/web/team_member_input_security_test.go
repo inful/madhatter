@@ -37,7 +37,7 @@ func TestValidateTeamMemberInput_RejectsControlCharacters(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := validateTeamMemberInput(tc.input, "alice@example.com")
+			err := ValidateTeamMemberInput(tc.input, "alice@example.com")
 			require.Error(t, err,
 				"a name containing control characters must be rejected (input=%q)", tc.input)
 			assert.True(t,
@@ -64,7 +64,7 @@ func TestValidateTeamMemberInput_AcceptsUnicodePunctuation(t *testing.T) {
 	}
 	for _, name := range cases {
 		t.Run(name, func(t *testing.T) {
-			assert.NoError(t, validateTeamMemberInput(name, "alice@example.com"),
+			assert.NoError(t, ValidateTeamMemberInput(name, "alice@example.com"),
 				"a name with international characters should be accepted: %q", name)
 		})
 	}

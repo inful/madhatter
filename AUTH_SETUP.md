@@ -52,7 +52,7 @@ You can optionally restrict authentication to members of a specific GitLab group
 
 **Required OAuth Scopes**:
 - `read_user` - To read user profile information
-- `read_api` - Required for group membership validation (automatically included when `allowed_group` is set)
+- `read_api` - Required for group membership validation (automatically included when `GITLAB_ALLOWED_GROUP` is set)
 
 **Configuration via Environment Variables**:
 ```bash
@@ -69,8 +69,8 @@ export GITLAB_ALLOWED_GROUP="myorg/myteam"  # Optional: restrict to group member
 - Nested subgroup: `myorg/division/team`
 
 **Behavior**:
-- If `allowed_group` is **not set** (empty string): All users who can authenticate with GitLab are allowed
-- If `allowed_group` **is set**: Only users who are members of the specified group can authenticate
+- If `GITLAB_ALLOWED_GROUP` is **not set** (empty string): All users who can authenticate with GitLab are allowed
+- If `GITLAB_ALLOWED_GROUP` **is set**: Only users who are members of the specified group can authenticate
 - Users not in the group will see an authentication error message
 
 **Important Notes**:
@@ -100,7 +100,7 @@ For local development and testing, you can use the built-in development mode:
 go build -o support-rota
 
 # Run in development mode
-./support-rota serve --port 8080 --development
+./support-rota serve 8080 --development
 ```
 
 **Development Mode Features**:
@@ -133,8 +133,11 @@ go build -o support-rota
 
 4. **Run the server**:
     ```bash
-    ./support-rota serve --port 8080
+    ./support-rota serve 8080
     ```
+
+    The port is a positional argument, not a flag: `serve --port 8080`
+    fails with "unknown flag --port".
 
 6. **Access the application**:
     - Navigate to `http://localhost:8080`
@@ -207,34 +210,24 @@ The system implements several security measures to protect sensitive data:
 ## Troubleshooting
 
 ### "Invalid redirect URI" Error
-- Ensure the `app_url` in config matches your actual domain
+- Ensure the provider's redirect URL (e.g. `GITLAB_REDIRECT_URL`, `FORGEJO_REDIRECT_URL`) matches the callback URL registered with the provider
 - Check that the callback URL format is correct: `/auth/callback?provider={provider}` (for example `/auth/callback?provider=forgejo`)
 
 ### "User not authorized" Error
 - Check if your user is in the allowed organizations/groups
 - Verify the OAuth2 application has correct scopes (for GitLab: `read_api`, `read_user`)
 - For GitLab group restrictions: Ensure the user is a direct member of the specified group
-- Verify the `allowed_group` path matches the group's full path in GitLab (case-sensitive)
+- Verify the `GITLAB_ALLOWED_GROUP` path matches the group's full path in GitLab (case-sensitive)
 
 ### Session Issues
 - Clear browser cookies and try again
-- Check that `session_secret` is set and consistent
+- Check that `SESSION_SECRET` is set and consistent
 - Verify the session database table exists
 
 ### Database Errors
 - Ensure SQLite3 is available
 - Check file permissions on the database file
 - Verify foreign keys are enabled (system does this automatically)
-
-### Encryption Errors
-  - Ensure the same key is used across application restarts
-  - If key is lost, OAuth tokens in database cannot be decrypted
-  - **User Impact**: Affected users will be automatically logged out and must re-authenticate
-  - To recover: Set the correct key or clear OAuth tokens from the database
-  - Generate a proper key: `openssl rand -base64 32` (produces 44 characters that decode to 32 bytes)
-  - Set the environment variable for production deployments
-  - Without it, tokens won't survive application restarts
-  - **User Impact**: Users will need to re-authenticate after each application restart
 
 ## Development
 

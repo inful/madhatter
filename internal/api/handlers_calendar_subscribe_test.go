@@ -1,6 +1,7 @@
 package api
 
 import (
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -43,4 +44,24 @@ func TestSubscribeCalendar_ReusesTheMembersFeed(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, subs, 1,
 		"the member must have one feed, not one per call")
+}
+
+// TestSubscribeCalendar_ResolveMemberID_DBFailureReturns500 pins that
+// a database failure while resolving the caller's member is a 500, not
+// a 403.
+//
+// The calendar endpoint had its own copy of the resolver, and it
+// answered 403 for every error from the lookup.
+func TestSubscribeCalendar_ResolveMemberID_DBFailureReturns500(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	ctx := memberSessionContext(t, server, "subscriber@example.com", false)
+
+	require.NoError(t, server.db.Close())
+
+	_, err := server.handleSubscribeCalendar(ctx, &SubscribeCalendarInput{})
+	require.Error(t, err)
+	assert.Equal(t, http.StatusInternalServerError, statusOf(t, err),
+		"a database failure must be a 500")
 }

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/web"
 )
 
 // apiBirthdateLayout is the wire format for #60's optional
@@ -57,21 +59,6 @@ type AddTeamOutput struct {
 	}
 }
 
-// validateTeamMemberInput refuses the member fields the API must not
-// store. The web form refuses the same values (internal/web's
-// validateTeamMemberInput) — the check itself lives in the database
-// package so the two surfaces cannot drift.
-//
-// A name or an email carrying a control character is a name or an
-// email that can forge a line in every calendar client's feed: the
-// ICS SUMMARY is a line, and a CRLF inside the name ends it.
-func validateTeamMemberInput(name, email string) error {
-	if err := database.RejectControlCharacters("name", name); err != nil {
-		return err
-	}
-	return database.RejectControlCharacters("email", email)
-}
-
 func (s *Server) handleAddTeam(ctx context.Context, input *AddTeamInput) (*AddTeamOutput, error) {
 	// Check authentication
 	if s.authMiddleware == nil {
@@ -89,7 +76,7 @@ func (s *Server) handleAddTeam(ctx context.Context, input *AddTeamInput) (*AddTe
 		return nil, huma.Error403Forbidden("Admin privileges required")
 	}
 
-	if err := validateTeamMemberInput(input.Body.Name, input.Body.Email); err != nil {
+	if err := web.ValidateTeamMemberInput(input.Body.Name, input.Body.Email); err != nil {
 		return nil, badRequest(ctx, "Invalid team member.", err)
 	}
 
@@ -177,7 +164,17 @@ func (s *Server) handleUpdateTeam(ctx context.Context, input *UpdateTeamInput) (
 		return nil, huma.Error403Forbidden("Admin privileges required")
 	}
 
-	if err := validateTeamMemberInput(input.Body.Name, input.Body.Email); err != nil {
+	// The row must be there. The update is an :exec query: zero rows
+	// affected is not an error, so a stale id was answered "updated
+	// successfully" while nothing changed.
+	if _, err := s.db.GetMemberByID(ctx, input.ID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, huma.Error404NotFound("Team member not found")
+		}
+		return nil, internalError(ctx, "Failed to fetch team member", err)
+	}
+
+	if err := web.ValidateTeamMemberInput(input.Body.Name, input.Body.Email); err != nil {
 		return nil, badRequest(ctx, "Invalid team member.", err)
 	}
 
@@ -227,6 +224,16 @@ func (s *Server) handleDeleteTeam(ctx context.Context, input *DeleteTeamInput) (
 	// Check admin privileges
 	if !auth.IsAdminSession(userSession) {
 		return nil, huma.Error403Forbidden("Admin privileges required")
+	}
+
+	// The row must be there. The delete is an :exec query: zero rows
+	// affected is not an error, so a stale id was answered "deleted
+	// successfully" -- and the schedule rewrite below ran for a no-op.
+	if _, err := s.db.GetMemberByID(ctx, input.ID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, huma.Error404NotFound("Team member not found")
+		}
+		return nil, internalError(ctx, "Failed to fetch team member", err)
 	}
 
 	err := s.db.DeleteTeamMember(ctx, input.ID)

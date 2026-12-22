@@ -326,8 +326,7 @@ func TestLeaveEndpoints(t *testing.T) {
 	_, _ = server.db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 	_, _ = server.db.AddTeamMember(ctx, "Charlie", "charlie@example.com", nil)
 
-	engine := server.engine
-	err := engine.GenerateSchedule(
+	_, err := server.maintenance.GenerateMissingDays(
 		ctx,
 		time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
 		time.Date(2024, 1, 31, 0, 0, 0, 0, time.UTC),
@@ -458,13 +457,12 @@ func TestCalendarEndpoints(t *testing.T) {
 	aliceID, _ := server.db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	_, _ = server.db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
 
-	engine := server.engine
-	err := engine.GenerateSchedule(
+	_, fillErr := server.maintenance.GenerateMissingDays(
 		ctx,
 		time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
 		time.Date(2024, 1, 31, 0, 0, 0, 0, time.UTC),
 	)
-	require.NoError(t, err)
+	require.NoError(t, fillErr)
 
 	t.Run("SubscribeCalendar", func(t *testing.T) {
 		input := &SubscribeCalendarInput{}
@@ -482,7 +480,7 @@ func TestCalendarEndpoints(t *testing.T) {
 		now := time.Now().UTC()
 		startDate := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 		endDate := startDate.AddDate(0, 0, 30)
-		err := server.engine.GenerateSchedule(ctx, startDate, endDate)
+		_, err := server.maintenance.GenerateMissingDays(ctx, startDate, endDate)
 		require.NoError(t, err)
 
 		// Select a member that definitely has an upcoming assignment to avoid time-sensitive flakes.

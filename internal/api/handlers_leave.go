@@ -68,7 +68,7 @@ func (s *Server) handleReportLeave(ctx context.Context, input *ReportLeaveInput)
 
 	memberID := input.Body.MemberID
 	if !auth.IsAdminSession(user) {
-		self, err := s.resolveAPIMemberID(ctx)
+		self, err := s.resolveMemberID(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -98,6 +98,10 @@ func (s *Server) handleReportLeave(ctx context.Context, input *ReportLeaveInput)
 		EndDate:   input.Body.EndDate,
 		LeaveType: normalizeLeaveType(input.Body.LeaveType),
 		Status:    database.LeaveProposalStatusProposed,
+		// An admin can file a request for another member, so the row
+		// has to say who did it. On approval this becomes the
+		// absence's filer.
+		CreatedBy: user.UserID,
 	})
 	if err != nil {
 		return nil, internalError(ctx, "Failed to create the leave request", err)
@@ -287,6 +291,11 @@ func (s *Server) handleDeleteLeave(ctx context.Context, input *DeleteLeaveInput)
 
 	maintenance := s.newScheduleMaintenance()
 	if err := maintenance.HandleLeaveDelete(ctx, input.ID); err != nil {
+		// A leave that is not there is a 404, not a server fault —
+		// the same answer the update path gives.
+		if errors.Is(err, database.ErrLeaveNotFound) {
+			return nil, huma.Error404NotFound("Leave record not found")
+		}
 		return nil, internalError(ctx, "Failed to delete leave record", err)
 	}
 

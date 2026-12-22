@@ -18,7 +18,7 @@ WHERE id IN (
     SELECT id FROM notification_outbox
     WHERE status = 'pending'
       AND datetime(next_attempt_at) <= datetime('now')
-    ORDER BY next_attempt_at
+    ORDER BY datetime(next_attempt_at)
     LIMIT ?2
 )
 RETURNING id, event_kind, channel, recipient, recipient_name, subject, body, unsubscribe_url,
@@ -43,6 +43,10 @@ type ClaimDueOutboxEntriesParams struct {
 // the same YYYY-MM-DD HH:MM:SS form that datetime('now') returns, so
 // the comparison is meaningful. Without this normalisation SQLite
 // compares strings and 'T' > ' ' lexically, so no row would ever be due.
+//
+// The ORDER BY needs the same normalisation: the claim writes the
+// timestamp through datetime('now') and the retry through the driver,
+// and the two forms sort differently as text.
 func (q *Queries) ClaimDueOutboxEntries(ctx context.Context, arg ClaimDueOutboxEntriesParams) ([]NotificationOutbox, error) {
 	rows, err := q.db.QueryContext(ctx, claimDueOutboxEntries, arg.LeaseSeconds, arg.BatchLimit)
 	if err != nil {

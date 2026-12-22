@@ -102,7 +102,7 @@ running deployment, run:
 ```
 
 This document does not duplicate the schema; doing so would drift on
-every migration (the codebase already has 31 migrations covering
+every migration (the codebase already has 42 migrations covering
 team members, leave records, rota assignments, calendar subscriptions,
 users, sessions, API tokens, hat swaps, notification
 outbox and preferences, WFH requests and assignments, WFH co-presence
@@ -258,7 +258,6 @@ Mirrors the web UI's `/admin/database/backup` and `/admin/database/restore` so s
 - **Leave Impact** (`/leave/impact`) - The on-site impact strip for a proposed date range (used by the request form).
 - **Leave Requests** (`/leave/requests`) - Every leave request at once, whoever asked for it and whatever became of it, with a status filter and the leave Gantt chart. The Gantt's resolution is chosen by the reader, from a day to a quarter. Open to everyone.
 - **Someone Called In Sick** (`/leave/report-sick`) - Same-day leave on behalf of another team member (any authenticated user). Pinned to today; date inputs are server-validated; duplicates refused. The non-admin relax of the regular leave-report path so a colleague's call-in can be registered without admin intervention.
-- **Schedule View** (`/schedule/current`) - Current week schedule
 - **Calendar** (`/calendar`) - Calendar subscription management
 - **WFH Manage** (`/admin/wfh`) - Decide the pending requests, and set or clear a member's WFH for a date or a range of dates, whatever state the row is in (admin only)
 - **WFH Purge** (`/admin/wfh/purge`) - Preview and hard-delete `wfh_requests` rows older than the previous quota period (admin only)

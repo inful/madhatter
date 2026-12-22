@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -200,17 +201,76 @@ func (db *DB) PendingMigrationCount(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	onDisk, err := ListMigrationVersions()
+	versions, _, err := MigrationVersionSet()
 	if err != nil {
 		return 0, err
 	}
 	pending := 0
-	for _, v := range onDisk {
+	for _, v := range versions {
 		if v > status.Version {
 			pending++
 		}
 	}
 	return pending, nil
+}
+
+// The two places the migration set can come from. The strings name
+// the source in the operator-facing reports.
+const (
+	// OnDiskMigrationSource names the migrations/ directory next to
+	// the binary.
+	OnDiskMigrationSource = "migrations/ directory"
+	// EmbeddedMigrationSource names the migrations compiled into the
+	// binary — the release tarball ships the binary alone.
+	EmbeddedMigrationSource = "embedded in the binary"
+)
+
+// MigrationVersionSet returns the migration versions the server will
+// apply, and where they came from.
+//
+// The runner prefers a migrations/ directory next to the binary over
+// the embedded copy — the directory wins, so it is the set the server
+// applies. When there is no directory on disk the embedded set is
+// what the server applies, and it is what a status report and the
+// pending count must count against.
+func MigrationVersionSet() ([]uint, string, error) {
+	onDisk, err := ListMigrationVersions()
+	if err != nil {
+		return nil, "", fmt.Errorf("list migrations on disk: %w", err)
+	}
+	if len(onDisk) > 0 {
+		return onDisk, OnDiskMigrationSource, nil
+	}
+
+	embedded, err := EmbeddedMigrationVersions()
+	if err != nil {
+		return nil, "", err
+	}
+	return embedded, EmbeddedMigrationSource, nil
+}
+
+// EmbeddedMigrationVersions returns the numeric prefixes of the
+// migration files compiled into the binary, sorted ascending.
+func EmbeddedMigrationVersions() ([]uint, error) {
+	entries, err := fs.ReadDir(embeddedmigrations.FS, ".")
+	if err != nil {
+		return nil, fmt.Errorf("read embedded migrations: %w", err)
+	}
+
+	versions := make([]uint, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".up.sql") {
+			continue
+		}
+		prefix, _, _ := strings.Cut(e.Name(), "_")
+		v, parseErr := strconv.ParseUint(prefix, 10, 32)
+		if parseErr != nil {
+			continue
+		}
+		versions = append(versions, uint(v))
+	}
+	slices.Sort(versions)
+	return versions, nil
 }
 
 // MigrateToVersion migrates the database to a specific version.

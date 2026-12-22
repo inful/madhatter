@@ -55,7 +55,7 @@ func (s *Server) handleSubscribeCalendar(ctx context.Context, input *SubscribeCa
 
 	memberID := input.Body.MemberID
 	if !auth.IsAdminSession(user) {
-		self, err := s.resolveAPIMemberID(ctx)
+		self, err := s.resolveMemberID(ctx)
 		if err != nil {
 			return nil, err
 		}

@@ -92,10 +92,49 @@ func TestBuildGuidance_FloorComesFromWFHConfig(t *testing.T) {
 		EndDate:   guidanceDay,
 	})
 
-	// Assert — the floor is the WFH service's own minimum.
+	// Assert — the floor is the WFH service's own minimum, computed on
+	// the on-site pool: all four members are on-site eligible.
 	require.NoError(t, err)
 	require.Len(t, days, 1)
 	require.Equal(t, h.wfhService.MinOnsiteCount(4), days[0].Floor)
+}
+
+// TestBuildGuidance_FloorIgnoresPermanentlyRemoteMembers pins the pool
+// the floor is computed on: the active members minus the ones who
+// never come on site. The seat-cap picker and the dashboard both
+// count that pool, so the guidance has to count it too.
+//
+// Ten active members, two of them permanently remote, a 50% floor:
+// the enforced floor is ceil(8*0.5)=4, not ceil(10*0.5)=5. With the
+// headcount the guidance demanded five people on site on a day the
+// cap allows four — painting a permitted day red as "below floor".
+func TestBuildGuidance_FloorIgnoresPermanentlyRemoteMembers(t *testing.T) {
+	// Arrange — ten active members, two of them permanently remote.
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+
+	carol := addGuidanceMember(t, db, "Carol")
+	for _, name := range []string{"Dave", "Erin", "Frank", "Grace", "Heidi", "Ivan", "Judy"} {
+		addGuidanceMember(t, db, name)
+	}
+	remoteOne := addGuidanceMember(t, db, "Remote One")
+	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, remoteOne))
+	remoteTwo := addGuidanceMember(t, db, "Remote Two")
+	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, remoteTwo))
+
+	// Act
+	days, err := h.buildGuidance(ctx, GuidanceInput{
+		MemberID:  carol,
+		StartDate: guidanceDay,
+		EndDate:   guidanceDay,
+	})
+
+	// Assert — the floor is the pool's floor (8 eligible members).
+	require.NoError(t, err)
+	require.Len(t, days, 1)
+	require.Equal(t, 4, days[0].Floor,
+		"the floor must be computed on the on-site pool, not the whole headcount")
 }
 
 func TestBuildGuidance_ThisProposalBreaksFloor(t *testing.T) {

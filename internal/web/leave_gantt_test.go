@@ -60,6 +60,34 @@ func TestLeaveGantt_ShowsRequestsAndCoverage(t *testing.T) {
 	require.True(t, column.BelowFloor, "the column drops under the floor if the requests are approved")
 }
 
+// TestLeaveGantt_FloorIgnoresPermanentlyRemoteMembers pins the floor
+// the planning board paints against: the on-site pool — the active
+// members minus the ones who never come on site — like the seat-cap
+// picker and the dashboard count it.
+func TestLeaveGantt_FloorIgnoresPermanentlyRemoteMembers(t *testing.T) {
+	// Arrange — ten active members, two of them permanently remote.
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+
+	for _, name := range []string{"Alice", "Bob", "Carol", "Dave", "Erin", "Frank", "Grace", "Heidi"} {
+		addGuidanceMember(t, db, name)
+	}
+	remoteOne := addGuidanceMember(t, db, "Remote One")
+	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, remoteOne))
+	remoteTwo := addGuidanceMember(t, db, "Remote Two")
+	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, remoteTwo))
+
+	// Act
+	gantt, err := h.buildLeaveGantt(ctx, nil, "request-", ganttZoomWeek)
+	require.NoError(t, err)
+
+	// Assert — the pool's floor (8 eligible members), not the
+	// headcount's.
+	require.Equal(t, 4, gantt.Floor,
+		"the gantt floor must be computed on the on-site pool, not the whole headcount")
+}
+
 // TestLeaveGantt_RendersOnTheRequestsPage checks the chart is on the
 // page the admin opens.
 func TestLeaveGantt_RendersOnTheRequestsPage(t *testing.T) {

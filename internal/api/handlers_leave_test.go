@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"database/sql"
+	"net/http"
 	"testing"
 	"time"
 
@@ -139,4 +140,80 @@ func TestReportLeave_AdminMayRequestForAnotherMember(t *testing.T) {
 	require.Len(t, proposals, 1)
 	assert.Equal(t, bobID, proposals[0].MemberID,
 		"an admin may file a request on another member's behalf")
+}
+
+// TestReportLeave_RecordsTheFiler pins that a request filed through
+// the API says who filed it.
+//
+// An admin can file a request on another member's behalf, so the row
+// has to name the filer: on approval the request's created_by is
+// copied into the absence's filed_by, and an API-filed absence used
+// to record no filer at all.
+func TestReportLeave_RecordsTheFiler(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	aliceID, err := server.db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	filerCtx := memberSessionContext(t, server, "filer@example.com", true)
+	caller, ok := auth.GetUserFromContext(filerCtx)
+	require.True(t, ok)
+	require.NotEmpty(t, caller.UserID)
+
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+
+	input := &ReportLeaveInput{}
+	input.Body.MemberID = aliceID
+	input.Body.StartDate = start
+	input.Body.EndDate = start
+	_, err = server.handleReportLeave(filerCtx, input)
+	require.NoError(t, err)
+
+	proposals, err := server.db.ListLeaveProposalsByStatus(ctx, database.LeaveProposalStatusProposed)
+	require.NoError(t, err)
+	require.Len(t, proposals, 1)
+	assert.Equal(t, caller.UserID, proposals[0].CreatedBy,
+		"the request must record the id of the member who filed it")
+}
+
+// TestDeleteLeave_ForALeaveThatIsNotThereAnswers404 pins that a
+// stale id is a 404, like the update path.
+//
+// The delete went straight to the maintenance service, which reported
+// the missing row as a server fault: the client got a 500 and a
+// tracker event for its own typo.
+func TestDeleteLeave_ForALeaveThatIsNotThereAnswers404(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	ctx := createTestContext(t, server)
+
+	_, err := server.handleDeleteLeave(ctx, &DeleteLeaveInput{ID: "00000000-0000-0000-0000-000000000000"})
+	require.Error(t, err)
+	assert.Equal(t, http.StatusNotFound, statusOf(t, err),
+		"a leave that is not there must be a 404")
+}
+
+// TestUpdateLeave_ForALeaveThatIsNotThereAnswers404 pins that the
+// update path answers the same way: the two verbs on one resource
+// must not disagree about a stale id.
+func TestUpdateLeave_ForALeaveThatIsNotThereAnswers404(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	ctx := createTestContext(t, server)
+	memberID, err := server.db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	input := &UpdateLeaveInput{ID: "00000000-0000-0000-0000-000000000000"}
+	input.Body.MemberID = memberID
+	input.Body.StartDate = "2024-01-17"
+	input.Body.EndDate = "2024-01-17"
+
+	_, err = server.handleUpdateLeave(ctx, input)
+	require.Error(t, err)
+	assert.Equal(t, http.StatusNotFound, statusOf(t, err),
+		"a leave that is not there must be a 404")
 }

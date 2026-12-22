@@ -233,7 +233,7 @@ export SESSION_SECRET="your-very-strong-secret-key-here"
 
 ```bash
 # No secrets needed in development mode
-./support-rota serve --port 8080 --development
+./support-rota serve 8080 --development
 ```
 
 ## Integration with Existing System
@@ -333,9 +333,10 @@ Schema migrations are managed by `golang-migrate` and auto-apply on every `serve
 
 2. **Start the server**
    ```bash
-   ./support-rota serve --port 8080
+   ./support-rota serve 8080
    ```
-   Migrations apply on first boot.
+   The port is a positional argument, not a flag: `serve --port 8080`
+   fails with "unknown flag --port". Migrations apply on first boot.
 
 3. **Log in via OAuth** (or `--development` for the fake provider). The first user becomes admin.
 

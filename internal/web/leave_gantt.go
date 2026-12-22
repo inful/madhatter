@@ -395,7 +395,7 @@ func (h *Handler) buildLeaveGantt(ctx context.Context, requests []database.Leave
 	}
 
 	axis := h.ganttBuildAxis(zoom, from, horizonEnd)
-	floor := h.minOnsiteCount(len(inputs.members))
+	floor := h.minOnsiteCount(inputs.members)
 	columns := ganttCoverageBand(inputs, axis, floor)
 
 	gantt := &leaveGantt{

@@ -62,8 +62,16 @@ func (s *Server) handleGenerateSchedule(ctx context.Context, input *GenerateSche
 		return nil, huma.Error400BadRequest("The range is too long — at most a year")
 	}
 
-	err = s.engine.GenerateSchedule(ctx, startDate, endDate)
-	if err != nil {
+	// Fill the gaps, the way the web form does. The engine writes one
+	// assignment per business day, and every other surface that
+	// writes the rota goes through the server's one maintenance
+	// service — the one that owns the engine, and with it the cover
+	// rotation cursor and the lock that serializes the cover passes.
+	// A second engine over the same range re-processed the days that
+	// already had an assignment and moved the cover rotation cursor
+	// for a day it then skipped, so the cover fairness drifted away
+	// from the rota on disk.
+	if _, err := s.newScheduleMaintenance().GenerateMissingDays(ctx, startDate, endDate); err != nil {
 		return nil, internalError(ctx, "Failed to generate schedule", err)
 	}
 

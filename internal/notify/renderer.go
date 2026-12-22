@@ -38,14 +38,6 @@ type renderer struct {
 // BaseURL from Config; tests use newRenderer directly via the
 // internal helper.
 func NewRenderer(baseURL string, unsubscribeURL func(memberID string) string) (*renderer, error) {
-	return newRenderer(baseURL, unsubscribeURL)
-}
-
-// newRenderer is the package-private implementation. Kept named
-// distinctly from the exported NewRenderer so the call sites read
-// consistently and tests can use the internal helper without an
-// indirection.
-func newRenderer(baseURL string, unsubscribeURL func(memberID string) string) (*renderer, error) {
 	r := &renderer{
 		baseURL:       baseURL,
 		subjectTpl:    make(map[string]*template.Template),

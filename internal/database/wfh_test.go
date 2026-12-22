@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/database/sqlc"
+	"github.com/inful/madhatter/internal/dates"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -52,9 +53,9 @@ func TestWithdrawOwnWFHRequest(t *testing.T) {
 		}
 	}
 
-	dateOK := futureDay(10)    // comfortably in the future
-	dateToday := todayUTC()    // today is still withdrawable
-	dateYesterday := pastDay() // yesterday is past, must be rejected
+	dateOK := futureDay(10)                         // comfortably in the future
+	dateToday := dates.Today().Format("2006-01-02") // today is still withdrawable
+	dateYesterday := pastDay()                      // yesterday is past, must be rejected
 
 	t.Run("owner can withdraw future request", func(t *testing.T) {
 		req, err := db.CreateWFHRequest(ctx, aliceID, dateOK)
@@ -201,13 +202,6 @@ func TestWithdrawOwnWFHRequest(t *testing.T) {
 	// layer only cares that WithdrawOwnWFHRequest flips the status
 	// correctly; the materializer's skip-on-existing-row logic is
 	// orthogonal.
-}
-
-// todayUTC returns today's date in YYYY-MM-DD form, suitable for
-// CreateWFHRequest. The WFH date column is a DATE; passing today's
-// calendar date in UTC is the right granularity.
-func todayUTC() string {
-	return time.Now().UTC().Format("2006-01-02")
 }
 
 // pastDay returns yesterday's date in YYYY-MM-DD form. Used by

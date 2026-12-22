@@ -301,7 +301,7 @@ func TestWorker_ExponentialBackoffMatchesFormula(t *testing.T) {
 // row; callers that have already drained can still find it.
 func mustFirstOutboxID(t *testing.T, db *database.DB) string {
 	t.Helper()
-	rows, err := db.QueryOutboxRowsForTest(context.Background(), 10)
+	rows, err := db.ListOutboxIDs(context.Background(), 10)
 	require.NoError(t, err)
 	require.NotEmpty(t, rows, "expected at least one outbox row")
 	return rows[0]

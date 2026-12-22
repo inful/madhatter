@@ -94,7 +94,7 @@ func TestRenderer_HasATemplateForEveryEventKind(t *testing.T) {
 	kinds := eventKindConstants(t)
 	require.NotEmpty(t, kinds, "no event kinds found in the package sources")
 
-	r, err := newRenderer("http://localhost:8080", nil)
+	r, err := NewRenderer("http://localhost:8080", nil)
 	require.NoError(t, err)
 
 	for _, kind := range kinds {

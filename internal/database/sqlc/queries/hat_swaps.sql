@@ -68,11 +68,6 @@ WHERE id = ? AND status = 'pending';
 DELETE FROM hat_swaps
 WHERE id = ?;
 
--- name: CountPendingSwapsForMember :one
-SELECT COUNT(*) AS count
-FROM hat_swaps
-WHERE target_member_id = ? AND status = 'pending';
-
 -- name: GetAcceptedSwaps :many
 -- Returns every swap whose status is 'accepted'. Used by the
 -- reconcile CLI to walk the historical swap rows whose member_id

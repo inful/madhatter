@@ -5,16 +5,6 @@ import (
 	"time"
 )
 
-// CountApprovedWFHByDate returns the number of approved WFH requests for a given date.
-func (db *DB) CountApprovedWFHByDate(ctx context.Context, date string) (int, error) {
-	dateTime, err := time.Parse("2006-01-02", date)
-	if err != nil {
-		return 0, ErrWFHInvalidDate
-	}
-	count, err := db.queries.CountApprovedWFHByDate(ctx, dateTime)
-	return int(count), err
-}
-
 // CountWFHRequestsBefore returns the number of wfh_requests rows whose
 // date is strictly before cutoff. Used by the past-period purge dry-run
 // to preview the affected row count without touching the table.

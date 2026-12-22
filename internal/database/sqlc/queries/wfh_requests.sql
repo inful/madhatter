@@ -1,5 +1,3 @@
--- name: DenyWFHRequest :execresult
-UPDATE wfh_requests SET status = 'denied', settled_at = ?, denial_reason = ? WHERE id = ?;
 -- Mark a request as denied and record the human-readable reason in
 -- wfh_requests.denial_reason. The reason rides the same row to
 -- the dashboard, the WFH list page, the admin manage page, and
@@ -12,11 +10,6 @@ VALUES (?, ?, ?, 'pending');
 -- name: MarkAdminWFH :execresult
 INSERT INTO wfh_requests (id, member_id, date, status, is_admin_marked, marked_by, marked_at)
 VALUES (?, ?, ?, 'approved', 1, ?, ?);
-
--- name: IsAdminMarkedWFH :one
-SELECT is_admin_marked
-FROM wfh_requests
-WHERE member_id = ? AND julianday(date) = julianday(?);
 
 -- name: GetUpcomingWFHForMember :many
 -- The column order matches the table, so sqlc returns the shared
@@ -175,11 +168,6 @@ WHERE id = ?
 UPDATE wfh_requests
 SET status = 'withdrawn', withdrawn_by = ?, withdrawn_at = CURRENT_TIMESTAMP
 WHERE id = ?;
-
--- name: CountApprovedWFHByDate :one
-SELECT COUNT(*) AS count
-FROM wfh_requests
-WHERE julianday(date) = julianday(?) AND status = 'approved';
 
 -- name: CountWFHRequestsBefore :one
 SELECT COUNT(*) AS count

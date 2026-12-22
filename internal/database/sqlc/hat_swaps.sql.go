@@ -12,19 +12,6 @@ import (
 	"time"
 )
 
-const countPendingSwapsForMember = `-- name: CountPendingSwapsForMember :one
-SELECT COUNT(*) AS count
-FROM hat_swaps
-WHERE target_member_id = ? AND status = 'pending'
-`
-
-func (q *Queries) CountPendingSwapsForMember(ctx context.Context, targetMemberID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countPendingSwapsForMember, targetMemberID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createApprovedSwapWFHRequest = `-- name: CreateApprovedSwapWFHRequest :execresult
 INSERT INTO wfh_requests (id, member_id, date, status, is_recurring, settled_at, origin)
 VALUES (?, ?, ?, 'approved', 0, ?, 'swap')

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/dates"
 )
 
 // EnsureRecurringMaterialized fills any missing approved+is_recurring=1 rows
@@ -30,7 +31,7 @@ func (s *Service) EnsureRecurringMaterialized(ctx context.Context, start, end ti
 		return 0, nil
 	}
 
-	today := todayUTC()
+	today := dates.Today()
 	effectiveStart := start
 	if effectiveStart.Before(today) {
 		effectiveStart = today
@@ -78,7 +79,7 @@ func (s *Service) EnsureRecurringMaterializedForMember(ctx context.Context, memb
 	if end.Before(start) {
 		return 0, nil
 	}
-	today := todayUTC()
+	today := dates.Today()
 	effectiveStart := start
 	if effectiveStart.Before(today) {
 		effectiveStart = today
@@ -165,10 +166,4 @@ func (s *Service) existingRequestDates(ctx context.Context, start, end time.Time
 		dates[rows[i].MemberID][rows[i].Date] = struct{}{}
 	}
 	return dates, nil
-}
-
-// todayUTC returns midnight UTC, normalised.
-func todayUTC() time.Time {
-	now := time.Now().UTC()
-	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 }

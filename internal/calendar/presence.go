@@ -344,15 +344,6 @@ func isInSet(set map[string]struct{}, id string) bool {
 	return ok
 }
 
-// todayUTC returns midnight UTC of today. The app's day is the UTC
-// day. Mirrors the helper in internal/wfh/service.go but kept local so
-// the calendar package doesn't grow a wfh dependency just for one
-// comparison.
-func todayUTC() time.Time {
-	now := time.Now().UTC()
-	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-}
-
 func sortByName(members []presenceMember) {
 	sort.Slice(members, func(i, j int) bool { return members[i].Name < members[j].Name })
 }

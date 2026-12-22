@@ -521,22 +521,6 @@ func (db *DB) UpdateWFHRequestStatus(ctx context.Context, id, status string) err
 	return err
 }
 
-// DenyWFHRequest flips a pending request to denied and
-// records the human-readable reason in wfh_requests.denial_reason.
-// Called by the settlement path; the reason rides the row to the
-// dashboard, the WFH list page, the admin manage page, and the
-// email notification so the user is never left guessing why a
-// request was rejected (no more silent denials).
-func (db *DB) DenyWFHRequest(ctx context.Context, id, reason string) error {
-	now := sql.NullTime{Time: time.Now().UTC(), Valid: true}
-	_, err := db.queries.DenyWFHRequest(ctx, sqlc.DenyWFHRequestParams{
-		SettledAt:    now,
-		DenialReason: sql.NullString{String: reason, Valid: reason != ""},
-		ID:           id,
-	})
-	return err
-}
-
 // CancelWFHRequest cancels a pending WFH request. Only the owning member may cancel.
 func (db *DB) CancelWFHRequest(ctx context.Context, id, memberID string) error {
 	req, err := db.GetWFHRequestByID(ctx, id)
@@ -704,27 +688,6 @@ func (db *DB) ClearAdminWFHForDate(ctx context.Context, id, adminUserID string) 
 		ID:          id,
 	})
 	return err
-}
-
-// IsAdminMarkedWFH returns true if a row with is_admin_marked=1
-// exists for the given (member_id, date). Used by the dashboard
-// presence builder to pick the right chip color.
-func (db *DB) IsAdminMarkedWFH(ctx context.Context, memberID, date string) (bool, error) {
-	dateTime, err := time.Parse("2006-01-02", date)
-	if err != nil {
-		return false, ErrWFHInvalidDate
-	}
-	flag, err := db.queries.IsAdminMarkedWFH(ctx, sqlc.IsAdminMarkedWFHParams{
-		MemberID:  memberID,
-		Julianday: dateTime,
-	})
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
-		}
-		return false, err
-	}
-	return flag == 1, nil
 }
 
 // WithdrawOwnWFHRequest withdraws an approved WFH request on behalf of the owning

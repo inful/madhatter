@@ -1363,7 +1363,7 @@ func addMemberLeaveEvents(ctx context.Context, g *ICalGenerator, db *database.DB
 // start day would write the co-presence history for that day — from
 // today's member list, at whoever polls the feed.
 func leaveSnapshotDate(startDate string) string {
-	today := todayUTC().Format("2006-01-02")
+	today := dates.Today().Format("2006-01-02")
 	if startDate < today {
 		return today
 	}

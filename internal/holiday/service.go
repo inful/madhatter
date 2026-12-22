@@ -93,11 +93,6 @@ func (s *Service) GetUpcomingHolidays(daysAhead int) []Holiday {
 	return s.store.GetUpcomingHolidays(daysAhead)
 }
 
-// GetAllHolidays returns all holidays in the store.
-func (s *Service) GetAllHolidays() []Holiday {
-	return s.store.GetAllHolidays()
-}
-
 // ForceRefresh manually triggers a holiday refresh.
 func (s *Service) ForceRefresh(ctx context.Context) error {
 	if s.scheduler == nil {
@@ -121,31 +116,6 @@ func (s *Service) GetStatus() ServiceStatus {
 	}
 
 	return status
-}
-
-// UpdateURLs updates the holiday URLs and restarts the scheduler.
-func (s *Service) UpdateURLs(urls []string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.scheduler != nil {
-		// Stop existing scheduler
-		if err := s.scheduler.Stop(); err != nil {
-			return fmt.Errorf("failed to stop scheduler: %w", err)
-		}
-	}
-
-	// Create new scheduler with updated URLs
-	s.scheduler = NewScheduler(s.store, urls)
-
-	// Start the new scheduler
-	if len(urls) > 0 {
-		if err := s.scheduler.Start(); err != nil {
-			return fmt.Errorf("failed to start scheduler: %w", err)
-		}
-	}
-
-	return nil
 }
 
 // ShouldSkipDate checks if a date should be skipped from scheduling.

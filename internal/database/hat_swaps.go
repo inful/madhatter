@@ -323,11 +323,6 @@ func (db *DB) DeleteHatSwap(ctx context.Context, id string) error {
 	return db.queries.DeleteHatSwap(ctx, id)
 }
 
-// CountPendingSwapsForMember returns the count of pending incoming swaps for a member.
-func (db *DB) CountPendingSwapsForMember(ctx context.Context, memberID string) (int64, error) {
-	return db.queries.CountPendingSwapsForMember(ctx, memberID)
-}
-
 // CleanupExpiredPendingSwaps cancels pending swaps when either assignment date is already in the past.
 func (db *DB) CleanupExpiredPendingSwaps(ctx context.Context) (int64, error) {
 	today := time.Now().UTC().Format("2006-01-02")

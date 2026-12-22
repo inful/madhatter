@@ -26,3 +26,12 @@ func IsWeekend(t time.Time) bool {
 	day := t.Weekday()
 	return day == time.Saturday || day == time.Sunday
 }
+
+// Today returns the app's day: midnight UTC of the current UTC day.
+//
+// The app's day is the UTC day, so the helper lives with the other
+// date rules instead of being copied into each package that needs it.
+func Today() time.Time {
+	now := time.Now().UTC()
+	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+}

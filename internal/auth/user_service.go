@@ -133,7 +133,7 @@ func (us *UserService) EnsureTeamMember(ctx context.Context, account *sqlc.User,
 	// keeps one person on one row — a second row would put them on
 	// the rota twice, and the headcount, the on-site floor and the
 	// seat-cap picker would count them twice.
-	adopted, err := us.adoptMemberByName(ctx, account, name, isActive)
+	adopted, err := us.resolveAdoption(ctx, account, name, isActive)
 	if err != nil {
 		return err
 	}
@@ -145,6 +145,33 @@ func (us *UserService) EnsureTeamMember(ctx context.Context, account *sqlc.User,
 		return err
 	}
 	return nil
+}
+
+// resolveAdoption tries to link the account to the member already on
+// file. It reports whether the account now shares that member's
+// address, and refuses the sign-in when the address belongs to
+// another login account: inserting a member row then would put one
+// person on the rota twice, which is what the adoption exists to
+// prevent.
+func (us *UserService) resolveAdoption(ctx context.Context, account *sqlc.User, name string, isActive bool) (bool, error) {
+	adoption, err := us.adoptMemberByName(ctx, account, name, isActive)
+	if err != nil {
+		return false, err
+	}
+	switch adoption {
+	case adoptionDone:
+		return true, nil
+	case adoptionConflict:
+		// The member is on file and the address belongs to another
+		// login account — the same person signing in through a second
+		// provider, or the provider's user id changing. The account
+		// that already holds the member is the one that works.
+		return false, errors.New("this person already has an account with another address")
+	case adoptionNone:
+		// No member carries the name: the caller creates one.
+		return false, nil
+	}
+	return false, nil
 }
 
 // insertOrSync creates the member row for a sign-in that matches no
@@ -175,37 +202,62 @@ func (us *UserService) insertOrSync(ctx context.Context, name, email string, isA
 // same name are not the same person, and an address another account
 // already holds is not this person's, so nothing is adopted and the
 // caller falls back to inserting a member row.
-func (us *UserService) adoptMemberByName(ctx context.Context, account *sqlc.User, name string, isActive bool) (bool, error) {
+// adoptionResult says what the adoption did.
+type adoptionResult int
+
+const (
+	// adoptionNone: no member carries the sign-in's name, so the
+	// caller creates a member row.
+	adoptionNone adoptionResult = iota
+	// adoptionDone: the account now shares the member's address.
+	adoptionDone
+	// adoptionConflict: the member is on file, but the address belongs
+	// to another login account. The sign-in is refused: creating a
+	// member row here would put one person on the rota twice.
+	adoptionConflict
+)
+
+// adoptMemberByName links the account to the member whose display
+// name matches the identity provider's, when exactly one active
+// member carries that name.
+//
+// The account follows the member: the address on file is the
+// identity, and the account row moves onto it. Two members with the
+// same name are not the same person, so nothing is adopted and the
+// caller falls back to inserting a member row.
+func (us *UserService) adoptMemberByName(ctx context.Context, account *sqlc.User, name string, isActive bool) (adoptionResult, error) {
 	members, err := us.db.GetActiveMembersByName(ctx, name)
 	if err != nil {
-		return false, fmt.Errorf("failed to look up team member by name: %w", err)
+		return adoptionNone, fmt.Errorf("failed to look up team member by name: %w", err)
 	}
 	if len(members) != 1 {
-		return false, nil
+		return adoptionNone, nil
 	}
 	member := members[0]
 	if member.Email == account.Email {
-		return false, nil
+		return adoptionNone, nil
 	}
 
 	// The address belongs to another login account: that account
 	// resolves to this member, so it is not this person's to take.
+	// The sign-in is refused rather than answered with a second
+	// member row.
 	if _, err := us.db.GetUserByEmail(ctx, member.Email); err == nil {
-		return false, nil
+		return adoptionConflict, nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
-		return false, fmt.Errorf("failed to look up the account on the member's address: %w", err)
+		return adoptionNone, fmt.Errorf("failed to look up the account on the member's address: %w", err)
 	}
 
 	if err := us.db.MoveAccountToAddress(ctx, sqlc.MoveAccountToAddressParams{
 		NewEmail: member.Email,
 		OldEmail: account.Email,
 	}); err != nil {
-		return false, fmt.Errorf("failed to link the login account to the team member: %w", err)
+		return adoptionNone, fmt.Errorf("failed to link the login account to the team member: %w", err)
 	}
 	if err := us.syncTeamMember(ctx, member, isActive); err != nil {
-		return false, err
+		return adoptionNone, err
 	}
-	return true, nil
+	return adoptionDone, nil
 }
 
 func normalizeUserIdentity(userInfo *UserInfo) (string, string, error) {

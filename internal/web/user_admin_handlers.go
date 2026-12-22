@@ -152,7 +152,16 @@ func (h *Handler) denyPendingUser(ctx context.Context, user sqlc.User) error {
 	// Deactivate the team member (if any) outside the transaction.
 	// GetMemberByEmail is best-effort; an absent member row is not
 	// an error.
+	//
+	// An ACTIVE member row is left alone: the sign-up that was denied
+	// may have been adopted onto a colleague's row (the sign-in's
+	// address moved onto the member's), and deactivating that row
+	// would take a colleague off the rota over a duplicate sign-up.
 	if member, err := h.db.GetMemberByEmail(ctx, user.Email); err == nil && member != nil {
+		if member.IsActive {
+			// Already active: this row is not the denied sign-up's.
+			return nil
+		}
 		if deactivateErr := h.db.GetQueries().DeactivateTeamMember(ctx, member.ID); deactivateErr != nil {
 			slog.Error("failed to deactivate the user's team member",
 				"user_id", user.ID, "member_id", member.ID, "error", deactivateErr)

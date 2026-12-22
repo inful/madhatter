@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/database/sqlc"
 	"github.com/stretchr/testify/require"
 )
 
@@ -136,7 +137,14 @@ func TestUserAdminHandlers_LogTheMemberDeactivationFailure(t *testing.T) {
 		pending, err := db.GetQueries().CreateUser(ctx,
 			pendingUserParams("user-deny-log", "user-deny-log@example.com", "Pending"))
 		require.NoError(t, err)
-		_, err = db.AddTeamMember(ctx, "Pending", "user-deny-log@example.com", nil)
+		// The member row of a sign-up is pending. An ACTIVE row is a
+		// colleague's: denying a duplicate sign-up must not take them
+		// off the rota, so the deny path leaves it alone.
+		_, err = db.GetQueries().AddPendingTeamMember(ctx, sqlc.AddPendingTeamMemberParams{
+			ID:    "member-deny-log",
+			Name:  "Pending",
+			Email: "user-deny-log@example.com",
+		})
 		require.NoError(t, err)
 		blockTeamMemberWrites(ctx, t, db, "block_team_member_update_deny")
 

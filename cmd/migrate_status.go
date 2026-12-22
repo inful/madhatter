@@ -4,15 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"io/fs"
 	"log"
 	"os"
-	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/inful/madhatter/internal/database"
-	"github.com/inful/madhatter/migrations"
 	_ "github.com/ncruces/go-sqlite3/driver"
 	_ "github.com/ncruces/go-sqlite3/embed"
 )
@@ -69,7 +65,7 @@ func runMigrateStatus(ctx context.Context, dbPath string) (string, error) {
 		return "", fmt.Errorf("read migration status: %w", err)
 	}
 
-	versions, source, err := migrationVersionSet()
+	versions, source, err := database.MigrationVersionSet()
 	if err != nil {
 		return "", err
 	}
@@ -92,7 +88,7 @@ func runMigrateStatus(ctx context.Context, dbPath string) (string, error) {
 	fmt.Fprintf(&b, "  Latest known:    %d\n", latestKnown)
 	fmt.Fprintf(&b, "  Pending:         %d\n", pending)
 	fmt.Fprintf(&b, "  Migration set:   %s\n", source)
-	if source == embeddedMigrationSource {
+	if source == database.EmbeddedMigrationSource {
 		fmt.Fprint(&b, "\n")
 		fmt.Fprint(&b, "The release tarball ships its migrations inside the binary:\n")
 		fmt.Fprint(&b, "there is no migrations/ directory next to the binary, so the\n")
@@ -106,56 +102,4 @@ func runMigrateStatus(ctx context.Context, dbPath string) (string, error) {
 		fmt.Fprint(&b, "  UPDATE schema_migrations SET dirty = 0;\n")
 	}
 	return b.String(), nil
-}
-
-// embeddedMigrationSource names the migration set that lives inside
-// the binary.
-const embeddedMigrationSource = "embedded in the binary"
-
-// migrationVersionSet returns the migration versions the server will
-// apply, and where they came from.
-//
-// The runner prefers a migrations/ directory next to the binary over
-// the embedded copy — the directory wins, so it is the set the
-// server applies. When there is no directory on disk the embedded
-// set is what the server applies, and it is what the status report
-// must count against.
-func migrationVersionSet() ([]uint, string, error) {
-	onDisk, err := database.ListMigrationVersions()
-	if err != nil {
-		return nil, "", fmt.Errorf("list migrations on disk: %w", err)
-	}
-	if len(onDisk) > 0 {
-		return onDisk, "migrations/ directory", nil
-	}
-
-	embedded, err := embeddedMigrationVersions()
-	if err != nil {
-		return nil, "", err
-	}
-	return embedded, embeddedMigrationSource, nil
-}
-
-// embeddedMigrationVersions returns the numeric prefixes of the
-// migration files compiled into the binary, sorted ascending.
-func embeddedMigrationVersions() ([]uint, error) {
-	entries, err := fs.ReadDir(migrations.FS, ".")
-	if err != nil {
-		return nil, fmt.Errorf("read embedded migrations: %w", err)
-	}
-
-	versions := make([]uint, 0, len(entries))
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".up.sql") {
-			continue
-		}
-		prefix, _, _ := strings.Cut(e.Name(), "_")
-		v, parseErr := strconv.ParseUint(prefix, 10, 32)
-		if parseErr != nil {
-			continue
-		}
-		versions = append(versions, uint(v))
-	}
-	slices.Sort(versions)
-	return versions, nil
 }

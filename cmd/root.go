@@ -616,6 +616,11 @@ func calendarExportCommand(ctx context.Context, db *database.DB) {
 // every leave in the database. The operation is idempotent on a
 // steady-state rota, so it's safe to invoke at any time — including
 // to recover from manual cover edits or to confirm a deploy.
+//
+// A leave that could not be processed is a failure of the command, not
+// a footnote: the covers for that leave are missing, and a cron job
+// that reports success while covers are missing is worse than one
+// that reports the failure.
 func reassignCoversCommand(ctx context.Context, db *database.DB) {
 	//nolint:contextcheck // holiday service goroutines are fire-and-forget; the call chain through InitializeHolidayService does not accept a context.
 	holidayService, err := holiday.InitializeHolidayService(db)
@@ -635,6 +640,11 @@ func reassignCoversCommand(ctx context.Context, db *database.DB) {
 	stopHolidayService(holidayService)
 	log.Printf("Reassignment: %d leaves processed, %d covers changed\n",
 		result.LeavesProcessed, result.CoversChanged)
+	if len(result.Failures) > 0 {
+		fmt.Fprintf(os.Stderr, "Reassignment: %d leave(s) failed to process and were skipped: %v\n",
+			len(result.Failures), result.Failures)
+		os.Exit(1)
+	}
 }
 
 // runCoverReassignment is the startup-hook entry point used by
@@ -752,6 +762,27 @@ func swapReconcileCommand(ctx context.Context, db *database.DB) {
 		os.Exit(1)
 	}
 	printSwapReconcileReport(results, CLI.Swap.Reconcile.Apply)
+	if swapReconcileHasFatalError(results) {
+		fmt.Fprintln(os.Stderr, "swap reconcile: one or more swaps could not be reconciled — see the errors above")
+		os.Exit(1)
+	}
+}
+
+// swapReconcileHasFatalError reports whether any swap in the report
+// carries a fatal error.
+//
+// The bulk walk does not abort on one bad swap: the operator wants to
+// see every swap's drift in one pass. The error travels as a drift
+// entry with the field name "error", so the report can show it — and
+// the command must still exit non-zero, because a swap that was not
+// repaired is a failure of the run.
+func swapReconcileHasFatalError(results []database.HatSwapReconcileResult) bool {
+	for _, r := range results {
+		if len(r.RequesterDrift) > 0 && r.RequesterDrift[0].Field == "error" {
+			return true
+		}
+	}
+	return false
 }
 
 // runSwapReconcile is the testable inner half of swapReconcileCommand:

@@ -171,7 +171,7 @@ func TestRunMigrateStatus_FallsBackToEmbeddedMigrations(t *testing.T) {
 	// The count is read from the embedded set rather than pinned to
 	// a number: every migration added to the repo would otherwise
 	// break this test.
-	embedded, err := embeddedMigrationVersions()
+	embedded, err := database.EmbeddedMigrationVersions()
 	require.NoError(t, err)
 	require.NotEmpty(t, embedded)
 	want := fmt.Sprintf("Latest known:    %d", embedded[len(embedded)-1])

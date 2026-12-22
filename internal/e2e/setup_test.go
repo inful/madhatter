@@ -338,11 +338,18 @@ func chromiumPath() string {
 //
 // If no Chromium binary is found, the test is skipped with a
 // helpful message rather than failing with a chromedp panic.
+//
+// In CI the missing browser is a failure, not a skip: the job would
+// go green with every test skipped, and the browser suite would be
+// silently off.
 func (h *Harness) browserContext(t *testing.T) (context.Context, context.CancelFunc) {
 	t.Helper()
 
 	bin := chromiumPath()
 	if bin == "" {
+		if os.Getenv("CI") != "" {
+			t.Fatal("no chromium binary found: the browser suite must run in CI")
+		}
 		t.Skip("no chromium binary found; install with `brew install --cask chromium` " +
 			"or set CHROMEDP_CHROME_PATH")
 	}

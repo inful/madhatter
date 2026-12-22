@@ -123,6 +123,18 @@ func TestCalendar_SubscriptionFlow(t *testing.T) {
 		t.Errorf("ICS feed missing any VEVENT; first 400 chars:\n%s",
 			truncate(ics, 400))
 	}
+
+	// The feed carries the member and a date, not just the envelope:
+	// a feed that emitted one empty event on the wrong day passed the
+	// assertions above.
+	if !strings.Contains(ics, "Development User") {
+		t.Errorf("ICS feed does not carry the member; first 400 chars:\n%s",
+			truncate(ics, 400))
+	}
+	if !regexp.MustCompile(`DTSTART[^:]*:\d{8}`).MatchString(ics) {
+		t.Errorf("ICS feed carries no dated event; first 400 chars:\n%s",
+			truncate(ics, 400))
+	}
 }
 
 // absoluteURL resolves a reference URL against a base URL. If the

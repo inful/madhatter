@@ -89,52 +89,6 @@ func (q *Queries) GetPendingSwapForRequesterRow(ctx context.Context, requesterWf
 	return i, err
 }
 
-const getPendingSwapsForRequester = `-- name: GetPendingSwapsForRequester :many
-SELECT id, requester_wfh_request_id, target_member_id, swap_date, status,
-       created_at, updated_at, resolved_at
-FROM wfh_assignment_swaps
-WHERE requester_wfh_request_id IN
-    (SELECT id FROM wfh_requests WHERE member_id = ?)
-  AND status = 'pending'
-ORDER BY created_at DESC
-`
-
-// Outbound read for the requester. Returns all swaps the
-// current member has opened that are still pending. Used
-// by the swap form to show "your swap is awaiting N's
-// decision" and by the cancel button.
-func (q *Queries) GetPendingSwapsForRequester(ctx context.Context, memberID string) ([]WfhAssignmentSwap, error) {
-	rows, err := q.db.QueryContext(ctx, getPendingSwapsForRequester, memberID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []WfhAssignmentSwap{}
-	for rows.Next() {
-		var i WfhAssignmentSwap
-		if err := rows.Scan(
-			&i.ID,
-			&i.RequesterWfhRequestID,
-			&i.TargetMemberID,
-			&i.SwapDate,
-			&i.Status,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.ResolvedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const getPendingSwapsForTarget = `-- name: GetPendingSwapsForTarget :many
 SELECT id, requester_wfh_request_id, target_member_id, swap_date, status,
        created_at, updated_at, resolved_at

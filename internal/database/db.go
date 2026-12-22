@@ -564,6 +564,16 @@ func (db *DB) GetMemberByEmail(ctx context.Context, email string) (*TeamMember, 
 	return &tm, nil
 }
 
+// UpdateTeamMember updates a member's name, address and birthdate.
+//
+// The address is the only link between the login account and the
+// member row, and a session resolves the member through the
+// account's address: an admin who corrected a member's address moved
+// the member row alone before, so the account kept the old address
+// and every later session resolved to no member at all.
+//
+// Both writes are one transaction: the two rows agree afterwards, or
+// neither of them moved.
 func (db *DB) UpdateTeamMember(ctx context.Context, id, name, email string, birthdate *time.Time) error {
 	if id == "" || name == "" || email == "" {
 		return errors.New("id, name and email cannot be empty")
@@ -585,11 +595,62 @@ func (db *DB) UpdateTeamMember(ctx context.Context, id, name, email string, birt
 		Birthdate: bday,
 	}
 
-	err := db.queries.UpdateTeamMember(ctx, params)
-	if err != nil && isUniqueConstraintError(err) {
-		return ErrTeamMemberExists
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
 	}
-	return err
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	if err := db.updateTeamMemberTx(ctx, tx, params); err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}
+
+// updateTeamMemberTx writes the member row and moves the login
+// account that carried the old address with it, inside the caller's
+// transaction.
+//
+// The two rows are one decision: an account left on an address the
+// member no longer has resolves to no member at all, so the member
+// row and the account row move together or not at all.
+func (db *DB) updateTeamMemberTx(ctx context.Context, tx *sql.Tx, params sqlc.UpdateTeamMemberParams) error {
+	q := db.queries.WithTx(tx)
+
+	// The address the member had before this edit: the account that
+	// carries it moves to the new one.
+	oldAddress := ""
+	member, err := q.GetMemberByID(ctx, params.ID)
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		// No member row: the update below writes nothing, as it did
+		// before this method learned about accounts.
+	} else {
+		oldAddress = member.Email
+	}
+
+	if err := q.UpdateTeamMember(ctx, params); err != nil {
+		if isUniqueConstraintError(err) {
+			return ErrTeamMemberExists
+		}
+		return err
+	}
+
+	if oldAddress == "" || oldAddress == params.Email {
+		return nil
+	}
+	if err := moveAccountToAddress(ctx, tx, oldAddress, params.Email); err != nil {
+		if isUniqueConstraintError(err) {
+			return ErrTeamMemberExists
+		}
+		return err
+	}
+	return nil
 }
 
 func (db *DB) DeleteTeamMember(ctx context.Context, id string) error {

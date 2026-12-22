@@ -23,7 +23,14 @@ func TestEnsureTeamMember_PendingUserIsNotOnTheRota(t *testing.T) {
 	userService := NewUserService(db.GetQueries())
 	ctx := context.Background()
 
-	err := userService.EnsureTeamMember(ctx, &UserInfo{
+	account, err := userService.GetOrCreateUser(ctx, &UserInfo{
+		ID:    "provider-pending",
+		Email: "pending@example.com",
+		Name:  "Pending Person",
+	}, "forgejo")
+	require.NoError(t, err)
+
+	err = userService.EnsureTeamMember(ctx, account, &UserInfo{
 		ID:    "provider-pending",
 		Email: "pending@example.com",
 		Name:  "Pending Person",
@@ -48,7 +55,14 @@ func TestEnsureTeamMember_ActiveUserIsOnTheRota(t *testing.T) {
 	userService := NewUserService(db.GetQueries())
 	ctx := context.Background()
 
-	err := userService.EnsureTeamMember(ctx, &UserInfo{
+	account, err := userService.GetOrCreateUser(ctx, &UserInfo{
+		ID:    "provider-active",
+		Email: "active@example.com",
+		Name:  "Active Person",
+	}, "forgejo")
+	require.NoError(t, err)
+
+	err = userService.EnsureTeamMember(ctx, account, &UserInfo{
 		ID:    "provider-active",
 		Email: "active@example.com",
 		Name:  "Active Person",
@@ -82,7 +96,14 @@ func TestEnsureTeamMember_PendingUserDoesNotActivateAnExistingMember(t *testing.
 	require.NoError(t, err)
 	require.NoError(t, db.GetQueries().DeactivateTeamMember(ctx, denied.ID))
 
-	err = userService.EnsureTeamMember(ctx, &UserInfo{
+	account, err := userService.GetOrCreateUser(ctx, &UserInfo{
+		ID:    "provider-denied",
+		Email: "denied@example.com",
+		Name:  "Denied Person",
+	}, "forgejo")
+	require.NoError(t, err)
+
+	err = userService.EnsureTeamMember(ctx, account, &UserInfo{
 		ID:    "provider-denied",
 		Email: "denied@example.com",
 		Name:  "Denied Person",

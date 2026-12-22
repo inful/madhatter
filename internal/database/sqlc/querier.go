@@ -304,11 +304,6 @@ type Querier interface {
 	// INSERT to enforce "one pending swap per assigned row".
 	GetPendingSwapForRequesterRow(ctx context.Context, requesterWfhRequestID string) (WfhAssignmentSwap, error)
 	GetPendingSwapsForMember(ctx context.Context, targetMemberID string) ([]HatSwap, error)
-	// Outbound read for the requester. Returns all swaps the
-	// current member has opened that are still pending. Used
-	// by the swap form to show "your swap is awaiting N's
-	// decision" and by the cancel button.
-	GetPendingSwapsForRequester(ctx context.Context, memberID string) ([]WfhAssignmentSwap, error)
 	// Inbox read for the target member. Returns all swaps where
 	// the target is the current user and status='pending'. The
 	// idx_wfh_assignment_swaps_target index covers this.

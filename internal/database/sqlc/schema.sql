@@ -129,7 +129,6 @@ CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 -- See migration 000037.
 CREATE INDEX IF NOT EXISTS idx_sessions_expires_julian
     ON sessions(datetime(expires_at));
-CREATE INDEX IF NOT EXISTS idx_oauth_tokens_user_provider ON oauth_tokens(user_id, provider);
 
 -- API Token Authentication Tables
 CREATE TABLE IF NOT EXISTS api_tokens (

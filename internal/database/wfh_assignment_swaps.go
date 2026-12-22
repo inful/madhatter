@@ -74,22 +74,6 @@ func (db *DB) GetPendingWFHSwapsForTarget(ctx context.Context, targetMemberID st
 	return out, nil
 }
 
-// GetPendingWFHSwapsForRequesterMember returns all pending
-// swaps that any of the given member's WFH rows have
-// originated. Used by the WFH list page to render "your swap
-// is awaiting N's decision" and to expose the cancel button.
-func (db *DB) GetPendingWFHSwapsForRequesterMember(ctx context.Context, memberID string) ([]WFHAssignmentSwap, error) {
-	rows, err := db.queries.GetPendingSwapsForRequester(ctx, memberID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]WFHAssignmentSwap, len(rows))
-	for i := range rows {
-		out[i] = *swapFromSQLC(rows[i])
-	}
-	return out, nil
-}
-
 // ErrNoPendingSwapForRow is the sentinel returned by
 // GetPendingWFHSwapForRequesterRow when no pending swap
 // exists for the given assigned wfh_request row. The

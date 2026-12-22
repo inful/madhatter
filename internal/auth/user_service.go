@@ -38,6 +38,10 @@ func IsUserActive(u *sqlc.User) bool {
 // bootstrapped as active + admin so the operator can log in. Callers
 // (the OAuth callback) should check IsUserActive on the returned user
 // and refuse to issue a session for a pending one.
+//
+// The account is found by (provider, provider_id), so the identity
+// provider's address may move on without the account following it:
+// the address on file is the one the app uses (see EnsureTeamMember).
 func (us *UserService) GetOrCreateUser(ctx context.Context, userInfo *UserInfo, providerName string) (*sqlc.User, error) {
 	// Try to find existing user by provider
 	existingUser, err := us.db.GetUserByProvider(ctx, sqlc.GetUserByProviderParams{
@@ -82,21 +86,38 @@ func (us *UserService) GetOrCreateUser(ctx context.Context, userInfo *UserInfo, 
 }
 
 // EnsureTeamMember ensures a corresponding team member exists for an
-// authenticated user. isActive is the user's is_active flag — when
-// false (pending admin approval), the team member is created or
-// looked up but a deactivated team member is NOT reactivated, so
-// the admin can see pending users on the team page without
-// silently restoring access.
+// authenticated user.
+//
+// The address on file is the identity: the account's address is the
+// member's address. The identity provider's address may move on — a
+// new mailbox, a corrected spelling — and the app follows the
+// account: the member row the account's address points at is kept.
+// Looking the member up by the provider's address instead found
+// nothing and inserted a SECOND member row: the rota carried two
+// rows for one person, the headcount was wrong, and the member's
+// leave, WFH and notifications stayed on the old row.
+//
+// isActive is the account's is_active flag — when false (pending
+// admin approval), the team member is created or looked up but a
+// deactivated team member is NOT reactivated, so the admin can see
+// pending users on the team page without silently restoring access.
 //
 // If the member exists and isActive is true, the member is
 // reactivated (if inactive) but its existing display name is
 // preserved.
 // If not, it will be created.
-func (us *UserService) EnsureTeamMember(ctx context.Context, userInfo *UserInfo, isActive bool) error {
-	name, email, err := normalizeUserIdentity(userInfo)
+func (us *UserService) EnsureTeamMember(ctx context.Context, account *sqlc.User, userInfo *UserInfo, isActive bool) error {
+	name, _, err := normalizeUserIdentity(userInfo)
 	if err != nil {
 		return err
 	}
+
+	// The account's address is the member's address — the two rows
+	// are linked by it, and the session carries the account.
+	if account == nil || account.Email == "" {
+		return errors.New("the account has no address")
+	}
+	email := account.Email
 
 	member, err := us.db.GetMemberByEmail(ctx, email)
 	if err == nil {

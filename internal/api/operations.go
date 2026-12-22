@@ -104,6 +104,34 @@ func (s *Server) registerOperations(development bool) {
 	}, s.handleListLeave)
 
 	huma.Register(s.api, huma.Operation{
+		OperationID: "list-leave-proposals",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/leave/proposals",
+		Summary:     "List the caller's own leave requests",
+		Description: "The requests the caller filed, whatever became of them. " +
+			"The whole team's requests are on the web's requests page.",
+		Tags: []string{"Leave"},
+		Security: []map[string][]string{
+			{"sessionAuth": {}},
+			{"apiTokenAuth": {}},
+		},
+	}, s.handleListLeaveProposals)
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "cancel-leave-proposal",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/leave/proposals/{id}/cancel",
+		Summary:     "Cancel a pending leave request",
+		Description: "The caller may cancel their own request; an admin may cancel anybody's. " +
+			"A request that is not pending any more is a 409, and a request that is not the caller's is a 403.",
+		Tags: []string{"Leave"},
+		Security: []map[string][]string{
+			{"sessionAuth": {}},
+			{"apiTokenAuth": {}},
+		},
+	}, s.handleCancelLeaveProposal)
+
+	huma.Register(s.api, huma.Operation{
 		OperationID: "update-leave",
 		Method:      http.MethodPut,
 		Path:        "/api/v1/leave/{id}",

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -88,11 +89,16 @@ func (s *Server) handleReportLeave(ctx context.Context, input *ReportLeaveInput)
 		return nil, err
 	}
 
-	if _, err := s.db.GetMemberByID(ctx, memberID); err != nil {
-		return nil, huma.Error400BadRequest("Unknown team member")
+	// The member must be on file. The lookup tells a member that is
+	// not there from a broken database: the shared resolver does the
+	// same, and this copy used to answer 400 for both, so a dead
+	// database was reported to the caller as an unknown team member
+	// and nothing was logged.
+	if err := s.checkMemberOnFile(ctx, memberID); err != nil {
+		return nil, err
 	}
 
-	proposalID, err := s.db.CreateLeaveProposal(ctx, database.LeaveProposal{
+	proposalID, err := s.createLeaveProposal(ctx, database.LeaveProposal{
 		MemberID:  memberID,
 		StartDate: input.Body.StartDate,
 		EndDate:   input.Body.EndDate,
@@ -104,7 +110,7 @@ func (s *Server) handleReportLeave(ctx context.Context, input *ReportLeaveInput)
 		CreatedBy: user.UserID,
 	})
 	if err != nil {
-		return nil, internalError(ctx, "Failed to create the leave request", err)
+		return nil, err
 	}
 
 	resp := &ReportLeaveOutput{}
@@ -114,6 +120,35 @@ func (s *Server) handleReportLeave(ctx context.Context, input *ReportLeaveInput)
 	resp.Body.EndDate = input.Body.EndDate
 	resp.Body.Message = "Leave request submitted; it waits for an admin to approve it"
 	return resp, nil
+}
+
+// checkMemberOnFile refuses a member that is not on file, and tells
+// that apart from a database that is not answering.
+func (s *Server) checkMemberOnFile(ctx context.Context, memberID string) error {
+	if _, err := s.db.GetMemberByID(ctx, memberID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return huma.Error400BadRequest("Unknown team member")
+		}
+
+		return internalError(ctx, "Failed to look up team member", err)
+	}
+
+	return nil
+}
+
+// createLeaveProposal files the request. A member that is not on file
+// is the caller's mistake; the web says the same thing.
+func (s *Server) createLeaveProposal(ctx context.Context, proposal database.LeaveProposal) (string, error) {
+	proposalID, err := s.db.CreateLeaveProposal(ctx, proposal)
+	if err != nil {
+		if errors.Is(err, database.ErrMemberNotFound) {
+			return "", huma.Error400BadRequest("Unknown team member")
+		}
+
+		return "", internalError(ctx, "Failed to create the leave request", err)
+	}
+
+	return proposalID, nil
 }
 
 // checkLeaveProposalOverlap refuses a request that clashes with the

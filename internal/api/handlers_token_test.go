@@ -2,13 +2,63 @@ package api
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/inful/madhatter/internal/ratelimit"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// expirySlack is how much slack the expiry comparison gets: the
+// reported value is truncated to the second.
+const expirySlack = 2 * time.Second
+
+// twoHoursEast is a fixed zone two hours east of Greenwich.
+const twoHoursEast = 2 * 60 * 60
+
+// TestFormatNullableTime_ReportsTheUTCInstant pins that a timestamp
+// is reported as the UTC instant.
+//
+// The value was the server's local wall clock with a "Z" bolted on, so
+// on a deployment east of Greenwich the reported expiry was an hour
+// late: a client that refreshed at expires_at - 5min got a 403 an
+// hour before the token really died.
+func TestFormatNullableTime_ReportsTheUTCInstant(t *testing.T) {
+	got := formatNullableTime(sql.NullTime{
+		Time:  time.Date(2026, time.January, 21, 12, 0, 0, 0, time.FixedZone("UTC+2", twoHoursEast)),
+		Valid: true,
+	})
+
+	assert.Equal(t, "2026-01-21T10:00:00Z", got,
+		"a timestamp must be reported as the UTC instant")
+}
+
+// TestGenerateAPIToken_ExpiresAtIsTheUTCInstant pins that a minted
+// token reports the instant it really dies at.
+func TestGenerateAPIToken_ExpiresAtIsTheUTCInstant(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	sessionToken := sessionTokenFor(t, server, "expiry@example.com", false)
+	cookie := &http.Cookie{Name: "session_token", Value: sessionToken, Path: "/", HttpOnly: true, Secure: false, SameSite: http.SameSiteLaxMode} //nolint:gosec // G124 false positive: cookie has all required security attributes
+
+	w := doJSONRequest(t, server, http.MethodPost, "/api/v1/tokens/generate",
+		map[string]any{"name": "script", "expiry_days": 1}, nil, []*http.Cookie{cookie})
+	require.Equal(t, http.StatusOK, w.Code, "body %q", w.Body.String())
+
+	var body GenerateAPITokenOutput
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body.Body))
+
+	got, err := time.Parse("2006-01-02T15:04:05Z", body.Body.ExpiresAt)
+	require.NoError(t, err, "the expiry must be an ISO 8601 instant")
+
+	assert.WithinDuration(t, time.Now().UTC().AddDate(0, 0, 1), got, expirySlack,
+		"the reported expiry must be the UTC instant, not the local clock tagged Z")
+}
 
 // TestAPITokenEndpoints_RefuseABearerToken pins the rule that makes
 // revoking a token worth something: a bearer token cannot mint a

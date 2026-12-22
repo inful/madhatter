@@ -6,14 +6,13 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/calendar"
-	"github.com/inful/madhatter/internal/envutil"
+	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/significantdates"
 	"github.com/inful/madhatter/internal/web"
 )
@@ -77,6 +76,12 @@ func (s *Server) handleSubscribeCalendar(ctx context.Context, input *SubscribeCa
 	} else {
 		token, err = s.db.CreateCalendarSubscription(ctx, memberID)
 		if err != nil {
+			// A member that is not on file is the caller's mistake,
+			// not a server fault: the web's form answers 400 too.
+			if errors.Is(err, database.ErrMemberNotFound) {
+				return nil, huma.Error400BadRequest("That team member is not on file.")
+			}
+
 			return nil, internalError(ctx, "Failed to create calendar subscription", err)
 		}
 	}
@@ -141,48 +146,23 @@ func (s *Server) handleCalendarICS(w http.ResponseWriter, r *http.Request) {
 
 // buildSupportCalendarOptions assembles the SupportCalendarOptions for
 // the API's feed from the operator's environment variables and the
-// wired-in materialiser and holiday lookup.
+// wired-in holiday lookup.
 //
-// The web handler assembles the same options (internal/web's
-// buildSupportCalendarOptions), so the API's feed and the web's feed
-// for the same token are the same calendar: the same templates, the
-// same alarms, the same holidays and the same per-day presence
-// snapshot.
+// The web handler assembles the same options through
+// calendar.SupportCalendarOptionsFromEnv, so the API's feed and the
+// web's feed for the same token are the same calendar: the same
+// templates, the same alarms, the same holidays and the same per-day
+// presence snapshot.
 //
 // lookaheadDays is the window of the feed these options are built
 // for: the significant dates are asked for in this feed's own window,
 // so the generator's window and the handler's never disagree.
 func (s *Server) buildSupportCalendarOptions(ctx context.Context, lookaheadDays int) calendar.SupportCalendarOptions {
-	opts := calendar.SupportCalendarOptions{
-		SupportDayLinks:                   calendar.ParseMeetingLinks(os.Getenv("SUPPORT_DAY_LINKS")),
-		WithAlarm:                         true,
-		ShuffleSeed:                       os.Getenv("SUPPORT_DAY_SHUFFLE_SEED"),
-		SupportAssignmentTemplateTextPath: os.Getenv("SUPPORT_ASSIGNMENT_TEMPLATE_TEXT_PATH"),
-		SupportAssignmentTemplateHTMLPath: os.Getenv("SUPPORT_ASSIGNMENT_TEMPLATE_HTML_PATH"),
-		LeaveTemplateTextPath:             os.Getenv("LEAVE_TEMPLATE_TEXT_PATH"),
-		LeaveTemplateHTMLPath:             os.Getenv("LEAVE_TEMPLATE_HTML_PATH"),
-		HolidayTemplateTextPath:           os.Getenv("HOLIDAY_TEMPLATE_TEXT_PATH"),
-		HolidayTemplateHTMLPath:           os.Getenv("HOLIDAY_TEMPLATE_HTML_PATH"),
-		BirthdayTemplateTextPath:          os.Getenv("BIRTHDAY_TEMPLATE_TEXT_PATH"),
-		BirthdayTemplateHTMLPath:          os.Getenv("BIRTHDAY_TEMPLATE_HTML_PATH"),
-	}
+	var holidayLookup calendar.HolidayLookup
 	if s.holidayService != nil {
-		opts.HolidayLookup = web.NewHolidayLookup(s.holidayService)
+		holidayLookup = web.NewHolidayLookup(s.holidayService)
 	}
-	// The WFH settlement hooks (the recurring materialiser, the
-	// seat-cap picker, the co-presence writer) are deliberately NOT
-	// wired here: a feed download is a GET, and the WFH scheduler
-	// owns those writes — it runs them every 15 minutes. The feed
-	// reads what the scheduler wrote.
-	if envutil.Bool("CALENDAR_BIRTHDAYS_ENABLED", true) {
-		// The birthday probe is best-effort: a failure drops the
-		// birthday VEVENTs and nothing else.
-		if bdays, bErr := s.db.GetActiveMembersWithBirthdates(ctx); bErr != nil {
-			slog.WarnContext(ctx, "birthday probe failed; calendar feed will omit birthday events", "error", bErr)
-		} else {
-			opts.Birthdays = bdays
-		}
-	}
+	opts := calendar.SupportCalendarOptionsFromEnv(ctx, s.db, holidayLookup, nil)
 	s.addSignificantDatesToOptions(ctx, &opts, lookaheadDays)
 	return opts
 }

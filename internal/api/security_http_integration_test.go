@@ -201,6 +201,12 @@ func buildRequestBuilders(
 		"list-leave": func() requestSpec {
 			return requestSpec{Method: http.MethodGet, Path: "/api/v1/leave"}
 		},
+		"list-leave-proposals": func() requestSpec {
+			return requestSpec{Method: http.MethodGet, Path: "/api/v1/leave/proposals"}
+		},
+		"cancel-leave-proposal": func() requestSpec {
+			return requestSpec{Method: http.MethodPost, Path: "/api/v1/leave/proposals/00000000-0000-0000-0000-000000000001/cancel"}
+		},
 		"update-leave": func() requestSpec {
 			return requestSpec{Method: http.MethodPut, Path: "/api/v1/leave/" + leaveToUpdate, Body: map[string]any{"member_id": memberA, "start_date": "2024-01-17", "end_date": "2024-01-17"}, RequiresAdmin: true}
 		},

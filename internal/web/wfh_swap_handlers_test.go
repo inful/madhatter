@@ -17,6 +17,54 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestHandleWFHAdminReassign_NoServiceAnswers503 pins the feature
+// switch on the admin reassign route.
+//
+// With WFH_ENABLED=false the server never builds the service, so the
+// handler holds a nil pointer. The sibling admin routes answer 503;
+// this one dereferenced the nil and panicked -- a 500 plus a stack
+// trace in the log.
+func TestHandleWFHAdminReassign_NoServiceAnswers503(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupSwapTestDB(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "alice@example.com", "alice@example.com", nil)
+	require.NoError(t, err)
+	require.NotEmpty(t, aliceID, "the fixture must have a member")
+	bobID, err := db.AddTeamMember(ctx, "bob@example.com", "bob@example.com", nil)
+	require.NoError(t, err)
+
+	// No wfhService wired -- the WFH feature is off.
+	h := newSwapHandler(t, db)
+	require.Nil(t, h.wfhService, "the fixture must have no WFH service")
+
+	body := url.Values{"replacement_member_id": {bobID}}
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/admin/wfh/wfh-assigned/reassign", strings.NewReader(body.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req = withUser(req, "admin@example.com", "Admin", true)
+	req = withChiParam(req, "wfh-assigned")
+
+	rr := httptest.NewRecorder()
+	require.NotPanics(t, func() {
+		h.handleWFHAdminReassign(rr, req)
+	}, "the handler must not dereference a nil WFH service")
+
+	assert.Equal(t, http.StatusServiceUnavailable, rr.Code,
+		"the route must answer 503 when the feature is off, body=%s", rr.Body.String())
+
+	// Nothing was written: Alice still has no replacement.
+	rows, err := db.GetWFHRequestsByDateRange(ctx,
+		time.Now().UTC().Format("2006-01-02"),
+		time.Now().UTC().AddDate(0, 0, 30).Format("2006-01-02"))
+	require.NoError(t, err)
+	for _, row := range rows {
+		assert.NotEqual(t, bobID, row.MemberID,
+			"no reassignment may happen while the feature is off")
+	}
+}
+
 // TestHandleWFHSwapForm_OnlyAssignedOrSwapReachable pins the
 // origin guard: the form is only meaningful for
 // origin IN ('assigned', 'swap'). A voluntary (ad_hoc) row

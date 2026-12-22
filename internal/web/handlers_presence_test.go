@@ -50,7 +50,9 @@ func TestGetUpcomingPresenceFrom_SkipsNonBusinessDays(t *testing.T) {
 	handler := &Handler{db: db, holidayChecker: holidayChecker}
 	start := time.Date(2024, time.January, 5, 0, 0, 0, 0, time.UTC)
 
-	presence, err := handler.getUpcomingPresenceFrom(ctx, start)
+	members, err := handler.db.GetActiveTeamMembers(ctx)
+	require.NoError(t, err)
+	presence, err := handler.getUpcomingPresenceFrom(ctx, start, members)
 	require.NoError(t, err)
 	require.Len(t, presence, 10)
 
@@ -96,7 +98,9 @@ func TestGetUpcomingPresenceFrom_ShowsSwapBadgeForSwappedAssignment(t *testing.T
 	require.NoError(t, db.ExecuteSwap(ctx, swapID))
 
 	handler := &Handler{db: db}
-	presence, err := handler.getUpcomingPresenceFrom(ctx, start)
+	members, err := handler.db.GetActiveTeamMembers(ctx)
+	require.NoError(t, err)
+	presence, err := handler.getUpcomingPresenceFrom(ctx, start, members)
 	require.NoError(t, err)
 	require.NotEmpty(t, presence)
 
@@ -553,7 +557,9 @@ func TestGetUpcomingPresenceFrom_ConferenceLeaveTagsCell(t *testing.T) {
 	require.NoError(t, err)
 
 	handler := &Handler{db: db, holidayChecker: func(time.Time) bool { return false }}
-	presence, err := handler.getUpcomingPresenceFrom(ctx, futureMonday)
+	members, err := handler.db.GetActiveTeamMembers(ctx)
+	require.NoError(t, err)
+	presence, err := handler.getUpcomingPresenceFrom(ctx, futureMonday, members)
 	require.NoError(t, err)
 
 	// Find the Tuesday column and check the per-member LeaveType
@@ -660,7 +666,9 @@ func TestGetUpcomingPresenceFrom_WithdrawnRecurringWFH_NotInWFHSet(t *testing.T)
 	require.NoError(t, db.WithdrawOwnWFHRequest(ctx, allRows[0].ID, aliceID))
 
 	handler := &Handler{db: db, holidayChecker: func(time.Time) bool { return false }}
-	presence, err := handler.getUpcomingPresenceFrom(ctx, futureMonday)
+	members, err := handler.db.GetActiveTeamMembers(ctx)
+	require.NoError(t, err)
+	presence, err := handler.getUpcomingPresenceFrom(ctx, futureMonday, members)
 	require.NoError(t, err)
 	require.NotEmpty(t, presence)
 

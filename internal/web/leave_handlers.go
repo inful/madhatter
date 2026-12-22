@@ -141,12 +141,22 @@ func validateLeaveDates(startDate, endDate string) error {
 // range or one past the horizon, so a member could rewrite the board
 // by editing a row.
 func ValidateLeaveRange(startDate, endDate string, isAdmin bool, horizonMonths int) error {
+	return validateLeaveRange(startDate, endDate, isAdmin, false, horizonMonths)
+}
+
+// validateLeaveRange is the rule set behind ValidateLeaveRange.
+//
+// unchanged says that the submitted range is the range the row
+// already has. The backdate rule is then not a backdate: the absence
+// started before, and the edit only changes what the row is (its
+// type, its member). The rule still bites on any range that moves.
+func validateLeaveRange(startDate, endDate string, isAdmin, unchanged bool, horizonMonths int) error {
 	if err := validateLeaveDates(startDate, endDate); err != nil {
 		return err
 	}
 
 	today := time.Now().UTC().Format("2006-01-02")
-	if !isAdmin && startDate < today {
+	if !isAdmin && !unchanged && startDate < today {
 		return errLeaveProposalInPast
 	}
 
@@ -320,7 +330,7 @@ func (h *Handler) handleLeaveEdit(w http.ResponseWriter, r *http.Request) {
 	selfMemberID := h.resolveMemberID(ctx, user.Email)
 
 	// Parse and validate the form body.
-	memberID, startDate, endDate, leaveType, ok := parseLeaveEditForm(w, r, isAdmin, selfMemberID, existing.LeaveType, h.leavePlanningHorizonMonths())
+	memberID, startDate, endDate, leaveType, ok := parseLeaveEditForm(w, r, isAdmin, selfMemberID, existing, h.leavePlanningHorizonMonths())
 	if !ok {
 		return
 	}
@@ -329,20 +339,6 @@ func (h *Handler) handleLeaveEdit(w http.ResponseWriter, r *http.Request) {
 	// covers on those days go stale and must be reconciled.
 	oldStartDate := existing.StartDate.Format("2006-01-02")
 	oldEndDate := existing.EndDate.Format("2006-01-02")
-
-	// A member may not MOVE their own leave. The absence they have
-	// is the absence that was approved, and this path writes the row
-	// directly: no request, no admin, no decision. It would also
-	// skip the on-site floor, whose guard (the WFH days withdrawn to
-	// keep it) runs on the approve path only.
-	//
-	// The ownership check above already happened, on the loaded row
-	// and before the form was read, so this refusal is a rule about
-	// the change, not about who may write.
-	if !isAdmin && (startDate != oldStartDate || endDate != oldEndDate) {
-		http.Error(w, "you cannot change the dates of your own leave — file a leave request instead", http.StatusForbidden)
-		return
-	}
 
 	// The new dates must not overlap another leave of the same
 	// member. The row being edited is excluded: a leave always
@@ -394,16 +390,16 @@ func (h *Handler) leaveEditHasNoOverlap(w http.ResponseWriter, r *http.Request, 
 // budget. On validation failure it writes the error to w and returns
 // ok=false so the caller can just `return`.
 //
-// existingLeaveType is the leave_type currently stored on the row. If
-// the form doesn't send a leave_type value (older clients, hand-rolled
-// curl), fall back to that so an edit doesn't silently reset the type
-// to plain leave.
+// existing is the row being edited: its dates say what the leave
+// looks like now, and its leave_type is the fallback when the form
+// doesn't send one (older clients, hand-rolled curl), so an edit
+// doesn't silently reset the type to plain leave.
 //
 // horizonMonths is how far ahead leave may be recorded. The edit path
 // answers to the same range rules as the create path, so a member
 // cannot edit their absence into a two-year-old range or one past the
 // planning horizon.
-func parseLeaveEditForm(w http.ResponseWriter, r *http.Request, isAdmin bool, selfMemberID, existingLeaveType string, horizonMonths int) (memberID, startDate, endDate, leaveType string, ok bool) {
+func parseLeaveEditForm(w http.ResponseWriter, r *http.Request, isAdmin bool, selfMemberID string, existing *database.LeaveRecord, horizonMonths int) (memberID, startDate, endDate, leaveType string, ok bool) {
 	if err := r.ParseForm(); err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
 		return "", "", "", "", false
@@ -419,7 +415,7 @@ func parseLeaveEditForm(w http.ResponseWriter, r *http.Request, isAdmin bool, se
 	endDate = strings.TrimSpace(r.PostForm.Get("end_date"))
 	leaveType = strings.TrimSpace(r.PostForm.Get("leave_type"))
 	if leaveType == "" {
-		leaveType = existingLeaveType
+		leaveType = existing.LeaveType
 	}
 
 	if memberID == "" {
@@ -435,12 +431,69 @@ func parseLeaveEditForm(w http.ResponseWriter, r *http.Request, isAdmin bool, se
 		return "", "", "", "", false
 	}
 
-	if err := ValidateLeaveRange(startDate, endDate, isAdmin, horizonMonths); err != nil {
-		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
+	// The dates the leave has now.
+	rng := leaveEditRange{
+		Start:    startDate,
+		End:      endDate,
+		OldStart: existing.StartDate.Format("2006-01-02"),
+		OldEnd:   existing.EndDate.Format("2006-01-02"),
+	}
+
+	if !leaveEditRangeAllowed(w, r, isAdmin, rng, horizonMonths) {
 		return "", "", "", "", false
 	}
 
 	return memberID, startDate, endDate, leaveType, true
+}
+
+// leaveEditRange is the date range of an edit: the dates the form
+// submitted and the dates the row has.
+type leaveEditRange struct {
+	Start    string
+	End      string
+	OldStart string
+	OldEnd   string
+}
+
+// unchanged reports whether the submitted range is the row's own
+// range: the edit changes what the leave is, not when it is.
+func (r leaveEditRange) unchanged() bool {
+	return r.Start == r.OldStart && r.End == r.OldEnd
+}
+
+// leaveEditRangeAllowed applies the two rules the edit path adds on
+// top of the shared range rules. It writes the refusal to w and
+// returns false when the edit is not allowed.
+//
+// A member may not MOVE their own leave. The absence they have is
+// the absence that was approved, and this path writes the row
+// directly: no request, no admin, no decision. It would also skip the
+// on-site floor, whose guard (the WFH days withdrawn to keep it) runs
+// on the approve path only.
+//
+// The refusal comes before the range rules: a member who tries to
+// move a leave that has already started used to get the bare 400 of
+// the backdate rule, which says nothing about the rule they actually
+// hit.
+//
+// The ownership check already happened, on the loaded row and before
+// the form was read, so this refusal is a rule about the change, not
+// about who may write.
+func leaveEditRangeAllowed(w http.ResponseWriter, r *http.Request, isAdmin bool, rng leaveEditRange, horizonMonths int) bool {
+	if !isAdmin && !rng.unchanged() {
+		http.Error(w, "you cannot change the dates of your own leave — file a leave request instead", http.StatusForbidden)
+		return false
+	}
+
+	// The range rules. A range that is the row's own range is not a
+	// backdate: the absence started before, and the edit only
+	// changes what the row is.
+	if err := validateLeaveRange(rng.Start, rng.End, isAdmin, rng.unchanged(), horizonMonths); err != nil {
+		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
+		return false
+	}
+
+	return true
 }
 
 func (h *Handler) handleLeaveDelete(w http.ResponseWriter, r *http.Request) {

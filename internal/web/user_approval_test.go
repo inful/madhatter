@@ -514,7 +514,7 @@ func TestUserApprovalFlow_ApproveActivatesTheTeamMember(t *testing.T) {
 
 	// The pending sign-up's team member row: present, but not active.
 	userService := auth.NewUserService(db.GetQueries())
-	require.NoError(t, userService.EnsureTeamMember(ctx, &auth.UserInfo{
+	require.NoError(t, userService.EnsureTeamMember(ctx, &pendingUser, &auth.UserInfo{
 		ID:    "provider-m-1",
 		Email: "gina@example.com",
 		Name:  "Gina",

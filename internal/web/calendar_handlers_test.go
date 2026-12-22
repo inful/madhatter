@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -121,6 +123,59 @@ func doCalendar(t *testing.T, h *Handler, path string) *httptest.ResponseRecorde
 	rr := httptest.NewRecorder()
 	h.Router().ServeHTTP(rr, req)
 	return rr
+}
+
+// calendarFeedToken pulls the feed token out of a rendered calendar
+// page: the URLs carry it as /calendar/<token>/ics.
+func calendarFeedToken(t *testing.T, body string) string {
+	t.Helper()
+	match := regexp.MustCompile(`/calendar/([0-9a-f-]{36})/ics`).FindStringSubmatch(body)
+	require.Len(t, match, 2, "the page must carry a feed token, body=%s", body)
+	return match[1]
+}
+
+// TestHandleCalendarAdminPost_ReusesTheMembersSubscription pins that
+// the admin's "create subscription" button mints one feed per member,
+// not one per click.
+//
+// Every subscription row is a live, publicly-readable URL whose token
+// is the only auth, and the rows are reaped 90 days later. The member
+// path already reuses the member's own subscription; the admin path
+// created a new one on every click.
+func TestHandleCalendarAdminPost_ReusesTheMembersSubscription(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupSwapTestDB(t)
+	defer cleanup()
+	h := newCalendarTestHandler(t, db)
+
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	post := func() *httptest.ResponseRecorder {
+		form := url.Values{"member_id": {memberID}}
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/calendar",
+			strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req = withUser(req, "admin@example.com", "Admin", true)
+		rr := httptest.NewRecorder()
+		h.handleCalendar(rr, req)
+		return rr
+	}
+
+	first := post()
+	require.Equal(t, http.StatusOK, first.Code, "body=%s", first.Body.String())
+	second := post()
+	require.Equal(t, http.StatusOK, second.Code, "body=%s", second.Body.String())
+
+	subs, err := db.GetSubscriptionsByMemberID(ctx, memberID)
+	require.NoError(t, err)
+	require.Len(t, subs, 1,
+		"two admin POSTs must leave one subscription row, got %d", len(subs))
+
+	assert.Equal(t, subs[0].Token, calendarFeedToken(t, first.Body.String()),
+		"the first POST must hand out the member's feed token")
+	assert.Equal(t, subs[0].Token, calendarFeedToken(t, second.Body.String()),
+		"the second POST must hand out the same feed token")
 }
 
 func TestHandleMeetingsDayHTML_BusinessDayRendersMeeting(t *testing.T) {

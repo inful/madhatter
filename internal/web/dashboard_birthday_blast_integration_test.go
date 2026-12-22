@@ -61,7 +61,9 @@ func TestLoadDashboardData_BirthdayBlast_IntegrationFlow(t *testing.T) {
 		require.NoError(t, err)
 
 		data := map[string]any{}
-		h.loadDashboardData(ctx, data)
+		members, err := db.GetActiveTeamMembers(ctx)
+		require.NoError(t, err)
+		h.loadDashboardData(ctx, data, members)
 
 		assert.True(t, data["FunEffectsBirthday"].(bool),
 			"FunEffectsBirthday must be true on a birthday-today business day; got %v (UpcomingBirthdays=%v)",

@@ -63,7 +63,7 @@ func (h *Handler) handleCalendarAdminPost(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	token, err := h.db.CreateCalendarSubscription(r.Context(), r.PostForm.Get("member_id"))
+	token, err := h.calendarFeedToken(r.Context(), r.PostForm.Get("member_id"))
 	if err != nil {
 		// A member id that is not on file is the admin's mistake, not a
 		// server fault: they picked a member who has left.
@@ -91,6 +91,21 @@ func (h *Handler) handleCalendarAdminPost(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// calendarFeedToken returns the member's feed token, creating the
+// subscription when the member has none.
+//
+// A subscription row is a live, publicly-readable URL whose token is
+// the only auth, and the rows are reaped 90 days later. The admin's
+// button therefore hands out the member's own subscription instead of
+// minting a new one on every click.
+func (h *Handler) calendarFeedToken(ctx context.Context, memberID string) (string, error) {
+	subs, err := h.db.GetSubscriptionsByMemberID(ctx, memberID)
+	if err == nil && len(subs) > 0 {
+		return subs[0].Token, nil
+	}
+	return h.db.CreateCalendarSubscription(ctx, memberID)
+}
+
 // loadUserSubscription resolves the logged-in user's team member record and populates
 // subscription URL data, auto-creating a subscription if none exists.
 func (h *Handler) loadUserSubscription(r *http.Request, email string, data map[string]any) {
@@ -99,17 +114,12 @@ func (h *Handler) loadUserSubscription(r *http.Request, email string, data map[s
 		return
 	}
 
-	subs, err := h.db.GetSubscriptionsByMemberID(r.Context(), member.ID)
-	if err != nil || len(subs) == 0 {
-		token, createErr := h.db.CreateCalendarSubscription(r.Context(), member.ID)
-		if createErr == nil {
-			setSubscriptionURLs(r, token, data)
-		}
-
+	token, err := h.calendarFeedToken(r.Context(), member.ID)
+	if err != nil {
 		return
 	}
 
-	setSubscriptionURLs(r, subs[0].Token, data)
+	setSubscriptionURLs(r, token, data)
 }
 
 func (h *Handler) handleCalendar(w http.ResponseWriter, r *http.Request) {
@@ -270,53 +280,25 @@ func (h *Handler) handleCalendarICS(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(icsContent)) // #nosec G705 -- ICS content is generated server-side and served as text/calendar.
 }
 
-// buildSupportCalendarOptions assembles the SupportCalendarOptions from
-// the operator's environment variables and the wired-in holiday
-// lookup. The same options are reused by the team-calendar
-// handler so behavior is consistent.
+// buildSupportCalendarOptions assembles the SupportCalendarOptions
+// from the operator's environment variables and the wired-in holiday
+// lookup. The same options are reused by the team-calendar handler so
+// behavior is consistent.
+//
+// The API's feed assembles its options the same way, through
+// calendar.SupportCalendarOptionsFromEnv, so the two feeds for the
+// same token are the same calendar.
 //
 // The WFH service is deliberately NOT wired in as the calendar's
 // materializer, picker or co-presence writer: a feed download is a
 // GET, and the calendar takes the read-only presence snapshot. The WFH
 // scheduler owns materialization and assignment.
 //
-// The Birthday probe (db.GetActiveMembersWithBirthdates) is fetched
-// once per request unless CALENDAR_BIRTHDAYS_ENABLED is set to
-// \"false\". Operators who want a leaner feed (no birthday VEVENTs)
-// can flip the gate; an empty Birthdays slice is the same code
-// path as the gate being disabled — the generator emits no
-// birthday VEVENTs.
-//
 // lookaheadDays is the window of the feed these options are built
 // for: the significant dates are asked for in this feed's own window,
 // so the generator's window and the handler's never disagree.
 func (h *Handler) buildSupportCalendarOptions(ctx context.Context, lookaheadDays int) calendar.SupportCalendarOptions {
-	opts := calendar.SupportCalendarOptions{
-		SupportDayLinks:                   calendar.ParseMeetingLinks(os.Getenv("SUPPORT_DAY_LINKS")),
-		WithAlarm:                         true,
-		ShuffleSeed:                       os.Getenv("SUPPORT_DAY_SHUFFLE_SEED"),
-		HolidayLookup:                     h.holidayLookup,
-		SupportAssignmentTemplateTextPath: os.Getenv("SUPPORT_ASSIGNMENT_TEMPLATE_TEXT_PATH"),
-		SupportAssignmentTemplateHTMLPath: os.Getenv("SUPPORT_ASSIGNMENT_TEMPLATE_HTML_PATH"),
-		LeaveTemplateTextPath:             os.Getenv("LEAVE_TEMPLATE_TEXT_PATH"),
-		LeaveTemplateHTMLPath:             os.Getenv("LEAVE_TEMPLATE_HTML_PATH"),
-		HolidayTemplateTextPath:           os.Getenv("HOLIDAY_TEMPLATE_TEXT_PATH"),
-		HolidayTemplateHTMLPath:           os.Getenv("HOLIDAY_TEMPLATE_HTML_PATH"),
-		BirthdayTemplateTextPath:          os.Getenv("BIRTHDAY_TEMPLATE_TEXT_PATH"),
-		BirthdayTemplateHTMLPath:          os.Getenv("BIRTHDAY_TEMPLATE_HTML_PATH"),
-	}
-	if envutil.Bool("CALENDAR_BIRTHDAYS_ENABLED", true) {
-		if bdays, bErr := h.db.GetActiveMembersWithBirthdates(ctx); bErr != nil {
-			// Birthday probe is best-effort — log and continue
-			// with no birthdays. The feed still renders
-			// HAT/leave/WFH/holiday events; only the birthday
-			// VEVENTs are dropped. (This mirrors the dashboard
-			// birthday probe's soft-fail policy.)
-			slog.WarnContext(ctx, "birthday probe failed; calendar feed will omit birthday events", "error", bErr)
-		} else {
-			opts.Birthdays = bdays
-		}
-	}
+	opts := calendar.SupportCalendarOptionsFromEnv(ctx, h.db, h.holidayLookup, nil)
 	h.addSignificantDatesToOptions(ctx, &opts, lookaheadDays)
 	return opts
 }

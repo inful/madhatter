@@ -175,11 +175,14 @@ func (h *Handler) isBusinessDay(date time.Time) bool {
 	return true
 }
 
-func (h *Handler) getUpcomingPresence(ctx context.Context) ([]presenceDay, error) {
+// getUpcomingPresence assembles the per-day presence slices for the
+// next weekDaysCount business days from the member list the caller
+// already loaded.
+func (h *Handler) getUpcomingPresence(ctx context.Context, members []database.TeamMember) ([]presenceDay, error) {
 	// UTC: the app's day is the UTC day. The server's local time
 	// would start the matrix on tomorrow's date in the hour before
 	// midnight UTC on a server east of Greenwich.
-	return h.getUpcomingPresenceFrom(ctx, time.Now().UTC())
+	return h.getUpcomingPresenceFrom(ctx, time.Now().UTC(), members)
 }
 
 // getAssignedMember picks the assigned member and swap status for a
@@ -316,20 +319,18 @@ func isoDate(raw string) string {
 
 // getUpcomingPresenceFrom assembles the per-day presence slices for
 // the next weekDaysCount business days starting at start. Combines
-// rota assignments, leave, and WFH (approved-explicit + recurring-
-// contractual) into a unified presenceDay view per date.
+// rota assignments, leave, and WFH (approved-explicit +
+// recurring-contractual) into a unified presenceDay view per date.
+//
+// The member list is the caller's: the dashboard loads it once per
+// render and hands it down.
 //
 //nolint:cyclop // Presence assembly coordinates assignment, leave, and WFH sources.
-func (h *Handler) getUpcomingPresenceFrom(ctx context.Context, start time.Time) ([]presenceDay, error) {
+func (h *Handler) getUpcomingPresenceFrom(ctx context.Context, start time.Time, members []database.TeamMember) ([]presenceDay, error) {
 	// UTC: the app's day is the UTC day. The start is normalized here
 	// so the days below are the UTC days whoever called: a start
 	// carrying a local zone would otherwise shift every column.
 	start = start.UTC()
-
-	members, err := h.db.GetActiveTeamMembers(ctx)
-	if err != nil {
-		return nil, err
-	}
 
 	memberMap := make(map[string]database.TeamMember, len(members))
 	for _, member := range members {

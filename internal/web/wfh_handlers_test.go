@@ -1359,6 +1359,57 @@ func TestHandleWFHRequestPost_BeyondHorizon_PreservesSelectedDate(t *testing.T) 
 		"the rejected date must be preserved in the input value so the user can correct without re-picking")
 }
 
+// TestHandleWFHRequestPost_HolidayShowsTheHolidayMessage pins that a
+// WFH request for a holiday answers with the holiday's own wording.
+//
+// The quota check refuses a holiday with the typed ErrWFHOnHoliday,
+// and the shared error table already carries the wording for it. The
+// handler threw the typed error away and answered "Failed to check
+// WFH quota." instead, which says nothing about what to do next.
+func TestHandleWFHRequestPost_HolidayShowsTheHolidayMessage(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupSwapTestDB(t)
+	defer cleanup()
+
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	holiday := time.Now().UTC().AddDate(0, 0, 3).Format("2006-01-02")
+	db.SetHolidayChecker(func(t time.Time) bool {
+		return t.Format("2006-01-02") == holiday
+	})
+	t.Cleanup(func() { db.SetHolidayChecker(nil) })
+
+	svc := wfh.NewService(db, wfh.Config{
+		Enabled:             true,
+		MinOnsitePercentage: 50,
+		MinOnsiteAbsolute:   1,
+		MaxDaysPerPeriod:    2,
+		PeriodDays:          7,
+		PeriodAnchor:        "2026-01-05",
+		SettlementDays:      2,
+		RequestHorizonDays:  90,
+	})
+	h, err := NewHandler(db, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
+	require.NoError(t, err)
+	h.wfhService = svc
+
+	rec := httptest.NewRequestWithContext(ctx, http.MethodPost, "/wfh/request",
+		strings.NewReader("date="+holiday))
+	rec.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec = withUser(rec, "alice@example.com", "Alice", false)
+
+	data := map[string]any{"Template": "wfh_request"}
+	rr := httptest.NewRecorder()
+	h.handleWFHRequestPost(rr, rec, data, memberID)
+
+	assert.Equal(t, http.StatusOK, rr.Code, "the form must re-render with the message")
+	assert.Contains(t, rr.Body.String(), "WFH requests cannot be made for holidays.",
+		"the holiday's own wording must reach the reader")
+	assert.NotContains(t, rr.Body.String(), "Failed to check WFH quota.",
+		"the generic quota failure must not stand in for the holiday")
+}
+
 // TestWFHRequest_QuotaBannerHasSpacesBetweenValues pins the
 // contract that the quota banner renders the literal words "for",
 // "period", "to", "used", "remaining" with spaces between them and

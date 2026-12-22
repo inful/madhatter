@@ -162,7 +162,7 @@ func (h *Handler) handleWFHRequestPost(w http.ResponseWriter, r *http.Request, d
 	// Check quota.
 	hasQuota, err := h.wfhService.CheckQuota(ctx, memberID, date)
 	if err != nil {
-		h.renderWFHRequestFormAt(w, r, data, memberID, "Failed to check WFH quota.", date)
+		h.renderWFHRequestFormAt(w, r, data, memberID, wfhQuotaErrorMessage(err), date)
 		return
 	}
 	if !hasQuota {
@@ -945,6 +945,20 @@ func (h *Handler) renderWFHPurge(w http.ResponseWriter, r *http.Request, data ma
 	if err := h.tmpl.ExecuteTemplate(w, "wfh_purge.html", data); err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 	}
+}
+
+// wfhQuotaErrorMessage returns the message for a failed quota check.
+//
+// The shared database.WFHErrorFor table carries the wording for the
+// sentinels a quota check can hit -- a holiday above all -- so the
+// reader is told what to do instead of reading a bare failure. A
+// failure the table does not know keeps the quota wording, which
+// names the step that failed.
+func wfhQuotaErrorMessage(err error) string {
+	if info, ok := database.WFHErrorFor(err); ok {
+		return info.Message
+	}
+	return "Failed to check WFH quota."
 }
 
 // wfhWebErrorMessage returns a user-facing message for WFH domain errors.

@@ -271,17 +271,25 @@ func (am *AuthManager) HandleCallback(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if ensureErr := am.userService.EnsureTeamMember(ctx, user, userInfo, false); ensureErr != nil {
+			if errors.Is(ensureErr, ErrAccountAddressConflict) {
+				am.renderAccountConflict(w, userInfo.Email, providerName, am.baseURL(r))
+				return
+			}
 			slog.ErrorContext(ctx, "OAuth callback: failed to ensure team member for pending user",
 				"provider", providerName, "error", ensureErr)
 			http.Error(w, "Internal server error.", http.StatusInternalServerError)
 			return
 		}
 		am.notifyPendingApproval(ctx, user, providerName)
-		am.renderPendingApproval(w, userInfo.Email, providerName, am.baseURL(r), false)
+		am.renderPendingApproval(w, userInfo.Email, providerName, am.baseURL(r), pendingAwaitingApproval)
 		return
 	}
 
 	if ensureErr := am.userService.EnsureTeamMember(ctx, user, userInfo, true); ensureErr != nil {
+		if errors.Is(ensureErr, ErrAccountAddressConflict) {
+			am.renderAccountConflict(w, userInfo.Email, providerName, am.baseURL(r))
+			return
+		}
 		slog.ErrorContext(ctx, "OAuth callback: failed to ensure team member",
 			"provider", providerName, "error", ensureErr)
 		http.Error(w, "Internal server error.", http.StatusInternalServerError)
@@ -425,11 +433,26 @@ func (am *AuthManager) baseURL(r *http.Request) string {
 // Always uses the embedded template (kept as a single source of truth
 // for the user-facing copy). Errors are surfaced as a 500 so the user
 // still gets a response rather than a blank screen.
-func (am *AuthManager) renderPendingApproval(w http.ResponseWriter, email, provider, baseURL string, deactivated bool) {
+func (am *AuthManager) renderPendingApproval(w http.ResponseWriter, email, provider, baseURL string, state pendingState) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusForbidden)
-	if err := renderPendingApproval(nil, w, email, provider, baseURL, deactivated); err != nil {
+	if err := renderPendingApproval(nil, w, email, provider, baseURL, state); err != nil {
 		http.Error(w, "failed to render pending approval page: "+err.Error(), http.StatusInternalServerError)
+	}
+}
+
+// renderAccountConflict writes the "this person already has an
+// account" page.
+//
+// The sign-in was refused because the member's address belongs to
+// another login account — the same person signing in through a second
+// provider, or the provider's user id changing. The colleague is told
+// so, and told which address works.
+func (am *AuthManager) renderAccountConflict(w http.ResponseWriter, email, provider, baseURL string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusForbidden)
+	if err := renderPendingApproval(nil, w, email, provider, baseURL, pendingAccountConflict); err != nil {
+		http.Error(w, "failed to render the account conflict page: "+err.Error(), http.StatusInternalServerError)
 	}
 }
 
@@ -437,7 +460,7 @@ func (am *AuthManager) renderPendingApproval(w http.ResponseWriter, email, provi
 // page to w. It is the same page as the pending-approval one, with
 // the wording for an account an admin switched off.
 func (am *AuthManager) renderDeactivated(w http.ResponseWriter, email, provider, baseURL string) {
-	am.renderPendingApproval(w, email, provider, baseURL, true)
+	am.renderPendingApproval(w, email, provider, baseURL, pendingDeactivated)
 }
 
 // notifyPendingApproval fires the notifier event when a new

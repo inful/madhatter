@@ -46,6 +46,8 @@ func TestEnsureTeamMember_AnAddressHeldByAnotherAccountRefusesTheSignIn(t *testi
 	err = userService.EnsureTeamMember(ctx, account, provider, true)
 	require.Error(t, err,
 		"the sign-in must be refused rather than answered with a second member row")
+	require.ErrorIs(t, err, ErrAccountAddressConflict,
+		"the callback tells the colleague why, so the refusal needs a name")
 
 	members, err := db.GetActiveTeamMembers(ctx)
 	require.NoError(t, err)

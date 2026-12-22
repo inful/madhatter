@@ -37,23 +37,45 @@
 </head>
 <body>
     <div class="card">
-        <h1>{{if .Deactivated}}Your account has been deactivated{{else}}Your account is awaiting approval{{end}}</h1>
+        {{- if eq .State "deactivated"}}
+        <h1>Your account has been deactivated</h1>
         <p>
             You just signed in to MadHatter via <strong>{{.Provider}}</strong>
             with the email <span class="email">{{.Email}}</span>.
         </p>
-        {{if .Deactivated}}
         <p>
             An administrator deactivated this account, so it cannot sign in.
             Contact your rota administrator if you believe this is a mistake.
         </p>
-        {{else}}
+        {{- else if eq .State "account_conflict"}}
+        <h1>This person already has an account</h1>
+        <p>
+            You just signed in to MadHatter via <strong>{{.Provider}}</strong>
+            with the email <span class="email">{{.Email}}</span>.
+        </p>
+        <p>
+            The team member with this name is already on file under another
+            address, and that address belongs to another login account. The
+            sign-in was refused rather than put a second row on the rota for
+            one person.
+        </p>
+        <p>
+            Sign in with the address the team member is already on file. If
+            you believe this is a mistake, please contact your rota
+            administrator and reference the email above.
+        </p>
+        {{- else}}
+        <h1>Your account is awaiting approval</h1>
+        <p>
+            You just signed in to MadHatter via <strong>{{.Provider}}</strong>
+            with the email <span class="email">{{.Email}}</span>.
+        </p>
         <p>
             An administrator needs to approve your account before you can
             sign in. This is a one-time step &mdash; once approved, future
             logins from this provider will work normally.
         </p>
-        {{end}}
+        {{- end}}
         <p class="muted">
             If you believe this is a mistake, please contact your
             rota administrator and reference the email above.

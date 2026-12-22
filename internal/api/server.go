@@ -812,10 +812,15 @@ func (s *Server) handleRevokeAPIToken(ctx context.Context, input *RevokeAPIToken
 		return nil, err
 	}
 
-	// Verify token belongs to user
+	// Verify token belongs to user. A token that is not there is a
+	// 404; a broken database is not — the caller would conclude the
+	// token was revoked and stop using it.
 	token, err := s.db.GetQueries().GetAPITokenByID(ctx, input.Path.ID)
 	if err != nil {
-		return nil, huma.Error404NotFound("Token not found")
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, huma.Error404NotFound("Token not found")
+		}
+		return nil, internalError(ctx, "Failed to look up the API token", err)
 	}
 
 	if token.UserID != userSession.UserID {

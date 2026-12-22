@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"net/http"
@@ -134,4 +135,24 @@ func TestAuthManager_HandleCallback_DeactivatedAccountIsNotAwaitingApproval(t *t
 	for _, c := range w.Result().Cookies() {
 		assert.NotEqual(t, "session_token", c.Name, "no session for a deactivated account")
 	}
+}
+
+// TestRenderPendingApproval_AccountConflict pins the page a refused
+// sign-in shows.
+//
+// The colleague is on the team under one address and signs in through
+// a second provider, which reports another. The adoption refuses —
+// creating a second member row would put one person on the rota twice
+// — and the callback turns that refusal into this page: the colleague
+// is told why, instead of being told the server is broken.
+func TestRenderPendingApproval_AccountConflict(t *testing.T) {
+	var buf bytes.Buffer
+	err := renderPendingApproval(nil, &buf, "ann.smith@corp.example", "forgejo", "", pendingAccountConflict)
+	require.NoError(t, err)
+
+	body := buf.String()
+	assert.Contains(t, body, "already has an account",
+		"the colleague must be told why")
+	assert.NotContains(t, body, "awaiting approval",
+		"the page must not talk about an approval the colleague does not need")
 }

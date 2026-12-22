@@ -129,18 +129,18 @@ func (w *coverWalk) indexFor(members []database.TeamMember) int {
 
 // commit records the slot and the member who covered a day.
 //
-// The anchor is the last cover day of the pass, in date order: a
-// leave that starts earlier than another is walked after it, and its
-// covers are older days. Moving the anchor back to them would make
-// every later cover derive from the gap instead of from the day that
-// was really last — and the persisted anchor, which the ad-hoc path
-// reads, refuses to move backwards for the same reason.
+// The rotation advances one member per cover, and every cover counts:
+// a leave whose cover days are older than the days already walked is
+// still a leave, and its cover days must land on different colleagues.
+//
+// The cursor used to refuse to move backwards over those older days.
+// It kept the member it already stood on, so every cover day of the
+// overlapping leave got the same colleague — one person covered the
+// whole absence. Before that, the cursor walked backwards instead,
+// which spread the covers but left the cursor and the persisted
+// anchor describing different rotations.
 func (w *coverWalk) commit(d time.Time, index int, memberID string) {
-	truncated := d.UTC().Truncate(dates.HoursPerDay * time.Hour)
-	if !w.lastDate.IsZero() && truncated.Before(w.lastDate) {
-		return
-	}
-	w.lastDate = truncated
+	w.lastDate = d.UTC().Truncate(dates.HoursPerDay * time.Hour)
 	w.lastIndex = index
 	w.lastMemberID = memberID
 }
@@ -697,8 +697,9 @@ func (e *Engine) AssignCoversForActiveLeaves(ctx context.Context) error {
 //
 // The day is not consulted: the candidate is the member after the one
 // who covered last in the pass, whatever the order the days were
-// walked in. The cursor stands where the persisted anchor stands, so
-// the two describe the same rotation.
+// walked in. The cursor is the pass's own sequence; the persisted
+// anchor is what the next cover outside the pass continues from, and
+// it holds the NEWEST cover — so the two are not the same thing.
 func (e *Engine) computeBatchRotationIndex(_ context.Context, _ time.Time, members []database.TeamMember) (int, error) {
 	if len(members) == 0 {
 		return 0, nil
@@ -708,8 +709,11 @@ func (e *Engine) computeBatchRotationIndex(_ context.Context, _ time.Time, membe
 
 // commitBatchRotationState records the member who covered a day in
 // the batch pass's cursor, and writes the persisted state row the
-// schedule generator reads, so the two agree on where the rotation
-// stands.
+// schedule generator reads.
+//
+// The persisted row keeps the newest cover: it refuses to move
+// backwards, so a pass over older leaves leaves it where the newest
+// cover left it.
 func (e *Engine) commitBatchRotationState(ctx context.Context, currentDate time.Time, index int, memberID string) error {
 	truncated := currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
 	e.batchWalk.commit(truncated, index, memberID)

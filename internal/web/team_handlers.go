@@ -403,18 +403,30 @@ func (h *Handler) handleTeamMemberEdit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.db.UpdateTeamMember(ctx, memberID, name, email, birthdate); err != nil {
-		// The email is the member's identity and it is unique: a
-		// second member with the same address is a mistake the admin
-		// can see and correct, not a server fault.
-		if errors.Is(err, database.ErrTeamMemberExists) {
-			http.Error(w, "a team member with that email already exists", http.StatusBadRequest)
-			return
-		}
-		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+		teamMemberUpdateError(w, r, err)
 		return
 	}
 
 	http.Redirect(w, r, "/team", http.StatusSeeOther)
+}
+
+// teamMemberUpdateError turns a failed member update into the answer
+// the admin sees.
+//
+// The email is the member's identity and it is unique: a second
+// member with the same address is a mistake the admin can see and
+// correct, not a server fault. The address may also be another
+// person's LOGIN account — no member has it, and saying so saves the
+// admin a hunt for one that is not there.
+func teamMemberUpdateError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, database.ErrTeamMemberExists):
+		http.Error(w, "a team member with that email already exists", http.StatusBadRequest)
+	case errors.Is(err, database.ErrAccountExists):
+		http.Error(w, "that address belongs to another login account", http.StatusBadRequest)
+	default:
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+	}
 }
 
 func (h *Handler) handleTeamMemberPermanentWFHUpdate(w http.ResponseWriter, r *http.Request) {

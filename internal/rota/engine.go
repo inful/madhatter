@@ -712,8 +712,8 @@ func (e *Engine) computeBatchRotationIndex(_ context.Context, _ time.Time, membe
 // schedule generator reads.
 //
 // The persisted row keeps the newest cover: it refuses to move
-// backwards, so a pass over older leaves leaves it where the newest
-// cover left it.
+// backwards, so a pass over the older absences leaves the anchor
+// where the newest cover left it.
 func (e *Engine) commitBatchRotationState(ctx context.Context, currentDate time.Time, index int, memberID string) error {
 	truncated := currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
 	e.batchWalk.commit(truncated, index, memberID)

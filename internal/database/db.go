@@ -329,6 +329,15 @@ var ErrMemberNotFound = errors.New("member not found")
 // mistake the caller can see and correct, not a server fault.
 var ErrTeamMemberExists = errors.New("a team member with that email already exists")
 
+// ErrAccountExists is returned when the address is free on the member
+// table but another person's login account already holds it.
+//
+// The two rows move together — the account follows the member — so
+// the address cannot be taken. The caller is told which table is in
+// the way: no team member has that address, and the admin would hunt
+// for one that is not there.
+var ErrAccountExists = errors.New("that address belongs to another login account")
+
 func (db *DB) AddTeamMember(ctx context.Context, name, email string, birthdate *time.Time) (string, error) {
 	if name == "" || email == "" {
 		return "", errors.New("name and email cannot be empty")
@@ -644,9 +653,13 @@ func (db *DB) updateTeamMemberTx(ctx context.Context, tx *sql.Tx, params sqlc.Up
 	if oldAddress == "" || oldAddress == params.Email {
 		return nil
 	}
-	if err := moveAccountToAddress(ctx, tx, oldAddress, params.Email); err != nil {
+	if err := moveAccountToAddress(ctx, q, oldAddress, params.Email); err != nil {
 		if isUniqueConstraintError(err) {
-			return ErrTeamMemberExists
+			// The address is free on the member table but another
+			// person's LOGIN account holds it. The member move is
+			// refused — the two rows move together or not at all —
+			// and the caller is told which table is in the way.
+			return ErrAccountExists
 		}
 		return err
 	}

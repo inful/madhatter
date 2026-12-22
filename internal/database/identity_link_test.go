@@ -92,8 +92,8 @@ func TestUpdateTeamMemberRefusesAnAddressAnotherAccountHolds(t *testing.T) {
 	require.NoError(t, err)
 
 	err = db.UpdateTeamMember(ctx, memberID, "Alice", "bob@example.com", nil)
-	require.ErrorIs(t, err, ErrTeamMemberExists,
-		"an address another account holds cannot be taken")
+	require.ErrorIs(t, err, ErrAccountExists,
+		"an address another account holds cannot be taken, and the caller is told which table is in the way")
 
 	// The member row did not move.
 	member, err := db.GetMemberByID(ctx, memberID)

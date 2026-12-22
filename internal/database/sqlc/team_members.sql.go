@@ -82,6 +82,56 @@ func (q *Queries) DeleteTeamMember(ctx context.Context, id string) error {
 	return err
 }
 
+const getActiveMembersByName = `-- name: GetActiveMembersByName :many
+SELECT id, name, email, is_active, is_exempt_from_assignment,
+	   recurring_wfh_monday, recurring_wfh_tuesday, recurring_wfh_wednesday,
+	   recurring_wfh_thursday, recurring_wfh_friday, birthdate, created_at
+FROM team_members
+WHERE name = ? COLLATE NOCASE
+  AND is_active = 1
+ORDER BY name
+`
+
+// The active members whose display name matches. The sign-in path
+// uses it to find the colleague the admin already added under
+// another address: the identity provider's address and the address
+// on file can differ, and the person is one person either way.
+func (q *Queries) GetActiveMembersByName(ctx context.Context, name string) ([]TeamMember, error) {
+	rows, err := q.db.QueryContext(ctx, getActiveMembersByName, name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TeamMember{}
+	for rows.Next() {
+		var i TeamMember
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Email,
+			&i.IsActive,
+			&i.IsExemptFromAssignment,
+			&i.RecurringWfhMonday,
+			&i.RecurringWfhTuesday,
+			&i.RecurringWfhWednesday,
+			&i.RecurringWfhThursday,
+			&i.RecurringWfhFriday,
+			&i.Birthdate,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getActiveMembersWithBirthdates = `-- name: GetActiveMembersWithBirthdates :many
 SELECT id, name, email, birthdate
 FROM team_members

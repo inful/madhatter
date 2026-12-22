@@ -100,3 +100,16 @@ ORDER BY tm.id;
 -- presence snapshot or a calendar feed.
 INSERT INTO team_members (id, name, email, is_active)
 VALUES (?, ?, ?, 0);
+
+-- name: GetActiveMembersByName :many
+-- The active members whose display name matches. The sign-in path
+-- uses it to find the colleague the admin already added under
+-- another address: the identity provider's address and the address
+-- on file can differ, and the person is one person either way.
+SELECT id, name, email, is_active, is_exempt_from_assignment,
+	   recurring_wfh_monday, recurring_wfh_tuesday, recurring_wfh_wednesday,
+	   recurring_wfh_thursday, recurring_wfh_friday, birthdate, created_at
+FROM team_members
+WHERE name = ? COLLATE NOCASE
+  AND is_active = 1
+ORDER BY name;

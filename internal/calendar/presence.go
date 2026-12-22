@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"log/slog"
 	"math"
 	"math/rand"
 	"sort"
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/dates"
 )
 
 // presenceMember is a member snapshot for template rendering. The fields
@@ -67,6 +69,13 @@ type noopHolidayLookup struct{}
 
 func (noopHolidayLookup) GetHoliday(string) (string, bool) { return "", false }
 
+// The window the presence preload covers: the rota keeps a rolling
+// window, and the feed looks a year ahead.
+const (
+	presencePreloadDaysBehind = 400
+	presencePreloadDaysAhead  = 400
+)
+
 // presenceBuilder builds a snapshot for a single date. It is reused
 // across event adders on the same day inside the day loop.
 //
@@ -86,6 +95,15 @@ type presenceBuilder struct {
 	// team does not change mid-request.
 	active       []database.TeamMember
 	activeLoaded bool
+
+	// The leave and the WFH rows of the whole window, read once and
+	// indexed by date. A feed download is a GET over ninety days, and
+	// the builder used to ask the database for the day's leave and
+	// the day's WFH rows again for every one of them: ~180 round
+	// trips for one feed.
+	leavesByDate map[string][]database.LeaveRecord
+	wfhByDate    map[string][]database.WFHRequest
+	preloaded    bool
 }
 
 func newPresenceBuilder(db *database.DB, h HolidayLookup, seed string) *presenceBuilder {
@@ -95,7 +113,55 @@ func newPresenceBuilder(db *database.DB, h HolidayLookup, seed string) *presence
 	if seed == "" {
 		seed = "support-rota-presence"
 	}
-	return &presenceBuilder{db: db, holidayLookup: h, shuffleSeed: seed}
+	return &presenceBuilder{
+		db:            db,
+		holidayLookup: h,
+		shuffleSeed:   seed,
+		leavesByDate:  map[string][]database.LeaveRecord{},
+		wfhByDate:     map[string][]database.WFHRequest{},
+	}
+}
+
+// Preload reads the leave and the WFH rows of a whole window, so the
+// per-day snapshot does not ask for them again.
+//
+// The leave rows are indexed by every day they cover, not by their
+// first day: a leave that runs over a week is on the rota for each of
+// its days.
+func (b *presenceBuilder) Preload(ctx context.Context, from, to string) error {
+	leaves, err := b.db.GetLeaveRecordsInRange(ctx, from, to)
+	if err != nil {
+		return err
+	}
+	for i := range leaves {
+		leave := &leaves[i]
+		start := leave.StartDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
+		end := leave.EndDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
+		for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
+			key := d.Format("2006-01-02")
+			b.leavesByDate[key] = append(b.leavesByDate[key], *leave)
+		}
+	}
+
+	wfhRequests, err := b.db.GetWFHRequestsByDateRange(ctx, from, to)
+	if err != nil {
+		return err
+	}
+	for i := range wfhRequests {
+		request := &wfhRequests[i]
+		if request.Status != database.WFHStatusApproved {
+			continue
+		}
+		key, keyErr := time.Parse("2006-01-02", request.Date)
+		if keyErr != nil {
+			continue
+		}
+		dateStr := key.Format("2006-01-02")
+		b.wfhByDate[dateStr] = append(b.wfhByDate[dateStr], *request)
+	}
+
+	b.preloaded = true
+	return nil
 }
 
 // SnapshotFor computes the snapshot for dateStr without touching
@@ -119,7 +185,7 @@ func (b *presenceBuilder) SnapshotFor(ctx context.Context, dateStr string) (*pre
 
 	onSite, onLeave, wfh := splitActiveByFlags(active, leaveRecords, wfhRequests)
 
-	hatName, hatIsCover, err := getHATForDate(ctx, b.db, dateStr)
+	hatName, hatID, hatIsCover, err := getHATForDate(ctx, b.db, dateStr)
 	if err != nil {
 		return nil, fmt.Errorf("get HAT for date: %w", err)
 	}
@@ -127,7 +193,7 @@ func (b *presenceBuilder) SnapshotFor(ctx context.Context, dateStr string) (*pre
 	holidayName, isHoliday := b.holidayLookup.GetHoliday(dateStr)
 	shuffledMembers := b.shuffledMembersFor(active, dateStr)
 
-	return b.assembleSnapshot(dateStr, date, active, onSite, onLeave, wfh, hatName, hatIsCover, holidayName, isHoliday, shuffledMembers), nil
+	return b.assembleSnapshot(dateStr, date, active, onSite, onLeave, wfh, hatName, hatID, hatIsCover, holidayName, isHoliday, shuffledMembers), nil
 }
 
 // loadActiveAndFlags loads the active-member list, the leave records
@@ -137,6 +203,21 @@ func (b *presenceBuilder) loadActiveAndFlags(ctx context.Context, dateStr string
 	active, err := b.activeMembers(ctx)
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	if !b.preloaded {
+		// The window covers the rota's retention and the days the
+		// feed looks ahead, so every day of it is in the preload.
+		now := time.Now().UTC()
+		from := now.AddDate(0, 0, -presencePreloadDaysBehind).Format("2006-01-02")
+		to := now.AddDate(0, 0, presencePreloadDaysAhead).Format("2006-01-02")
+		if preloadErr := b.Preload(ctx, from, to); preloadErr != nil {
+			// The per-day queries still work: the preload is an
+			// optimisation, not a requirement.
+			slog.WarnContext(ctx, "calendar presence preload failed", "error", preloadErr)
+		}
+	}
+	if b.preloaded {
+		return active, b.leavesByDate[dateStr], b.wfhByDate[dateStr], nil
 	}
 	leaveRecords, err := b.db.GetLeaveByDate(ctx, dateStr)
 	if err != nil {
@@ -217,20 +298,15 @@ func (b *presenceBuilder) assembleSnapshot(
 	active []database.TeamMember,
 	onSite, onLeave, wfh []presenceMember,
 	hatName string,
+	hatID string,
 	hatIsCover bool,
 	holidayName string,
 	isHoliday bool,
 	shuffledMembers []presenceMember,
 ) *presenceSnapshot {
-	var hatMemberID string
-	if hatName != "" {
-		for i := range active {
-			if active[i].Name == hatName {
-				hatMemberID = active[i].ID
-				break
-			}
-		}
-	}
+	// The HAT is found by their id: the name is not a key, and two
+	// members can carry the same one.
+	hatMemberID := hatID
 	// Nobody is covering when the rota names a member who is on
 	// leave and no cover was found for the day. The HAT is the
 	// original assignment in that case (a cover would have won the
@@ -281,22 +357,29 @@ func sortByName(members []presenceMember) {
 	sort.Slice(members, func(i, j int) bool { return members[i].Name < members[j].Name })
 }
 
-func getHATForDate(ctx context.Context, db *database.DB, dateStr string) (string, bool, error) {
+// getHATForDate returns the day's HAT: the member's name, their id
+// and whether a cover holds the day.
+//
+// The id comes with the name because a name is not a key: two
+// members can carry the same display name, and the snapshot then
+// resolved the day to whichever of them came first in the roster —
+// the feed said the wrong person was on duty.
+func getHATForDate(ctx context.Context, db *database.DB, dateStr string) (string, string, bool, error) {
 	assignments, err := db.GetAssignmentsByDate(ctx, dateStr)
 	if err != nil {
-		return "", false, err
+		return "", "", false, err
 	}
 	for i := range assignments {
 		if assignments[i].IsCover {
-			return assignments[i].MemberName, true, nil
+			return assignments[i].MemberName, assignments[i].MemberID, true, nil
 		}
 	}
 	for i := range assignments {
 		if !assignments[i].IsCover {
-			return assignments[i].MemberName, false, nil
+			return assignments[i].MemberName, assignments[i].MemberID, false, nil
 		}
 	}
-	return "", false, nil
+	return "", "", false, nil
 }
 
 // stableShuffle returns a copy of members in a deterministic random

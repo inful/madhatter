@@ -446,6 +446,12 @@ type Querier interface {
 	// requests page shows them all at once.
 	//
 	ListLeaveProposals(ctx context.Context) ([]LeaveProposal, error)
+	// The member's own requests, whatever became of them. The API's
+	// caller sees their own list and nobody else's, so the query asks
+	// for the member instead of reading every status and filtering in
+	// Go.
+	//
+	ListLeaveProposalsByMember(ctx context.Context, memberID string) ([]LeaveProposal, error)
 	ListLeaveProposalsByStatus(ctx context.Context, status string) ([]LeaveProposal, error)
 	// The range queries use named parameters on purpose: with positional
 	// placeholders the two dates bind to the comparison in the order they

@@ -3,24 +3,12 @@ package api
 import (
 	"context"
 	"errors"
-	"slices"
-	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/database/sqlc"
 )
-
-// The statuses a leave request can be in. The list reads them one
-// after the other: the database has no query for "one member's
-// requests".
-var leaveProposalStatuses = []string{
-	database.LeaveProposalStatusProposed,
-	database.LeaveProposalStatusApproved,
-	database.LeaveProposalStatusDenied,
-	database.LeaveProposalStatusCancelled,
-}
 
 type ListLeaveProposalsOutput struct {
 	Body struct {
@@ -65,25 +53,16 @@ func (s *Server) handleListLeaveProposals(ctx context.Context, _ *struct{}) (*Li
 
 // memberLeaveProposals returns the member's own requests, oldest
 // first.
+//
+// One query: the database has a query for "one member's requests",
+// and reading every status and filtering in Go meant every call
+// materialized the whole table four times over.
 func (s *Server) memberLeaveProposals(ctx context.Context, memberID string) ([]database.LeaveProposal, error) {
-	out := make([]database.LeaveProposal, 0)
-	for _, status := range leaveProposalStatuses {
-		rows, err := s.db.ListLeaveProposalsByStatus(ctx, status)
-		if err != nil {
-			return nil, err
-		}
-		for i := range rows {
-			if rows[i].MemberID == memberID {
-				out = append(out, rows[i])
-			}
-		}
+	rows, err := s.db.ListLeaveProposalsByMember(ctx, memberID)
+	if err != nil {
+		return nil, err
 	}
-
-	slices.SortFunc(out, func(a, b database.LeaveProposal) int {
-		return strings.Compare(a.StartDate, b.StartDate)
-	})
-
-	return out, nil
+	return rows, nil
 }
 
 // handleCancelLeaveProposal withdraws a leave request.

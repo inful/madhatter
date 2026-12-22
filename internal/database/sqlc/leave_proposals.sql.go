@@ -187,6 +187,53 @@ func (q *Queries) ListLeaveProposals(ctx context.Context) ([]LeaveProposal, erro
 	return items, nil
 }
 
+const listLeaveProposalsByMember = `-- name: ListLeaveProposalsByMember :many
+SELECT id, member_id, start_date, end_date, leave_type, status,
+       created_by, decided_by, decided_at, denial_reason, created_at
+FROM leave_proposals
+WHERE member_id = ?
+ORDER BY start_date, created_at
+`
+
+// The member's own requests, whatever became of them. The API's
+// caller sees their own list and nobody else's, so the query asks
+// for the member instead of reading every status and filtering in
+// Go.
+func (q *Queries) ListLeaveProposalsByMember(ctx context.Context, memberID string) ([]LeaveProposal, error) {
+	rows, err := q.db.QueryContext(ctx, listLeaveProposalsByMember, memberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LeaveProposal{}
+	for rows.Next() {
+		var i LeaveProposal
+		if err := rows.Scan(
+			&i.ID,
+			&i.MemberID,
+			&i.StartDate,
+			&i.EndDate,
+			&i.LeaveType,
+			&i.Status,
+			&i.CreatedBy,
+			&i.DecidedBy,
+			&i.DecidedAt,
+			&i.DenialReason,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLeaveProposalsByStatus = `-- name: ListLeaveProposalsByStatus :many
 SELECT id, member_id, start_date, end_date, leave_type, status,
        created_by, decided_by, decided_at, denial_reason, created_at

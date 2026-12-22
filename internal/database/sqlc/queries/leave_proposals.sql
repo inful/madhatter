@@ -99,3 +99,15 @@ SELECT id, member_id, start_date, end_date, leave_type, status,
 FROM leave_proposals
 WHERE start_date >= @since
 ORDER BY start_date DESC, created_at DESC;
+
+-- The member's own requests, whatever became of them. The API's
+-- caller sees their own list and nobody else's, so the query asks
+-- for the member instead of reading every status and filtering in
+-- Go.
+--
+-- name: ListLeaveProposalsByMember :many
+SELECT id, member_id, start_date, end_date, leave_type, status,
+       created_by, decided_by, decided_at, denial_reason, created_at
+FROM leave_proposals
+WHERE member_id = ?
+ORDER BY start_date, created_at;

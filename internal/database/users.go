@@ -58,12 +58,10 @@ func (db *DB) DeactivateUserUnlessLastAdmin(ctx context.Context, id string) (sql
 // the account's address, so an account left on an address the member
 // no longer has resolves to no member at all.
 //
-// The statement is not a typed query: it writes the account row the
-// address identifies, and the address is the only key the two tables
-// share. A member without a login account simply has no row to move.
-func moveAccountToAddress(ctx context.Context, tx *sql.Tx, oldAddress, newAddress string) error {
-	_, err := tx.ExecContext(ctx,
-		"UPDATE users SET email = ?, updated_at = CURRENT_TIMESTAMP WHERE email = ?",
-		newAddress, oldAddress)
-	return err
+// A member without a login account simply has no row to move.
+func moveAccountToAddress(ctx context.Context, q *sqlc.Queries, oldAddress, newAddress string) error {
+	return q.MoveAccountToAddress(ctx, sqlc.MoveAccountToAddressParams{
+		NewEmail: newAddress,
+		OldEmail: oldAddress,
+	})
 }

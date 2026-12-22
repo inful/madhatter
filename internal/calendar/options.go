@@ -9,6 +9,15 @@ import (
 	"github.com/inful/madhatter/internal/envutil"
 )
 
+// DefaultLookaheadDays is how many days of rota a calendar feed
+// carries.
+//
+// One token, one calendar: the web feed and the API feed ask for the
+// same window, so a member who subscribes through the API sees the
+// same rota, the same holidays and the same significant dates as the
+// member who subscribes through the web.
+const DefaultLookaheadDays = 90
+
 // SupportCalendarOptionsFromEnv assembles the feed's options from the
 // operator's environment variables, the database and the lookups the
 // feed needs.

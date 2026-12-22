@@ -17,15 +17,14 @@ import (
 )
 
 const (
-	weekDaysCount                = 10
-	weekDaysOffset               = 4
-	schedulePrealloc             = 5
-	defaultCalendarLookaheadDays = 90
-	weekDaysInWeek               = 7
-	defaultHolidayLookaheadDays  = 30
-	maxStringLength              = 255
-	dictKeyValuePairs            = 2
-	schemeHTTPS                  = "https"
+	weekDaysCount               = 10
+	weekDaysOffset              = 4
+	schedulePrealloc            = 5
+	weekDaysInWeek              = 7
+	defaultHolidayLookaheadDays = 30
+	maxStringLength             = 255
+	dictKeyValuePairs           = 2
+	schemeHTTPS                 = "https"
 
 	// defaultAuthRateLimit is the bucket capacity for the OAuth
 	// login route. 10 requests per minute per IP is enough for

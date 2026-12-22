@@ -30,7 +30,7 @@ const guidanceDaysCapacity = 16
 // The bound is a performance guard, not a business rule: the walk
 // covers the range day by day, so a start date in the distant past
 // turns one request into thousands of state rebuilds. A proposal
-// itself is bounded much more tightly (see leaveBackdateMonths), so
+// itself is bounded by the rota's own window (the leave rules), so
 // this bound only ever catches a hand-crafted range.
 const guidanceHistoryMonths = 60
 

@@ -37,16 +37,23 @@
 </head>
 <body>
     <div class="card">
-        <h1>Your account is awaiting approval</h1>
+        <h1>{{if .Deactivated}}Your account has been deactivated{{else}}Your account is awaiting approval{{end}}</h1>
         <p>
             You just signed in to MadHatter via <strong>{{.Provider}}</strong>
             with the email <span class="email">{{.Email}}</span>.
         </p>
+        {{if .Deactivated}}
+        <p>
+            An administrator deactivated this account, so it cannot sign in.
+            Contact your rota administrator if you believe this is a mistake.
+        </p>
+        {{else}}
         <p>
             An administrator needs to approve your account before you can
             sign in. This is a one-time step &mdash; once approved, future
             logins from this provider will work normally.
         </p>
+        {{end}}
         <p class="muted">
             If you believe this is a mistake, please contact your
             rota administrator and reference the email above.

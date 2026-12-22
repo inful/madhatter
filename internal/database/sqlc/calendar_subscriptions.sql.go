@@ -87,8 +87,12 @@ const getSubscriptionsByMemberID = `-- name: GetSubscriptionsByMemberID :many
 SELECT id, member_id, token, created_at, last_used_at, last_used_rota_at, last_used_meetings_at
 FROM calendar_subscriptions
 WHERE member_id = ?
+ORDER BY created_at
 `
 
+// The member's subscriptions, oldest first: the caller hands out the
+// first one, so a member who has more than one keeps the same feed
+// from load to load.
 func (q *Queries) GetSubscriptionsByMemberID(ctx context.Context, memberID string) ([]CalendarSubscription, error) {
 	rows, err := q.db.QueryContext(ctx, getSubscriptionsByMemberID, memberID)
 	if err != nil {

@@ -117,7 +117,6 @@ type Querier interface {
 	// the email notification so the user is never left guessing why their
 	// request was rejected.
 	CreateWFHRequest(ctx context.Context, arg CreateWFHRequestParams) (sql.Result, error)
-	DeactivateAPIToken(ctx context.Context, id string) (sql.Result, error)
 	DeactivateTeamMember(ctx context.Context, id string) error
 	// Admin-initiated deactivation of an active user. Sets
 	// deactivated_at; the team page can offer reactivate from this
@@ -209,6 +208,11 @@ type Querier interface {
 	// answers it for all of them.
 	//
 	GetAcceptedSwapsForAssignments(ctx context.Context, arg GetAcceptedSwapsForAssignmentsParams) ([]HatSwap, error)
+	// The active members whose display name matches. The sign-in path
+	// uses it to find the colleague the admin already added under
+	// another address: the identity provider's address and the address
+	// on file can differ, and the person is one person either way.
+	GetActiveMembersByName(ctx context.Context, name string) ([]TeamMember, error)
 	GetActiveMembersWithBirthdates(ctx context.Context) ([]GetActiveMembersWithBirthdatesRow, error)
 	GetActiveTeamMembers(ctx context.Context) ([]TeamMember, error)
 	GetAllSubscriptions(ctx context.Context) ([]CalendarSubscription, error)
@@ -324,6 +328,9 @@ type Querier interface {
 	// an arbitrary row.
 	GetR1RotationState(ctx context.Context) (GetR1RotationStateRow, error)
 	GetSessionByToken(ctx context.Context, token string) (GetSessionByTokenRow, error)
+	// The member's subscriptions, oldest first: the caller hands out the
+	// first one, so a member who has more than one keeps the same feed
+	// from load to load.
 	GetSubscriptionsByMemberID(ctx context.Context, memberID string) ([]CalendarSubscription, error)
 	GetSwapByID(ctx context.Context, id string) (WfhAssignmentSwap, error)
 	GetSwapsForMember(ctx context.Context, arg GetSwapsForMemberParams) ([]HatSwap, error)
@@ -468,6 +475,10 @@ type Querier interface {
 	MarkOutboxDead(ctx context.Context, arg MarkOutboxDeadParams) (sql.Result, error)
 	MarkOutboxFailed(ctx context.Context, arg MarkOutboxFailedParams) (sql.Result, error)
 	MarkOutboxSent(ctx context.Context, id string) (sql.Result, error)
+	// Moves the login account that holds the old address onto the new
+	// one. The account and the team member are linked by the address:
+	// the session carries the account, so the two must share it.
+	MoveAccountToAddress(ctx context.Context, arg MoveAccountToAddressParams) error
 	PruneCoPresenceOlderThan(ctx context.Context, julianday interface{}) (sql.Result, error)
 	// Delivered rows and dead rows both go. A dead row is a delivery that
 	// exhausted its attempts: it is never picked up again, so keeping it

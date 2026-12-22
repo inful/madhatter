@@ -178,6 +178,12 @@ func TestValidateLeaveRange_IsTheOneSetOfRules(t *testing.T) {
 	require.ErrorIs(t, ValidateLeaveRange(past, past, false, 12), errLeaveProposalInPast)
 	require.NoError(t, ValidateLeaveRange(past, past, true, 12))
 
+	// An admin may correct a date, but not write a leave into the
+	// distant past: approving one fills the rota for those days, and
+	// the rota keeps a rolling window.
+	longAgo := time.Now().UTC().AddDate(0, 0, -(database.LeaveRetentionDays + 10)).Format("2006-01-02")
+	require.ErrorIs(t, ValidateLeaveRange(longAgo, longAgo, true, 12), errLeaveProposalTooFarBack)
+
 	// Neither may reach past the horizon.
 	beyond := time.Now().UTC().AddDate(0, 13, 0).Format("2006-01-02")
 	require.ErrorIs(t, ValidateLeaveRange(beyond, beyond, false, 12), errLeaveProposalBeyondHorizon)

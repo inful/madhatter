@@ -3,9 +3,13 @@ INSERT INTO calendar_subscriptions (id, member_id, token)
 VALUES (?, ?, ?);
 
 -- name: GetSubscriptionsByMemberID :many
+-- The member's subscriptions, oldest first: the caller hands out the
+-- first one, so a member who has more than one keeps the same feed
+-- from load to load.
 SELECT id, member_id, token, created_at, last_used_at, last_used_rota_at, last_used_meetings_at
 FROM calendar_subscriptions
-WHERE member_id = ?;
+WHERE member_id = ?
+ORDER BY created_at;
 
 -- name: TouchRotaSubscription :exec
 UPDATE calendar_subscriptions

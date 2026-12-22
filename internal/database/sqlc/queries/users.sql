@@ -159,3 +159,11 @@ DELETE FROM users WHERE id = ?;
 SELECT *
 FROM users
 ORDER BY name;
+
+-- name: MoveAccountToAddress :exec
+-- Moves the login account that holds the old address onto the new
+-- one. The account and the team member are linked by the address:
+-- the session carries the account, so the two must share it.
+UPDATE users
+SET email = sqlc.arg(new_email), updated_at = CURRENT_TIMESTAMP
+WHERE email = sqlc.arg(old_email);

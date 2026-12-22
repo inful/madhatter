@@ -98,9 +98,15 @@ func (h *Handler) handleCalendarAdminPost(w http.ResponseWriter, r *http.Request
 // the only auth, and the rows are reaped 90 days later. The admin's
 // button therefore hands out the member's own subscription instead of
 // minting a new one on every click.
+//
+// A read failure is an error, not a reason to mint a second feed: the
+// old token stays live and nothing ever revokes it.
 func (h *Handler) calendarFeedToken(ctx context.Context, memberID string) (string, error) {
 	subs, err := h.db.GetSubscriptionsByMemberID(ctx, memberID)
-	if err == nil && len(subs) > 0 {
+	if err != nil {
+		return "", err
+	}
+	if len(subs) > 0 {
 		return subs[0].Token, nil
 	}
 	return h.db.CreateCalendarSubscription(ctx, memberID)
@@ -253,14 +259,14 @@ func (h *Handler) handleCalendarICS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	opts := h.buildSupportCalendarOptions(r.Context(), defaultCalendarLookaheadDays)
+	opts := h.buildSupportCalendarOptions(r.Context(), calendar.DefaultLookaheadDays)
 
 	// Generate ICS content using new calendar library.
 	icsContent, err := calendar.GenerateICalForTokenWithOptions(
 		r.Context(),
 		h.db,
 		token,
-		defaultCalendarLookaheadDays,
+		calendar.DefaultLookaheadDays,
 		opts,
 	)
 	if err != nil {
@@ -352,7 +358,7 @@ func (h *Handler) handleMeetingsCalendarICS(w http.ResponseWriter, r *http.Reque
 		r.Context(),
 		h.db,
 		token,
-		defaultCalendarLookaheadDays,
+		calendar.DefaultLookaheadDays,
 		h.buildMeetingsOptions(),
 		h.isBusinessDay,
 	)
@@ -436,8 +442,8 @@ func (h *Handler) handleTeamCalendarICS(w http.ResponseWriter, r *http.Request) 
 		r.Context(),
 		h.db,
 		token,
-		defaultCalendarLookaheadDays,
-		h.buildSupportCalendarOptions(r.Context(), defaultCalendarLookaheadDays),
+		calendar.DefaultLookaheadDays,
+		h.buildSupportCalendarOptions(r.Context(), calendar.DefaultLookaheadDays),
 	)
 	if err != nil {
 		httpError(w, r, http.StatusNotFound, "Not found.", err)

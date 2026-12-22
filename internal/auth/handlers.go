@@ -262,6 +262,14 @@ func (am *AuthManager) HandleCallback(w http.ResponseWriter, r *http.Request) {
 	// page; reactivating an existing team member is intentionally
 	// skipped for pending users.
 	if !IsUserActive(user) {
+		// A deactivated account is not waiting for a decision: an
+		// admin switched it off on purpose. The colleague gets the
+		// truth, and the admins are NOT told a new user is waiting —
+		// the mail pointed at a queue the person is not in.
+		if user.DeactivatedAt.Valid {
+			am.renderDeactivated(w, userInfo.Email, providerName, am.baseURL(r))
+			return
+		}
 		if ensureErr := am.userService.EnsureTeamMember(ctx, user, userInfo, false); ensureErr != nil {
 			slog.ErrorContext(ctx, "OAuth callback: failed to ensure team member for pending user",
 				"provider", providerName, "error", ensureErr)
@@ -269,7 +277,7 @@ func (am *AuthManager) HandleCallback(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		am.notifyPendingApproval(ctx, user, providerName)
-		am.renderPendingApproval(w, userInfo.Email, providerName, am.baseURL(r))
+		am.renderPendingApproval(w, userInfo.Email, providerName, am.baseURL(r), false)
 		return
 	}
 
@@ -417,12 +425,19 @@ func (am *AuthManager) baseURL(r *http.Request) string {
 // Always uses the embedded template (kept as a single source of truth
 // for the user-facing copy). Errors are surfaced as a 500 so the user
 // still gets a response rather than a blank screen.
-func (am *AuthManager) renderPendingApproval(w http.ResponseWriter, email, provider, baseURL string) {
+func (am *AuthManager) renderPendingApproval(w http.ResponseWriter, email, provider, baseURL string, deactivated bool) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusForbidden)
-	if err := renderPendingApproval(nil, w, email, provider, baseURL); err != nil {
+	if err := renderPendingApproval(nil, w, email, provider, baseURL, deactivated); err != nil {
 		http.Error(w, "failed to render pending approval page: "+err.Error(), http.StatusInternalServerError)
 	}
+}
+
+// renderDeactivated writes the "your account has been deactivated"
+// page to w. It is the same page as the pending-approval one, with
+// the wording for an account an admin switched off.
+func (am *AuthManager) renderDeactivated(w http.ResponseWriter, email, provider, baseURL string) {
+	am.renderPendingApproval(w, email, provider, baseURL, true)
 }
 
 // notifyPendingApproval fires the notifier event when a new

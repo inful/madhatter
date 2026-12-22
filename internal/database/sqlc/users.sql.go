@@ -595,6 +595,25 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 	return items, nil
 }
 
+const moveAccountToAddress = `-- name: MoveAccountToAddress :exec
+UPDATE users
+SET email = ?1, updated_at = CURRENT_TIMESTAMP
+WHERE email = ?2
+`
+
+type MoveAccountToAddressParams struct {
+	NewEmail string `json:"new_email"`
+	OldEmail string `json:"old_email"`
+}
+
+// Moves the login account that holds the old address onto the new
+// one. The account and the team member are linked by the address:
+// the session carries the account, so the two must share it.
+func (q *Queries) MoveAccountToAddress(ctx context.Context, arg MoveAccountToAddressParams) error {
+	_, err := q.db.ExecContext(ctx, moveAccountToAddress, arg.NewEmail, arg.OldEmail)
+	return err
+}
+
 const reactivateUser = `-- name: ReactivateUser :one
 UPDATE users
 SET is_active = 1, deactivated_at = NULL, updated_at = CURRENT_TIMESTAMP

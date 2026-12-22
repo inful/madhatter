@@ -132,6 +132,17 @@ func withAdminContext(req *http.Request, userID string) *http.Request {
 	return req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, session))
 }
 
+// withRegularContext puts a signed-in non-admin in the request's
+// context, the way the auth middleware does.
+func withRegularContext(req *http.Request, userID string) *http.Request {
+	session := &sqlc.GetSessionByTokenRow{
+		UserID:  userID,
+		IsAdmin: sql.NullInt64{Int64: 0, Valid: true},
+	}
+
+	return req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, session))
+}
+
 // ---------------------------------------------------------------------------
 // ValidateTeamMemberInput
 // ---------------------------------------------------------------------------

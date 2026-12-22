@@ -363,6 +363,10 @@ func scheduleWindowEnd() time.Time {
 // because a day beyond the window is not the rota's to fill yet.
 //
 // A range that lies entirely outside the window comes back empty.
+//
+// A leave dated years ago never reaches the fill: the leave rules
+// bound how far back a leave may start (the rota's own window), and
+// the window is what the rota keeps.
 func clampFillToWindow(start, end time.Time) (time.Time, time.Time) {
 	if windowEnd := scheduleWindowEnd(); end.After(windowEnd) {
 		end = windowEnd

@@ -50,16 +50,6 @@ func (q *Queries) CreateAPIToken(ctx context.Context, arg CreateAPITokenParams) 
 	)
 }
 
-const deactivateAPIToken = `-- name: DeactivateAPIToken :execresult
-UPDATE api_tokens
-SET is_active = 0
-WHERE id = ?
-`
-
-func (q *Queries) DeactivateAPIToken(ctx context.Context, id string) (sql.Result, error) {
-	return q.db.ExecContext(ctx, deactivateAPIToken, id)
-}
-
 const deleteAPIToken = `-- name: DeleteAPIToken :execresult
 DELETE FROM api_tokens
 WHERE id = ?

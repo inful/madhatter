@@ -235,7 +235,7 @@ func (db *DB) DeleteAssignmentsInRange(ctx context.Context, startDate, endDate s
 // The rota table grows by two rows per business day — the original
 // and its cover — and nothing removed them, so a long-lived
 // installation grew without bound. The cutoff is the same horizon the
-// leave records use (leaveRetentionDays): the rota is a rolling
+// leave records use (LeaveRetentionDays): the rota is a rolling
 // window, so the older rows are history the app no longer reads.
 //
 // The delete goes through DeleteAssignmentsInRange, which deletes
@@ -255,7 +255,7 @@ func (db *DB) PruneAssignmentsBefore(ctx context.Context, cutoff string) error {
 // leave records use: the rota is a rolling window, so the older rows
 // are history the app no longer reads.
 func (db *DB) PruneOldAssignments(ctx context.Context) error {
-	cutoff := time.Now().UTC().Truncate(dates.HoursPerDay*time.Hour).AddDate(0, 0, -leaveRetentionDays)
+	cutoff := time.Now().UTC().Truncate(dates.HoursPerDay*time.Hour).AddDate(0, 0, -LeaveRetentionDays)
 	return db.PruneAssignmentsBefore(ctx, cutoff.Format("2006-01-02"))
 }
 

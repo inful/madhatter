@@ -239,6 +239,11 @@ func buildPresenceList(memberMap map[string]database.TeamMember, onLeave map[str
 // which is at most 14 calendar days; 20 leaves a margin.
 const windowLookaheadDays = 20
 
+// presenceWalkCap bounds the walk for the presence columns: a year
+// of days is far more than the ten the matrix shows, and the walk
+// must end even if every day in it is a holiday.
+const presenceWalkCap = 366
+
 // leaveStatusCompleted is the status the leave queries treat as
 // "no longer a leave" — GetLeaveByDate filters it out, so the
 // in-memory grouping filters it out too.
@@ -371,11 +376,18 @@ func (h *Handler) getUpcomingPresenceFrom(ctx context.Context, start time.Time, 
 		return nil, err
 	}
 
-	for len(presence) < weekDaysCount {
+	// The walk has a cap, like every other walk in this package: if
+	// the holiday feed ever marked every day as a holiday, the loop
+	// would never end and the request would hang with a database
+	// reader pinned.
+	walked := 0
+	for len(presence) < weekDaysCount && walked < presenceWalkCap {
 		if !h.isBusinessDay(current) {
 			current = current.AddDate(0, 0, 1)
+			walked++
 			continue
 		}
+		walked++
 
 		dateStr := current.Format("2006-01-02")
 		leaveRecords := leavesByDate[dateStr]

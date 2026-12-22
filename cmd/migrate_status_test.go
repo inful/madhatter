@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -191,6 +192,26 @@ func TestRunMigrateStatus_FallsBackToEmbeddedMigrations(t *testing.T) {
 // "not exists" path is lazy-opened by sqlite3, so we deliberately
 // point at a directory: sql.Open surfaces the "not a database"
 // error during GetMigrationStatus. The CLI maps this to exit 1.
+// TestRunMigrateStatus_DoesNotCreateTheDatabase pins that the command
+// leaves no file behind.
+//
+// The command says it never writes to the database, but opening a
+// path that does not exist creates it: `migrate status` in an empty
+// directory left a 0-byte database there, and the server would then
+// open that empty file instead of the live one.
+func TestRunMigrateStatus_DoesNotCreateTheDatabase(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "not-there.db")
+
+	report, err := runMigrateStatus(context.Background(), missing)
+	require.NoError(t, err)
+	assert.Contains(t, report, "no database file yet",
+		"the operator must be told there is no database")
+
+	_, statErr := os.Stat(missing)
+	assert.True(t, os.IsNotExist(statErr),
+		"the command must not create the database file")
+}
+
 func TestRunMigrateStatus_BadPath(t *testing.T) {
 	// A directory is a valid path that sqlite3 cannot use as a
 	// database file. t.TempDir() never errors and cleans up after

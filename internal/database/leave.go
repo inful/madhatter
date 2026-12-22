@@ -248,10 +248,14 @@ func (db *DB) UpdateLeaveRecord(ctx context.Context, leaveID, memberID, startDat
 		leaveType = LeaveTypeLeave
 	}
 
-	// Verify member exists
-	_, err := db.queries.GetMemberByID(ctx, memberID)
-	if err != nil {
-		return ErrMemberNotFound
+	// Verify member exists. A member that is not on file is the
+	// caller's mistake; a broken database is not, and the two must
+	// not look the same.
+	if _, err := db.queries.GetMemberByID(ctx, memberID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrMemberNotFound
+		}
+		return err
 	}
 
 	// Parse and validate dates
@@ -298,13 +302,13 @@ func (db *DB) DeleteLeaveRecord(ctx context.Context, leaveID string) error {
 	return db.queries.DeleteLeaveRecord(ctx, leaveID)
 }
 
-// leaveRetentionDays is how long a finished leave record is kept.
+// LeaveRetentionDays is how long a finished leave record is kept.
 //
 // The cleanup used to delete every leave whose end date had passed,
 // so "who was away last Tuesday?" had no answer: the record was gone
 // the morning after it ended. A quarter of history is what a rota is
 // for.
-const leaveRetentionDays = 90
+const LeaveRetentionDays = 90
 
 // LeaveStatusCompleted is the status a finished leave carries. A
 // completed leave is not an absence any more: the engine must not
@@ -339,6 +343,6 @@ func (db *DB) CompleteEndedLeaveRecords(ctx context.Context) error {
 // The rows are kept until then, not deleted: the dashboard shows who
 // was away, and the calendar feed still carries the absence.
 func (db *DB) DeleteExpiredLeaveRecords(ctx context.Context) error {
-	cutoff := time.Now().UTC().Truncate(dates.HoursPerDay*time.Hour).AddDate(0, 0, -leaveRetentionDays)
+	cutoff := time.Now().UTC().Truncate(dates.HoursPerDay*time.Hour).AddDate(0, 0, -LeaveRetentionDays)
 	return db.queries.DeleteExpiredLeaveRecords(ctx, cutoff)
 }

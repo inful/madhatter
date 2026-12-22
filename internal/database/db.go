@@ -329,6 +329,15 @@ var ErrMemberNotFound = errors.New("member not found")
 // mistake the caller can see and correct, not a server fault.
 var ErrTeamMemberExists = errors.New("a team member with that email already exists")
 
+// ErrAccountExists is returned when the address is free on the member
+// table but another person's login account already holds it.
+//
+// The two rows move together — the account follows the member — so
+// the address cannot be taken. The caller is told which table is in
+// the way: no team member has that address, and the admin would hunt
+// for one that is not there.
+var ErrAccountExists = errors.New("that address belongs to another login account")
+
 func (db *DB) AddTeamMember(ctx context.Context, name, email string, birthdate *time.Time) (string, error) {
 	if name == "" || email == "" {
 		return "", errors.New("name and email cannot be empty")
@@ -644,9 +653,13 @@ func (db *DB) updateTeamMemberTx(ctx context.Context, tx *sql.Tx, params sqlc.Up
 	if oldAddress == "" || oldAddress == params.Email {
 		return nil
 	}
-	if err := moveAccountToAddress(ctx, tx, oldAddress, params.Email); err != nil {
+	if err := moveAccountToAddress(ctx, q, oldAddress, params.Email); err != nil {
 		if isUniqueConstraintError(err) {
-			return ErrTeamMemberExists
+			// The address is free on the member table but another
+			// person's LOGIN account holds it. The member move is
+			// refused — the two rows move together or not at all —
+			// and the caller is told which table is in the way.
+			return ErrAccountExists
 		}
 		return err
 	}
@@ -954,16 +967,6 @@ func (db *DB) CreateAPIToken(ctx context.Context, userID, name, tokenHash string
 	return id, err
 }
 
-// GetAPITokensByUser gets all API tokens for a user.
-func (db *DB) GetAPITokensByUser(ctx context.Context, userID string) ([]sqlc.ApiToken, error) {
-	return db.queries.GetAPITokensByUser(ctx, userID)
-}
-
-// GetAPITokenByID gets an API token by ID.
-func (db *DB) GetAPITokenByID(ctx context.Context, tokenID string) (sqlc.ApiToken, error) {
-	return db.queries.GetAPITokenByID(ctx, tokenID)
-}
-
 // GetAPITokenByHash gets an API token by its hash.
 func (db *DB) GetAPITokenByHash(ctx context.Context, tokenHash string) (sqlc.ApiToken, error) {
 	return db.queries.GetAPITokenByHash(ctx, tokenHash)
@@ -972,18 +975,6 @@ func (db *DB) GetAPITokenByHash(ctx context.Context, tokenHash string) (sqlc.Api
 // UpdateAPITokenLastUsed updates the last used timestamp of an API token.
 func (db *DB) UpdateAPITokenLastUsed(ctx context.Context, tokenID string) error {
 	_, err := db.queries.UpdateAPITokenLastUsed(ctx, tokenID)
-	return err
-}
-
-// DeleteAPIToken deletes an API token.
-func (db *DB) DeleteAPIToken(ctx context.Context, tokenID string) error {
-	_, err := db.queries.DeleteAPIToken(ctx, tokenID)
-	return err
-}
-
-// DeactivateAPIToken deactivates an API token.
-func (db *DB) DeactivateAPIToken(ctx context.Context, tokenID string) error {
-	_, err := db.queries.DeactivateAPIToken(ctx, tokenID)
 	return err
 }
 

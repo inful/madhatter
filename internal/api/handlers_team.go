@@ -185,18 +185,31 @@ func (s *Server) handleUpdateTeam(ctx context.Context, input *UpdateTeamInput) (
 
 	err = s.db.UpdateTeamMember(ctx, input.ID, input.Body.Name, input.Body.Email, bday)
 	if err != nil {
-		// The email is the member's identity and it is unique: a
-		// second member with the same address is a mistake the caller
-		// can correct, not a server fault.
-		if errors.Is(err, database.ErrTeamMemberExists) {
-			return nil, badRequest(ctx, "A team member with that email already exists.", err)
-		}
-		return nil, internalError(ctx, "Failed to update team member", err)
+		return nil, teamMemberUpdateError(ctx, err)
 	}
 
 	resp := &UpdateTeamOutput{}
 	resp.Body.Message = "Team member updated successfully"
 	return resp, nil
+}
+
+// teamMemberUpdateError turns a failed member update into the answer
+// the caller gets.
+//
+// The email is the member's identity and it is unique: a second
+// member with the same address is a mistake the caller can correct,
+// not a server fault. The address may also be another person's LOGIN
+// account — no member has it, and saying so saves the caller a hunt
+// for one that is not there.
+func teamMemberUpdateError(ctx context.Context, err error) error {
+	switch {
+	case errors.Is(err, database.ErrTeamMemberExists):
+		return badRequest(ctx, "A team member with that email already exists.", err)
+	case errors.Is(err, database.ErrAccountExists):
+		return badRequest(ctx, "That address belongs to another login account.", err)
+	default:
+		return internalError(ctx, "Failed to update team member", err)
+	}
 }
 
 type DeleteTeamInput struct {

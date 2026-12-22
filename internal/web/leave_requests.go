@@ -130,9 +130,9 @@ func (h *Handler) handleLeaveRequests(w http.ResponseWriter, r *http.Request) {
 		"OtherRows":     otherRows,
 		"Status":        status,
 		"From":          from,
-		"PendingCount":  countRequestsByStatus(rows, database.LeaveProposalStatusProposed),
-		"ApprovedCount": countRequestsByStatus(rows, database.LeaveProposalStatusApproved),
-		"DeniedCount":   countRequestsByStatus(rows, database.LeaveProposalStatusDenied),
+		"PendingCount":  countRequestsByStatus(requests, database.LeaveProposalStatusProposed),
+		"ApprovedCount": countRequestsByStatus(requests, database.LeaveProposalStatusApproved),
+		"DeniedCount":   countRequestsByStatus(requests, database.LeaveProposalStatusDenied),
 	}
 
 	// The significant dates that are due soon: the list is where a
@@ -184,11 +184,15 @@ func (h *Handler) leaveRequestRows(ctx context.Context, requests []database.Leav
 	return rows
 }
 
-// countRequestsByStatus counts the rows in one status.
-func countRequestsByStatus(rows []leaveRequestRow, status string) int {
+// countRequestsByStatus counts the requests in one status.
+//
+// The counts describe the whole queue, not the rows the page's filter
+// left: a reader who filtered to "withdrawn" must still see how many
+// requests are waiting for a decision.
+func countRequestsByStatus(requests []database.LeaveProposal, status string) int {
 	count := 0
-	for i := range rows {
-		if rows[i].Request.Status == status {
+	for i := range requests {
+		if requests[i].Status == status {
 			count++
 		}
 	}

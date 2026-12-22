@@ -224,6 +224,44 @@ func TestCalendarICS_DoesNotPublishACoveredOriginal(t *testing.T) {
 	assert.Contains(t, body, "BEGIN:VCALENDAR", "the feed must still be an ICS calendar")
 }
 
+// TestCalendarICS_CarriesTheSameWindowAsTheWebFeed pins that one
+// token means one calendar.
+//
+// The API feed asked for 30 days of rota and the web feed for 90, so
+// the same subscription token gave two different calendars: the API
+// feed stopped two months before the web one, and a significant date
+// 45 days out was in one feed and not in the other.
+func TestCalendarICS_CarriesTheSameWindowAsTheWebFeed(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	aliceID, err := server.db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	// A HAT day 60 days out: inside the shared window, outside the
+	// API feed's old 30 days.
+	date := time.Now().UTC().AddDate(0, 0, 60)
+	for date.Weekday() == time.Saturday || date.Weekday() == time.Sunday {
+		date = date.AddDate(0, 0, 1)
+	}
+	dateStr := date.Format("2006-01-02")
+
+	_, err = server.db.CreateRotaAssignment(ctx, dateStr, aliceID, false, nil)
+	require.NoError(t, err)
+
+	token, err := server.db.CreateCalendarSubscription(ctx, aliceID)
+	require.NoError(t, err)
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/calendar/"+token+"/ics", nil)
+	w := httptest.NewRecorder()
+	server.router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+
+	assert.Contains(t, w.Body.String(), date.Format("20060102"),
+		"the feed must carry the same window as the web feed")
+}
+
 // TestCalendarICS_RejectsAnUnknownToken pins that an unknown token is
 // a 404, not an empty calendar.
 func TestCalendarICS_RejectsAnUnknownToken(t *testing.T) {

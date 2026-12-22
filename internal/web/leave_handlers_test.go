@@ -17,6 +17,53 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestHandleLeaveEdit_AdminEditsALeaveOfADeactivatedMember pins that
+// the admin can still edit the leave of a colleague who left.
+//
+// The admin's edit form lists the ACTIVE members only. A colleague
+// an admin deactivated is not on the list, so the browser submits no
+// member at all, and the save died with "member_id cannot be empty":
+// the row could not be re-typed, re-dated or touched at all.
+func TestHandleLeaveEdit_AdminEditsALeaveOfADeactivatedMember(t *testing.T) {
+	ctx := context.Background()
+	db, h, cleanup := setupLeaveTestDB(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	// Someone is still on the team: the rota needs a member to fill.
+	_, err = db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	require.NoError(t, err)
+	// Alice leaves the team; their leave rows stay.
+	require.NoError(t, db.GetQueries().DeactivateTeamMember(ctx, aliceID))
+
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	end := time.Now().UTC().AddDate(0, 1, 2).Format("2006-01-02")
+	leaveID, err := db.CreateLeaveRecord(ctx, aliceID, start, end, database.LeaveTypeLeave)
+	require.NoError(t, err)
+
+	// The admin's form carries no member: the drop-down has no
+	// option for a deactivated member.
+	form := "start_date=" + start + "&end_date=" + end + "&leave_type=" + database.LeaveTypeConference
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/leave/"+leaveID+"/edit", strings.NewReader(form))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req = withUser(req, "admin@example.com", "Admin", true)
+	routeCtx := chi.NewRouteContext()
+	routeCtx.URLParams.Add("id", leaveID)
+	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, routeCtx))
+	rr := httptest.NewRecorder()
+	h.handleLeaveEdit(rr, req)
+
+	require.Equal(t, http.StatusSeeOther, rr.Code,
+		"the admin must be able to save the edit (body %q)", rr.Body.String())
+
+	row, err := db.GetLeaveByID(ctx, leaveID)
+	require.NoError(t, err)
+	assert.Equal(t, aliceID, row.MemberID, "the leave keeps its own member")
+	assert.Equal(t, database.LeaveTypeConference, row.LeaveType, "the new type is saved")
+}
+
 // TestHandleLeaveManagement_RegularUserSeesOnlyOwn asserts the
 // /leave/manage page is accessible to a regular (non-admin) user
 // and shows only that user's leave entries. Admins continue to see

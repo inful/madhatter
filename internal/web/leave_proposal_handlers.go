@@ -36,6 +36,7 @@ func LeavePlanningHorizonMonths() int {
 var (
 	errLeaveProposalInPast        = errors.New("leave cannot start in the past")
 	errLeaveProposalBeyondHorizon = errors.New("leave is further ahead than the planning horizon")
+	errLeaveProposalTooFarBack    = errors.New("leave starts before the rota's own window")
 	errLeaveProposalOverlapLeave  = errors.New("these dates overlap existing leave")
 	errLeaveProposalOverlapProps  = errors.New("these dates overlap a leave request you already made")
 )
@@ -530,6 +531,7 @@ func leaveProposalMessage(err error) string {
 		errors.Is(err, errLeaveTooLong),
 		errors.Is(err, errLeaveProposalInPast),
 		errors.Is(err, errLeaveProposalBeyondHorizon),
+		errors.Is(err, errLeaveProposalTooFarBack),
 		errors.Is(err, errLeaveProposalOverlapLeave),
 		errors.Is(err, errLeaveProposalOverlapProps):
 		return err.Error()

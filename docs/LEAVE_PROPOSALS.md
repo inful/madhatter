@@ -127,6 +127,8 @@ form submission from becoming a year of rota work.
 | `POST` | `/leave/proposals/{id}/approve` | admin | Approve a request (creates the leave and its covers) |
 | `POST` | `/leave/proposals/{id}/deny` | admin | Decline a request (stores the reason) |
 | `POST` | `/api/v1/leave` | any member | File a request over the API (returns `proposal_id`) |
+| `GET` | `/api/v1/leave/proposals` | any member | The caller's own requests, whatever became of them |
+| `POST` | `/api/v1/leave/proposals/{id}/cancel` | the owner, or an admin | Withdraw a request that is still waiting for a decision |
 
 ## The requests page
 

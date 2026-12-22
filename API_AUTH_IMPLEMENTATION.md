@@ -136,7 +136,7 @@ The full list is in `internal/api/operations.go` and is also published as the li
 curl -X POST http://localhost:8080/api/v1/tokens/generate \
   -H "Cookie: session_token=<session-cookie>" \
   -H "Content-Type: application/json" \
-  -d '{"name": "my-cli-token", "expires_in_days": 30}'
+  -d '{"name": "my-cli-token", "expiry_days": 30}'
 
 # Response
 {
@@ -146,15 +146,9 @@ curl -X POST http://localhost:8080/api/v1/tokens/generate \
 }
 ```
 
-If you don't have a session cookie handy, the bearer token of an
-existing admin token works just as well:
-
-```bash
-curl -X POST http://localhost:8080/api/v1/tokens/generate \
-  -H "Authorization: Bearer rota_api_<existing-token>" \
-  -H "Content-Type: application/json" \
-  -d '{"name": "ci-token", "expires_in_days": 0}'
-```
+The token endpoints need a session, not a bearer token: a leaked
+token must not be able to mint a replacement for itself. A script that
+needs a token asks an admin for one.
 
 ### 2. Use API Token
 

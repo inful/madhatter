@@ -523,7 +523,7 @@ The table below summarises the route groups; the OpenAPI doc has the exact reque
 | Route group | Path prefix | Auth | Notes |
 | --- | --- | --- | --- |
 | Team | `/api/v1/team` | session or bearer | Full CRUD; write paths require admin. |
-| Leave | `/api/v1/leave` | session or bearer | Full CRUD; write paths require admin. |
+| Leave | `/api/v1/leave` | session or bearer | Full CRUD; write paths require admin. `/api/v1/leave/proposals` lists the caller's own requests and `/api/v1/leave/proposals/{id}/cancel` withdraws one. |
 | Schedule | `/api/v1/schedule/generate` | bearer, admin | Regenerate the schedule for a date range. |
 | Calendar | `/api/v1/calendar/subscribe` | session or bearer | Create a personal ICS subscription. |
 | WFH | `/api/v1/wfh` | session or bearer | Full WFH lifecycle (ad-hoc, recurring, assigned, swap). |
@@ -540,7 +540,7 @@ Every protected `/api/v1/*` endpoint accepts either the `session_token` cookie (
 curl -X POST http://localhost:8080/api/v1/tokens/generate \
   -H "Cookie: session_token=<session-cookie>" \
   -H "Content-Type: application/json" \
-  -d '{"name": "my-cli-token", "expires_in_days": 30}'
+  -d '{"name": "my-cli-token", "expiry_days": 30}'
 ```
 
 The plaintext token is shown once. List your tokens with `GET /api/v1/tokens` and revoke with `DELETE /api/v1/tokens/{id}`. See [`API_AUTH_IMPLEMENTATION.md`](API_AUTH_IMPLEMENTATION.md) for the design notes and security model.

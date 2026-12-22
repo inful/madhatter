@@ -661,7 +661,14 @@ func nextBusinessDayFrom(start time.Time, isBusinessDay func(time.Time) bool) ti
 	return time.Time{}
 }
 
-func (h *Handler) loadDashboardData(ctx context.Context, data map[string]any) {
+// loadDashboardData populates the dashboard with today's and week's
+// data.
+//
+// The member list is the caller's: the dashboard loads the active
+// team members once per render and hands the slice down, so the
+// presence list and the WFH floor do not each ask the database for
+// the same rows again.
+func (h *Handler) loadDashboardData(ctx context.Context, data map[string]any, members []database.TeamMember) {
 	now := time.Now().UTC()
 	today := now.Format("2006-01-02")
 	// Today is exposed both as data["Today"] (for the
@@ -677,9 +684,9 @@ func (h *Handler) loadDashboardData(ctx context.Context, data map[string]any) {
 		data["TodayAssignment"] = assignments[0]
 	}
 
-	if presence, presenceErr := h.getUpcomingPresence(ctx); presenceErr == nil {
+	if presence, presenceErr := h.getUpcomingPresence(ctx, members); presenceErr == nil {
 		data["UpcomingPresence"] = presence
-		data["ScheduleMatrix"] = buildScheduleMatrix(presence, h.wfhFloor(ctx))
+		data["ScheduleMatrix"] = buildScheduleMatrix(presence, h.wfhFloor(members))
 	}
 
 	h.loadMeetingsToken(ctx, data)
@@ -846,12 +853,11 @@ func (h *Handler) loadMeetingsToken(ctx context.Context, data map[string]any) {
 // The floor is computed against the pool of members who could be in
 // the office — the active members minus the ones who never come on
 // site — so the permanently-remote members do not inflate it.
-func (h *Handler) wfhFloor(ctx context.Context) int {
+//
+// The member list is the caller's: the dashboard loads it once per
+// render and hands it down.
+func (h *Handler) wfhFloor(members []database.TeamMember) int {
 	if h.wfhService == nil {
-		return 0
-	}
-	members, err := h.db.GetActiveTeamMembers(ctx)
-	if err != nil {
 		return 0
 	}
 	return h.wfhService.MinOnsiteCount(onSitePoolSize(members))
@@ -869,7 +875,7 @@ func (h *Handler) loadChairsData(ctx context.Context, data map[string]any, today
 		return
 	}
 
-	if onSite, snapshotOK := onSiteFromPresenceSnapshot(data); snapshotOK {
+	if onSite, snapshotOK := onSiteFromPresenceSnapshot(data, today); snapshotOK {
 		h.writeChairsFields(data, onSite, seatCap)
 		return
 	}
@@ -888,12 +894,23 @@ func (h *Handler) loadChairsData(ctx context.Context, data map[string]any, today
 
 // onSiteFromPresenceSnapshot returns today's on-site headcount from
 // the schedule matrix's presence snapshot.
-func onSiteFromPresenceSnapshot(data map[string]any) (int, bool) {
+//
+// The snapshot holds the business days only, so its first entry is
+// not necessarily today: on a Saturday it is the Monday. The row
+// counts the day it names, and reports nobody when today is not in
+// the list -- the recompute path answers with a today-based number,
+// and the two must not disagree.
+func onSiteFromPresenceSnapshot(data map[string]any, today string) (int, bool) {
 	rawPresence, ok := data["UpcomingPresence"].([]presenceDay)
 	if !ok || len(rawPresence) == 0 {
 		return 0, false
 	}
-	return len(rawPresence[0].Present), true
+	for i := range rawPresence {
+		if rawPresence[i].DateISO == today {
+			return len(rawPresence[i].Present), true
+		}
+	}
+	return 0, true
 }
 
 // writeChairsFields sets the four template fields and applies the

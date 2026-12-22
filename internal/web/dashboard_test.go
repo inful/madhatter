@@ -680,6 +680,114 @@ func TestLoadChairsData_EmptyPresenceSnapshotFallsBackToRecompute(t *testing.T) 
 		"empty slice → fall back to recompute path (not the legitimate '0 on-site' the snapshot would otherwise report)")
 }
 
+// TestLoadChairsData_CountsTodaysHeadcount pins that the chairs row
+// counts the day it names.
+//
+// The presence list skips weekends and holidays, so on a Saturday its
+// first entry is Monday. The row used to report Monday's headcount on
+// a Saturday -- a number about a day nobody is in the office for --
+// while the fallback path computed a today-based number, so the two
+// paths disagreed.
+func TestLoadChairsData_CountsTodaysHeadcount(t *testing.T) {
+	ctx := context.Background()
+	db, h, cleanup := setupDashboardTestDBWithCap(t, 7)
+	defer cleanup()
+
+	members := make([]database.TeamMember, 0, 3)
+	for _, name := range []string{"alice", "bob", "carol"} {
+		id, err := db.AddTeamMember(ctx, name, name+"@example.com", nil)
+		require.NoError(t, err)
+		members = append(members, database.TeamMember{ID: id, Name: name, Email: name + "@example.com"})
+	}
+
+	// A Monday, the Tuesday after it, and the Saturday before it: the
+	// presence list starts on the next business day, so on a Saturday
+	// its first entry is the Monday.
+	monday := time.Now().UTC().AddDate(0, 0, 7)
+	tuesday := monday.AddDate(0, 0, 1)
+	saturday := monday.AddDate(0, 0, -2)
+
+	cases := []struct {
+		name     string
+		today    string
+		snapshot []presenceDay
+		want     int
+	}{
+		{
+			name:  "today is the first day of the list",
+			today: monday.Format("2006-01-02"),
+			snapshot: []presenceDay{
+				{DateISO: monday.Format("2006-01-02"), Present: members},
+			},
+			want: 3,
+		},
+		{
+			name:  "today is in the list but not first",
+			today: tuesday.Format("2006-01-02"),
+			snapshot: []presenceDay{
+				{DateISO: monday.Format("2006-01-02"), Present: members},
+				{DateISO: tuesday.Format("2006-01-02"), Present: members[:1]},
+			},
+			want: 1,
+		},
+		{
+			name:  "today is not in the list (a weekend)",
+			today: saturday.Format("2006-01-02"),
+			snapshot: []presenceDay{
+				{DateISO: monday.Format("2006-01-02"), Present: members},
+			},
+			want: 0,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data := map[string]any{"UpcomingPresence": tc.snapshot}
+			h.loadChairsData(ctx, data, tc.today)
+
+			assert.Equal(t, tc.want, data["ChairsOnSite"],
+				"the row must count %s", tc.today)
+		})
+	}
+}
+
+// TestGetUpcomingPresenceFromMembers_UsesTheHandedSlice pins that the
+// presence builder works from the member list it is handed.
+//
+// The dashboard loaded the same member list three times per render:
+// once for the page, once for the WFH floor, once for the presence
+// list. The number of queries is not observable from inside this
+// package -- the database handle is a concrete type with no query
+// hook -- so what this pins is the behavior the sharing rests on:
+// the builder answers from the slice it was given.
+func TestGetUpcomingPresenceFromMembers_UsesTheHandedSlice(t *testing.T) {
+	ctx := context.Background()
+	db, h, cleanup := setupDashboardTestDB(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	require.NoError(t, err)
+
+	// The slice the caller hands down: Bob is on the team, but not in
+	// this slice.
+	handed := []database.TeamMember{
+		{ID: aliceID, Name: "Alice", Email: "alice@example.com"},
+	}
+
+	presence, err := h.getUpcomingPresenceFrom(ctx, time.Now().UTC(), handed)
+	require.NoError(t, err)
+	require.NotEmpty(t, presence, "the presence list must not be empty")
+
+	for _, day := range presence {
+		for _, member := range day.Present {
+			assert.NotEqual(t, bobID, member.ID,
+				"the builder must answer from the slice it was handed")
+		}
+	}
+}
+
 // TestCanReportWFHToday_GatesOnServiceAndBusinessDay pins the
 // conditions under which the dashboard's "WFH today" button
 // renders. The handler must:

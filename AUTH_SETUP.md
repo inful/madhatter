@@ -293,7 +293,7 @@ Every handler still calls `auth.GetUserFromContext(ctx)` and refuses with `401 U
 curl -X POST http://localhost:8080/api/v1/tokens/generate \
   -H "Cookie: session_token=<your-session-cookie>" \
   -H "Content-Type: application/json" \
-  -d '{"name": "my-cli-token", "expires_in_days": 30}'
+  -d '{"name": "my-cli-token", "expiry_days": 30}'
 
 # Response
 {

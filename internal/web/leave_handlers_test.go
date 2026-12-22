@@ -289,6 +289,77 @@ func TestHandleLeaveEdit_NonAdminRejectsOthersLeave(t *testing.T) {
 	assert.Equal(t, bobOrigEnd, post.EndDate.Format("2006-01-02"))
 }
 
+// leaveEditInputTag returns the opening tag of the edit modal's
+// input with the given id, so a test can look at one field's
+// attributes.
+func leaveEditInputTag(t *testing.T, body, id string) string {
+	t.Helper()
+	idx := strings.Index(body, `id="`+id+`"`)
+	require.GreaterOrEqual(t, idx, 0, "the edit modal must carry the %s input", id)
+	end := strings.Index(body[idx:], ">")
+	require.GreaterOrEqual(t, end, 0, "the %s input must be a tag", id)
+	return body[idx : idx+end+1]
+}
+
+// The edit modal offers a member a date change the server refuses:
+// a member may not move their own leave, and the answer to that is a
+// bare-text 403 page. The dates are read-only for a member, so the
+// form does not offer what the server will not do.
+func TestLeaveManagement_NonAdminEditDatesAreReadOnly(t *testing.T) {
+	ctx := context.Background()
+	db, h, cleanup := setupLeaveTestDB(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	_, err = db.CreateLeaveRecord(ctx, aliceID,
+		time.Now().UTC().AddDate(0, 0, 10).Format("2006-01-02"),
+		time.Now().UTC().AddDate(0, 0, 12).Format("2006-01-02"),
+		database.LeaveTypeLeave)
+	require.NoError(t, err)
+
+	rec := httptest.NewRequestWithContext(ctx, http.MethodGet, "/leave/manage", nil)
+	rec = withUser(rec, "alice@example.com", "Alice", false)
+	rr := httptest.NewRecorder()
+	h.handleLeaveManagement(rr, rec)
+
+	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+	body := rr.Body.String()
+
+	assert.Contains(t, leaveEditInputTag(t, body, "editStartDate"), "readonly",
+		"a member must not be offered a start date they cannot change")
+	assert.Contains(t, leaveEditInputTag(t, body, "editEndDate"), "readonly",
+		"a member must not be offered an end date they cannot change")
+}
+
+// The admin may move any leave, so the admin's dates stay editable.
+func TestLeaveManagement_AdminEditDatesAreEditable(t *testing.T) {
+	ctx := context.Background()
+	db, h, cleanup := setupLeaveTestDB(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	_, err = db.CreateLeaveRecord(ctx, aliceID,
+		time.Now().UTC().AddDate(0, 0, 10).Format("2006-01-02"),
+		time.Now().UTC().AddDate(0, 0, 12).Format("2006-01-02"),
+		database.LeaveTypeLeave)
+	require.NoError(t, err)
+
+	rec := httptest.NewRequestWithContext(ctx, http.MethodGet, "/leave/manage", nil)
+	rec = withUser(rec, "admin@example.com", "Admin", true)
+	rr := httptest.NewRecorder()
+	h.handleLeaveManagement(rr, rec)
+
+	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+	body := rr.Body.String()
+
+	assert.NotContains(t, leaveEditInputTag(t, body, "editStartDate"), "readonly",
+		"an admin may move a leave, so the start date stays editable")
+	assert.NotContains(t, leaveEditInputTag(t, body, "editEndDate"), "readonly",
+		"an admin may move a leave, so the end date stays editable")
+}
+
 // TestHandleLeaveDelete_NonAdminRejectsOthersLeave is the delete
 // counterpart of the edit test. Same protection, same rationale.
 func TestHandleLeaveDelete_NonAdminRejectsOthersLeave(t *testing.T) {

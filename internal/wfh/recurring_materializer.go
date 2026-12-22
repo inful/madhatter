@@ -44,6 +44,15 @@ func (s *Service) EnsureRecurringMaterialized(ctx context.Context, start, end ti
 		return 0, err
 	}
 
+	// The rows the window already holds, read once for the whole
+	// pass and grouped by member. The pass runs on every settlement
+	// tick, and the existence check is about the days in the window —
+	// not about the member's whole WFH history.
+	existing, err := s.existingRequestDates(ctx, effectiveStart, end)
+	if err != nil {
+		return 0, err
+	}
+
 	inserted := 0
 	var lastErr error
 	now := time.Now().UTC()
@@ -52,7 +61,7 @@ func (s *Service) EnsureRecurringMaterialized(ctx context.Context, start, end ti
 		if !m.HasAnyRecurringWFH() {
 			continue
 		}
-		n, err := s.materializeForMember(ctx, m, effectiveStart, end, now)
+		n, err := s.materializeForMember(ctx, m, effectiveStart, end, now, existing[m.ID])
 		inserted += n
 		if err != nil {
 			lastErr = err
@@ -85,7 +94,12 @@ func (s *Service) EnsureRecurringMaterializedForMember(ctx context.Context, memb
 	if !member.HasAnyRecurringWFH() {
 		return 0, nil
 	}
-	return s.materializeForMember(ctx, *member, effectiveStart, end, time.Now().UTC())
+
+	existing, err := s.existingRequestDates(ctx, effectiveStart, end)
+	if err != nil {
+		return 0, err
+	}
+	return s.materializeForMember(ctx, *member, effectiveStart, end, time.Now().UTC(), existing[member.ID])
 }
 
 // materializeForMember walks the date range and inserts approved+is_recurring=1
@@ -94,16 +108,10 @@ func (s *Service) EnsureRecurringMaterializedForMember(ctx context.Context, memb
 // the user's explicit state — including a withdrawn recurring day — is
 // preserved.
 //
-// The member's rows are fetched ONCE: the existence check is an in-memory
-// lookup, not one query per contracted weekday. The pass runs on every
-// settlement tick, so asking the database per member per weekday was
-// hundreds of queries a tick against the single SQLite writer.
-func (s *Service) materializeForMember(ctx context.Context, member database.TeamMember, start, end time.Time, now time.Time) (int, error) {
-	existing, err := s.existingRequestDates(ctx, member.ID)
-	if err != nil {
-		return 0, err
-	}
-
+// The dates the member already has rows for come from the caller: the
+// existence check is an in-memory lookup, not one query per contracted
+// weekday, and the window is read once for the whole pass.
+func (s *Service) materializeForMember(ctx context.Context, member database.TeamMember, start, end time.Time, now time.Time, existing map[string]struct{}) (int, error) {
 	inserted := 0
 	for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
 		if !member.IsRecurringWFHOn(d) {
@@ -130,19 +138,31 @@ func (s *Service) materializeForMember(ctx context.Context, member database.Team
 	return inserted, nil
 }
 
-// existingRequestDates returns the dates the member already has a
-// wfh_requests row for, in the "2006-01-02" form the materializer
-// walks the window in. Every status counts: an approved, pending,
-// withdrawn, denied or cancelled row is the member's explicit state
-// for that day, and the materializer must not add a second one.
-func (s *Service) existingRequestDates(ctx context.Context, memberID string) (map[string]struct{}, error) {
-	rows, err := s.db.GetWFHRequestsByMember(ctx, memberID)
+// existingRequestDates returns the dates in the window that already have
+// a wfh_requests row, grouped by member. Every status counts: an approved,
+// pending, withdrawn, denied or cancelled row is the member's explicit
+// state for that day, and the materializer must not add a second one.
+//
+// The window is read once for the whole pass, not once per member: the
+// pass runs on every settlement tick, and the member's whole WFH history
+// is not what the check is about — the days in the window are.
+//
+// The upper bound is the day after the window's end. A row may carry a
+// time of day ("2026-12-29T09:00:00Z"), and a row on the last day of the
+// window falls outside a bound that ends at midnight.
+func (s *Service) existingRequestDates(ctx context.Context, start, end time.Time) (map[string]map[string]struct{}, error) {
+	rows, err := s.db.GetWFHRequestsByDateRange(ctx,
+		start.Format("2006-01-02"),
+		end.AddDate(0, 0, 1).Format("2006-01-02"))
 	if err != nil {
 		return nil, err
 	}
-	dates := make(map[string]struct{}, len(rows))
+	dates := make(map[string]map[string]struct{})
 	for i := range rows {
-		dates[rows[i].Date] = struct{}{}
+		if dates[rows[i].MemberID] == nil {
+			dates[rows[i].MemberID] = make(map[string]struct{})
+		}
+		dates[rows[i].MemberID][rows[i].Date] = struct{}{}
 	}
 	return dates, nil
 }

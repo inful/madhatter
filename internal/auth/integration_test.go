@@ -112,7 +112,14 @@ func TestUserService_EnsureTeamMember_PreservesExistingName(t *testing.T) {
 	_, err := db.AddTeamMember(ctx, "Local Custom Name", "dev@example.com", nil)
 	require.NoError(t, err)
 
-	err = userService.EnsureTeamMember(ctx, &UserInfo{
+	account, err := userService.GetOrCreateUser(ctx, &UserInfo{
+		ID:    "provider-user-1",
+		Email: "dev@example.com",
+		Name:  "OAuth Provider Name",
+	}, "forgejo")
+	require.NoError(t, err)
+
+	err = userService.EnsureTeamMember(ctx, account, &UserInfo{
 		ID:    "provider-user-1",
 		Email: "dev@example.com",
 		Name:  "OAuth Provider Name",

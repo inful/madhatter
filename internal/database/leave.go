@@ -99,26 +99,7 @@ func (db *DB) GetLeaveByDate(ctx context.Context, date string) ([]LeaveRecord, e
 
 	result := make([]LeaveRecord, len(leaveRecords))
 	for i := range leaveRecords {
-		l := &leaveRecords[i]
-		coverMemberID := ""
-		if l.CoverMemberID.Valid {
-			coverMemberID = l.CoverMemberID.String
-		}
-		sourceProposalID := ""
-		if l.SourceProposalID.Valid {
-			sourceProposalID = l.SourceProposalID.String
-		}
-		result[i] = LeaveRecord{
-			ID:               l.ID,
-			MemberID:         l.MemberID,
-			StartDate:        l.StartDate,
-			EndDate:          l.EndDate,
-			CoverMemberID:    coverMemberID,
-			Status:           l.Status,
-			LeaveType:        l.LeaveType,
-			SourceProposalID: sourceProposalID,
-			CreatedAt:        l.CreatedAt.Time,
-		}
+		result[i] = leaveRecordFromSQLC(leaveRecords[i])
 	}
 	return result, nil
 }

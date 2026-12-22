@@ -262,7 +262,7 @@ func (am *AuthManager) HandleCallback(w http.ResponseWriter, r *http.Request) {
 	// page; reactivating an existing team member is intentionally
 	// skipped for pending users.
 	if !IsUserActive(user) {
-		if ensureErr := am.userService.EnsureTeamMember(ctx, userInfo, false); ensureErr != nil {
+		if ensureErr := am.userService.EnsureTeamMember(ctx, user, userInfo, false); ensureErr != nil {
 			slog.ErrorContext(ctx, "OAuth callback: failed to ensure team member for pending user",
 				"provider", providerName, "error", ensureErr)
 			http.Error(w, "Internal server error.", http.StatusInternalServerError)
@@ -273,7 +273,7 @@ func (am *AuthManager) HandleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if ensureErr := am.userService.EnsureTeamMember(ctx, userInfo, true); ensureErr != nil {
+	if ensureErr := am.userService.EnsureTeamMember(ctx, user, userInfo, true); ensureErr != nil {
 		slog.ErrorContext(ctx, "OAuth callback: failed to ensure team member",
 			"provider", providerName, "error", ensureErr)
 		http.Error(w, "Internal server error.", http.StatusInternalServerError)

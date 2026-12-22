@@ -178,6 +178,61 @@ func TestReportLeave_RecordsTheFiler(t *testing.T) {
 		"the request must record the id of the member who filed it")
 }
 
+// TestReportLeave_ForAMemberThatIsNotOnFileAnswers400 pins that a
+// member that is not on file is a 400 — the caller's own mistake.
+//
+// The member lookup's error was swallowed into a 400 with nothing
+// logged, so the 400 was the only answer the caller ever got.
+func TestReportLeave_ForAMemberThatIsNotOnFileAnswers400(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	ctx := createTestContext(t, server)
+
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+
+	input := &ReportLeaveInput{}
+	input.Body.MemberID = "00000000-0000-0000-0000-000000000000"
+	input.Body.StartDate = start
+	input.Body.EndDate = start
+
+	_, err := server.handleReportLeave(ctx, input)
+	require.Error(t, err)
+	assert.Equal(t, http.StatusBadRequest, statusOf(t, err),
+		"a member that is not on file must be a 400")
+}
+
+// TestReportLeave_DatabaseFailureAnswers500 pins that a database
+// failure is a 500, not a 400.
+//
+// The member lookup answered 400 for every error it got: a broken
+// database was reported to the caller as an unknown team member, and
+// nothing was logged. The shared resolver tells the two apart, and
+// this copy has to as well.
+func TestReportLeave_DatabaseFailureAnswers500(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	ctx := createTestContext(t, server)
+
+	start := time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+
+	// The member table goes away: the overlap checks still work, the
+	// member lookup cannot.
+	_, err := server.db.ExecContext(ctx, "DROP TABLE team_members")
+	require.NoError(t, err)
+
+	input := &ReportLeaveInput{}
+	input.Body.MemberID = "00000000-0000-0000-0000-000000000000"
+	input.Body.StartDate = start
+	input.Body.EndDate = start
+
+	_, err = server.handleReportLeave(ctx, input)
+	require.Error(t, err)
+	assert.Equal(t, http.StatusInternalServerError, statusOf(t, err),
+		"a database failure must be a 500")
+}
+
 // TestDeleteLeave_ForALeaveThatIsNotThereAnswers404 pins that a
 // stale id is a 404, like the update path.
 //

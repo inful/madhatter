@@ -227,6 +227,42 @@ func TestComputePresenceSnapshot_NilMaterialiserOK(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// TestPresenceBuilder_ReadsTheRosterOnce pins the roster read to one
+// per feed request.
+//
+// The snapshot is built once per day of the feed's window — 90 days
+// for a member feed, the whole horizon for the team feed — and every
+// one of those days read the same team. The team does not change
+// mid-request, so the roster is read once and reused for every day.
+//
+// The query count is not observable from inside this package (the
+// database package exposes no query counter), so the test pins the
+// consequence instead: the roster the second day sees is the roster
+// the first day saw.
+func TestPresenceBuilder_ReadsTheRosterOnce(t *testing.T) {
+	ctx := context.Background()
+	db := newCalendarTestDB(t)
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	b := newPresenceBuilder(db, nil, "seed")
+
+	first, err := b.SnapshotFor(ctx, "2026-06-10")
+	require.NoError(t, err)
+	require.Len(t, first.OnSite, 1)
+	require.Equal(t, "Alice", first.OnSite[0].Name)
+
+	// The roster changes under the builder.
+	require.NoError(t, db.UpdateTeamMember(ctx, aliceID, "Zoe", "alice@example.com", nil))
+
+	second, err := b.SnapshotFor(ctx, "2026-06-11")
+	require.NoError(t, err)
+	require.Len(t, second.OnSite, 1)
+	assert.Equal(t, "Alice", second.OnSite[0].Name,
+		"the roster must be read once per feed request, not once per day")
+}
+
 func TestComputePresenceSnapshot_HolidayLookup(t *testing.T) {
 	ctx := context.Background()
 	db := newCalendarTestDB(t)

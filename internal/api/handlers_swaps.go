@@ -187,6 +187,29 @@ func (s *Server) handleListSwaps(ctx context.Context, _ *struct{}) (*ListSwapsOu
 	return resp, nil
 }
 
+// fetchSwap loads a swap and tells a swap that is not there from a
+// broken database.
+//
+// The accept, reject and cancel verbs mapped every failure of the
+// lookup onto "swap not found": a locked database told the caller the
+// swap was gone, nothing was logged and no tracker event was filed —
+// so the caller concluded the swap was gone and filed a new one.
+func (s *Server) fetchSwap(ctx context.Context, id string) (*database.HatSwap, error) {
+	swap, err := s.db.GetHatSwapByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, huma.Error404NotFound("Swap not found")
+		}
+
+		return nil, internalError(ctx, "Failed to fetch swap", err)
+	}
+	if swap == nil {
+		return nil, huma.Error404NotFound("Swap not found")
+	}
+
+	return swap, nil
+}
+
 func (s *Server) handleAcceptSwap(ctx context.Context, input *SwapIDInput) (*SwapMessageOutput, error) {
 	if s.authMiddleware == nil {
 		return nil, huma.Error503ServiceUnavailable("Authentication not available")
@@ -197,9 +220,9 @@ func (s *Server) handleAcceptSwap(ctx context.Context, input *SwapIDInput) (*Swa
 		return nil, err
 	}
 
-	swap, err := s.db.GetHatSwapByID(ctx, input.ID)
-	if err != nil || swap == nil {
-		return nil, huma.Error404NotFound("Swap not found")
+	swap, err := s.fetchSwap(ctx, input.ID)
+	if err != nil {
+		return nil, err
 	}
 
 	if swap.TargetMemberID != memberID {
@@ -234,9 +257,9 @@ func (s *Server) handleRejectSwap(ctx context.Context, input *SwapIDInput) (*Swa
 		return nil, err
 	}
 
-	swap, err := s.db.GetHatSwapByID(ctx, input.ID)
-	if err != nil || swap == nil {
-		return nil, huma.Error404NotFound("Swap not found")
+	swap, err := s.fetchSwap(ctx, input.ID)
+	if err != nil {
+		return nil, err
 	}
 
 	if swap.TargetMemberID != memberID {
@@ -271,9 +294,9 @@ func (s *Server) handleCancelSwap(ctx context.Context, input *SwapIDInput) (*Swa
 		return nil, err
 	}
 
-	swap, err := s.db.GetHatSwapByID(ctx, input.ID)
-	if err != nil || swap == nil {
-		return nil, huma.Error404NotFound("Swap not found")
+	swap, err := s.fetchSwap(ctx, input.ID)
+	if err != nil {
+		return nil, err
 	}
 
 	if swap.RequesterMemberID != memberID {
@@ -315,11 +338,8 @@ func (s *Server) handleDeleteSwap(ctx context.Context, input *SwapIDInput) (*Swa
 	// The row must be there. The delete is an :exec query: zero rows
 	// affected is not an error, so a stale id was answered "deleted
 	// successfully" while the swap was still on file.
-	if _, err := s.db.GetHatSwapByID(ctx, input.ID); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, huma.Error404NotFound("Swap not found")
-		}
-		return nil, internalError(ctx, "Failed to fetch swap", err)
+	if _, err := s.fetchSwap(ctx, input.ID); err != nil {
+		return nil, err
 	}
 
 	if err := s.db.DeleteHatSwap(ctx, input.ID); err != nil {

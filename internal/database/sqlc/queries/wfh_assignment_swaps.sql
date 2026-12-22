@@ -24,19 +24,6 @@ WHERE target_member_id = ?
   AND status = 'pending'
 ORDER BY created_at DESC;
 
--- name: GetPendingSwapsForRequester :many
--- Outbound read for the requester. Returns all swaps the
--- current member has opened that are still pending. Used
--- by the swap form to show "your swap is awaiting N's
--- decision" and by the cancel button.
-SELECT id, requester_wfh_request_id, target_member_id, swap_date, status,
-       created_at, updated_at, resolved_at
-FROM wfh_assignment_swaps
-WHERE requester_wfh_request_id IN
-    (SELECT id FROM wfh_requests WHERE member_id = ?)
-  AND status = 'pending'
-ORDER BY created_at DESC;
-
 -- name: GetPendingSwapForRequesterRow :one
 -- 409-conflict guard: returns the pending swap for a given
 -- assigned wfh_request row, if any. nil when no pending

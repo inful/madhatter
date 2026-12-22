@@ -46,6 +46,27 @@ func TestSubscribeCalendar_ReusesTheMembersFeed(t *testing.T) {
 		"the member must have one feed, not one per call")
 }
 
+// TestSubscribeCalendar_ForAMemberThatIsNotOnFileAnswers400 pins that
+// a member that is not on file is a 400, not a 500.
+//
+// The endpoint turned the database's "no such member" into a server
+// fault: the caller got a 500 and the operator got a tracker event
+// for their own typo. The web's equivalent answers 400.
+func TestSubscribeCalendar_ForAMemberThatIsNotOnFileAnswers400(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	ctx := createTestContext(t, server)
+
+	input := &SubscribeCalendarInput{}
+	input.Body.MemberID = "00000000-0000-0000-0000-000000000000"
+
+	_, err := server.handleSubscribeCalendar(ctx, input)
+	require.Error(t, err)
+	assert.Equal(t, http.StatusBadRequest, statusOf(t, err),
+		"a member that is not on file must be a 400")
+}
+
 // TestSubscribeCalendar_ResolveMemberID_DBFailureReturns500 pins that
 // a database failure while resolving the caller's member is a 500, not
 // a 403.

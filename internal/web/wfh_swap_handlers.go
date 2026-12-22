@@ -26,6 +26,14 @@ func (h *Handler) handleWFHAdminReassign(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// The feature switch comes before anything else: with the WFH
+	// feature off the server never builds the service, and the two
+	// sibling admin routes answer 503 rather than reach for it.
+	if h.wfhService == nil {
+		http.Error(w, "WFH service is not enabled", http.StatusServiceUnavailable)
+		return
+	}
+
 	ctx := r.Context()
 	id := chi.URLParam(r, "id")
 

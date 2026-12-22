@@ -127,6 +127,8 @@ and quotas are unchanged.
 
 ### Leave Management
 - `POST /api/v1/leave` - File a leave **request** for a date range. The request waits for an admin; approving it is what creates the leave and assigns the covers. For a non-admin, `member_id` is ignored and the request is filed for the caller. Returns `proposal_id` and `status` (was `leave_id` and `covers` before the leave-request workflow). The range follows the web form's rules: it may not run for longer than a year, and it must start inside the planning horizon — anything else is a 400.
+- `GET /api/v1/leave/proposals` - The leave **requests** the caller filed, whatever became of them. The whole team's requests are on the web's requests page.
+- `POST /api/v1/leave/proposals/{id}/cancel` - Cancel a request that is still waiting for a decision. The caller may cancel their own; an admin may cancel anybody's. A request that is not pending any more is a 409, and a request that is not the caller's is a 403.
 - `PUT /api/v1/leave/{id}` - Move or retype a leave record (admin only). The range follows the same rules as the web form and the request path: a range outside them is a 400, and an overlap with another leave is a 409.
 
 ### Schedule

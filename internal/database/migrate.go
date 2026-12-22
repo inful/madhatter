@@ -80,7 +80,12 @@ func newMigrator(db *sql.DB) (*migrate.Migrate, error) {
 	}
 
 	// Prefer filesystem migrations if present; fall back to embedded migrations.
-	migrationsPath, err := getMigrationsPath()
+	//
+	// The directory is only used when it holds migrations: an empty
+	// directory is not a migration set (see onDiskMigrationSet), and
+	// the status report counts the embedded set for it — the runner
+	// and the reporter must name the same set.
+	migrationsPath, _, err := onDiskMigrationSet()
 	if err == nil {
 		m, createErr := migrate.NewWithDatabaseInstance(
 			"file://"+migrationsPath,
@@ -230,12 +235,13 @@ const (
 //
 // The runner prefers a migrations/ directory next to the binary over
 // the embedded copy — the directory wins, so it is the set the server
-// applies. When there is no directory on disk the embedded set is
-// what the server applies, and it is what a status report and the
-// pending count must count against.
+// applies. When there is no directory on disk, or the directory
+// holds no migrations at all, the embedded set is what the server
+// applies, and it is what a status report and the pending count must
+// count against.
 func MigrationVersionSet() ([]uint, string, error) {
-	onDisk, err := ListMigrationVersions()
-	if err != nil {
+	_, onDisk, err := onDiskMigrationSet()
+	if err != nil && !errors.Is(err, errMigrationsNotFound) {
 		return nil, "", fmt.Errorf("list migrations on disk: %w", err)
 	}
 	if len(onDisk) > 0 {
@@ -247,6 +253,31 @@ func MigrationVersionSet() ([]uint, string, error) {
 		return nil, "", err
 	}
 	return embedded, EmbeddedMigrationSource, nil
+}
+
+// onDiskMigrationSet returns the migrations directory next to the
+// binary and the versions in it, when there is one that holds
+// migrations.
+//
+// A directory that holds no *.up.sql is not a migration set:
+// golang-migrate cannot run it ("first .: file does not exist"), so
+// the server refused to start on a database the status report called
+// up to date. Both the runner and the reporter go through this
+// helper, so they name the same set: the directory when it holds
+// migrations, the embedded copy otherwise.
+func onDiskMigrationSet() (string, []uint, error) {
+	path, err := getMigrationsPath()
+	if err != nil {
+		return "", nil, err
+	}
+	versions, err := listMigrationVersionsIn(path)
+	if err != nil {
+		return "", nil, err
+	}
+	if len(versions) == 0 {
+		return "", nil, errMigrationsNotFound
+	}
+	return path, versions, nil
 }
 
 // EmbeddedMigrationVersions returns the numeric prefixes of the
@@ -289,30 +320,9 @@ func MigrateToVersion(db *sql.DB, version uint) error {
 	return nil
 }
 
-// ListMigrationVersions returns the numeric prefixes of every
-// *.up.sql file in the migrations directory, sorted ascending.
-//
-// Used by the migrate-status CLI command to display
-// "latest on disk" and "pending" counts alongside the applied
-// version. Returns an empty slice and a nil error when no
-// migrations directory is found on disk — that's the production
-// "binary packaged without embedded migrations" path. The
-// apply-time migration runner falls back to embedded migrations
-// in that case, but a status inspection has nothing to report.
-//
-// Files whose name does not start with a numeric prefix are
-// silently skipped (e.g. the .gitkeep placeholder); parse errors
-// do not abort the listing. The intent is "best-effort count";
-// strict validation belongs in a future migrate-validate command.
-func ListMigrationVersions() ([]uint, error) {
-	path, err := getMigrationsPath()
-	if err != nil {
-		if errors.Is(err, errMigrationsNotFound) {
-			return nil, nil
-		}
-		return nil, err
-	}
-
+// listMigrationVersionsIn returns the numeric prefixes of every
+// *.up.sql file in the given directory, sorted ascending.
+func listMigrationVersionsIn(path string) ([]uint, error) {
 	entries, err := os.ReadDir(path)
 	if err != nil {
 		return nil, fmt.Errorf("read migrations dir: %w", err)

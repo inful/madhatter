@@ -38,7 +38,9 @@ func TestGetUpcomingPresenceFrom_ShowsSwapBadgeOnBothDays(t *testing.T) {
 	require.NoError(t, db.ExecuteSwap(ctx, swapID))
 
 	handler := &Handler{db: db}
-	presence, err := handler.getUpcomingPresenceFrom(ctx, start)
+	members, err := handler.db.GetActiveTeamMembers(ctx)
+	require.NoError(t, err)
+	presence, err := handler.getUpcomingPresenceFrom(ctx, start, members)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(presence), 2)
 

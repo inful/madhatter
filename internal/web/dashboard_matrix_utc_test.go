@@ -24,7 +24,9 @@ func TestGetUpcomingPresenceFrom_StartsOnTheUTCDay(t *testing.T) {
 
 	start := time.Date(2026, 1, 2, 20, 0, 0, 0, time.UTC).In(time.FixedZone("UTC+5", 5*60*60))
 
-	presence, err := h.getUpcomingPresenceFrom(ctx, start)
+	members, err := h.db.GetActiveTeamMembers(ctx)
+	require.NoError(t, err)
+	presence, err := h.getUpcomingPresenceFrom(ctx, start, members)
 	require.NoError(t, err)
 	require.NotEmpty(t, presence)
 	require.Equal(t, "2026-01-02", presence[0].DateISO,

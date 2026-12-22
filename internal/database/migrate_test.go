@@ -492,14 +492,16 @@ func TestMigrationEdgeCases(t *testing.T) {
 		// Set migrations path
 		t.Setenv("MIGRATIONS_PATH", migrationsDir)
 
-		// Run migrations should succeed (no migrations to run)
-		// Note: golang-migrate requires at least one valid migration file
-		// So we'll expect this to fail with "no migration" error
+		// Run migrations must succeed: a directory without migrations
+		// is not a migration set, so the runner falls back to the
+		// embedded copy — the same set the status report counts.
 		err = RunMigrations(db)
-		// Either succeeds or fails with "no migration" error
-		if err != nil {
-			assert.Contains(t, err.Error(), "file does not exist", "Should fail gracefully with empty directory")
-		}
+		require.NoError(t, err, "an empty migrations directory must fall back to the embedded set")
+
+		version, dirty, err := GetMigrationVersion(context.Background(), db)
+		require.NoError(t, err)
+		assert.False(t, dirty)
+		assert.Positive(t, version, "the embedded set was applied")
 	})
 }
 
@@ -657,14 +659,14 @@ func TestGetMigrationVersionHandlesNilVersion(t *testing.T) {
 	assert.False(t, dirty)
 }
 
-// TestListMigrationVersions pins the on-disk version scan used
+// TestOnDiskMigrationSet pins the on-disk version scan used
 // by the migrate-status CLI command. The helper must:
 //   - return every numeric prefix from *.up.sql files,
 //   - skip non-up files (.down.sql, embed.go sidecars),
 //   - skip files whose leading prefix is not a number, and
 //   - sort the result ascending so callers can index "latest" by
 //     the last element.
-func TestListMigrationVersions(t *testing.T) {
+func TestOnDiskMigrationSet(t *testing.T) {
 	_, filename, _, ok := runtime.Caller(0)
 	require.True(t, ok)
 	migrationsDir := filepath.Join(
@@ -673,13 +675,13 @@ func TestListMigrationVersions(t *testing.T) {
 	)
 	t.Setenv("MIGRATIONS_PATH", migrationsDir)
 
-	versions, err := ListMigrationVersions()
+	_, versions, err := onDiskMigrationSet()
 	require.NoError(t, err)
 	require.NotEmpty(t, versions, "project has migrations on disk")
 
 	// Sorted ascending — callers rely on versions[len-1] being the latest.
 	for i := 1; i < len(versions); i++ {
-		assert.Greater(t, versions[i], versions[i-1], "ListMigrationVersions must sort ascending")
+		assert.Greater(t, versions[i], versions[i-1], "the on-disk set must sort ascending")
 	}
 
 	// The project currently has 29 migrations; pin the lower bound so
@@ -688,26 +690,21 @@ func TestListMigrationVersions(t *testing.T) {
 		"latest migration on disk must be at least 29; add a fresh value here if you add migrations")
 }
 
-// TestListMigrationVersions_NoMigrationsDir pins the case where
+// TestOnDiskMigrationSet_NoMigrationsDir pins the case where
 // neither MIGRATIONS_PATH nor any cwd-relative search resolves
 // to a migrations directory. The helper returns an empty slice
 // and a nil error — same policy as the rest of the migration
 // stack, which falls back to the embedded FS at apply time.
-func TestListMigrationVersions_NoMigrationsDir(t *testing.T) {
+func TestOnDiskMigrationSet_NoMigrationsDir(t *testing.T) {
 	t.Setenv("MIGRATIONS_PATH", "")
 	t.Chdir(t.TempDir())
 
-	versions, err := ListMigrationVersions()
+	_, _, err := onDiskMigrationSet()
 	// On a CI runner the test working directory may not be inside
 	// the repo; the cwd-relative search may still walk up and find
 	// the project migrations. Accept either result.
 	if err != nil {
 		assert.Contains(t, err.Error(), "migrations directory not found")
-	} else {
-		// Found something (likely the embedded FS or a coincidental
-		// cwd match). The function is allowed to return non-empty
-		// here; only the err path is asserted on.
-		_ = versions
 	}
 }
 

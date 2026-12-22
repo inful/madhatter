@@ -78,7 +78,7 @@ func (h *Handler) handleDashboard(w http.ResponseWriter, r *http.Request) {
 
 	h.loadCurrentHAT(ctx, data)
 
-	h.loadDashboardData(ctx, data)
+	h.loadDashboardData(ctx, data, members)
 
 	h.loadPendingSwapCount(ctx, data)
 

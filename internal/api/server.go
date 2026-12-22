@@ -427,18 +427,35 @@ func (s *Server) handleShutdownSignals(parentCtx context.Context, srv *http.Serv
 	select {
 	case <-sigint:
 		slog.Info("shutting down server")
-		s.stopCleanup()
-		shutdownCtx, shutdownCancel := context.WithTimeout(parentCtx, shutdownTimeout)
-		defer shutdownCancel()
-
-		if err := srv.Shutdown(shutdownCtx); err != nil {
-			slog.Error("server shutdown error", "error", err)
-		}
+		s.shutdownServer(parentCtx, srv)
 	case <-parentCtx.Done():
 		// Parent context canceled
 		slog.Info("parent context canceled, shutting down server")
 		s.stopCleanup()
 	}
+}
+
+// shutdownServer stops the HTTP listener and then the background
+// tasks.
+//
+// The order matters. The background tasks -- the settlement, the
+// outbox worker -- are cancelled by stopCleanup, and the listener is
+// still accepting requests while that happens: a settlement in flight
+// was abandoned while the server was still taking work, and the
+// orchestrator's grace period could expire before this timeout even
+// started.
+//
+// The listener goes down first, so the requests that are already in
+// are finished before the background tasks stop.
+func (s *Server) shutdownServer(parentCtx context.Context, srv *http.Server) {
+	shutdownCtx, shutdownCancel := context.WithTimeout(parentCtx, shutdownTimeout)
+	defer shutdownCancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		slog.Error("server shutdown error", "error", err)
+	}
+
+	s.stopCleanup()
 }
 
 func (s *Server) stopCleanup() {
@@ -701,7 +718,10 @@ func (s *Server) handleGenerateAPIToken(ctx context.Context, input *GenerateAPIT
 	var expiresAt sql.NullTime
 	if input.Body.ExpiryDays > 0 {
 		expiresAt = sql.NullTime{
-			Time:  time.Now().AddDate(0, 0, input.Body.ExpiryDays),
+			// The expiry is an instant, so it is computed in UTC: the
+			// local clock is an hour off the answer on a deployment
+			// east of Greenwich.
+			Time:  time.Now().UTC().AddDate(0, 0, input.Body.ExpiryDays),
 			Valid: true,
 		}
 	}
@@ -723,7 +743,7 @@ func (s *Server) handleGenerateAPIToken(ctx context.Context, input *GenerateAPIT
 	resp := &GenerateAPITokenOutput{}
 	resp.Body.Token = token
 	if expiresAt.Valid {
-		resp.Body.ExpiresAt = expiresAt.Time.Format("2006-01-02T15:04:05Z")
+		resp.Body.ExpiresAt = formatNullableTime(expiresAt)
 	}
 	resp.Body.Message = "API token generated successfully. Save this token - it will not be shown again."
 	return resp, nil
@@ -742,9 +762,14 @@ func convertTokenToInfo(token sqlc.ApiToken) APITokenInfo {
 }
 
 // formatNullableTime formats a nullable time to ISO 8601 string.
+//
+// The instant is converted to UTC first: the value used to be the
+// server's local wall clock with a "Z" bolted on, so on a deployment
+// east of Greenwich the reported expiry was an hour late and a client
+// that refreshed at expires_at - 5min got a 403 an hour early.
 func formatNullableTime(nullTime sql.NullTime) string {
 	if nullTime.Valid {
-		return nullTime.Time.Format("2006-01-02T15:04:05Z")
+		return nullTime.Time.UTC().Format("2006-01-02T15:04:05Z")
 	}
 	return ""
 }

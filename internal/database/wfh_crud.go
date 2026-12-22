@@ -615,9 +615,9 @@ func (db *DB) ReassignAssignedWFH(ctx context.Context, originalRowID, replacemen
 	return tx.Commit()
 }
 
-// withdrawAssignedWFHRequest is the transactional half of
-// WithdrawAssignedWFHRequest: the same checks, against the
-// transaction's own queries.
+// withdrawAssignedWFHRequest withdraws an assigned WFH request
+// inside a transaction: the same checks, against the transaction's
+// own queries.
 func (db *DB) withdrawAssignedWFHRequest(ctx context.Context, q *sqlc.Queries, id, actorUserID string) error {
 	req, err := q.GetWFHRequestByID(ctx, id)
 	if err != nil {
@@ -638,32 +638,6 @@ func (db *DB) withdrawAssignedWFHRequest(ctx context.Context, q *sqlc.Queries, i
 	}
 
 	_, err = q.UpdateWFHRequestWithdrawn(ctx, sqlc.UpdateWFHRequestWithdrawnParams{
-		WithdrawnBy: sql.NullString{String: actorUserID, Valid: true},
-		ID:          id,
-	})
-	return err
-}
-
-func (db *DB) WithdrawAssignedWFHRequest(ctx context.Context, id, actorUserID string) error {
-	req, err := db.GetWFHRequestByID(ctx, id)
-	if err != nil {
-		return err
-	}
-	if req.Status != WFHStatusApproved {
-		return ErrWFHNotApproved
-	}
-	// past-date guard from withdrawWFH
-	wfhDate, err := time.Parse("2006-01-02", req.Date)
-	if err != nil {
-		return errors.New("invalid stored WFH date")
-	}
-	nowUTC := time.Now().UTC()
-	today := time.Date(nowUTC.Year(), nowUTC.Month(), nowUTC.Day(), 0, 0, 0, 0, time.UTC)
-	if wfhDate.UTC().Before(today) {
-		return ErrWFHDatePassed
-	}
-
-	_, err = db.queries.UpdateWFHRequestWithdrawn(ctx, sqlc.UpdateWFHRequestWithdrawnParams{
 		WithdrawnBy: sql.NullString{String: actorUserID, Valid: true},
 		ID:          id,
 	})
@@ -774,7 +748,7 @@ func (db *DB) WithdrawOwnWFHRequest(ctx context.Context, id, memberID string) er
 // The admin reassign path (Phase 3 / step 16 of
 // plans/assigned-wfh-plan.md) needs to withdraw an assigned row
 // because it explicitly moves the WFH to another member. It uses
-// WithdrawAssignedWFHRequest which bypasses this gate — the
+// withdrawAssignedWFHRequest which bypasses this gate — the
 // replacement row is inserted in the same transaction so the
 // cap is still met.
 func (db *DB) withdrawWFH(ctx context.Context, id, memberID, actorUserID string) error {

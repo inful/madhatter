@@ -320,17 +320,31 @@ func (h *Handler) handleLeaveEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The dates the leave has now, before the edit moves it: the
+	// covers on those days go stale and must be reconciled.
+	oldStartDate := existing.StartDate.Format("2006-01-02")
+	oldEndDate := existing.EndDate.Format("2006-01-02")
+
+	// A member may not MOVE their own leave. The absence they have
+	// is the absence that was approved, and this path writes the row
+	// directly: no request, no admin, no decision. It would also
+	// skip the on-site floor, whose guard (the WFH days withdrawn to
+	// keep it) runs on the approve path only.
+	//
+	// The ownership check above already happened, on the loaded row
+	// and before the form was read, so this refusal is a rule about
+	// the change, not about who may write.
+	if !isAdmin && (startDate != oldStartDate || endDate != oldEndDate) {
+		http.Error(w, "you cannot change the dates of your own leave — file a leave request instead", http.StatusForbidden)
+		return
+	}
+
 	// The new dates must not overlap another leave of the same
 	// member. The row being edited is excluded: a leave always
 	// overlaps itself.
 	if !h.leaveEditHasNoOverlap(w, r, memberID, startDate, endDate, leaveID) {
 		return
 	}
-
-	// The dates the leave has now, before the edit moves it: the
-	// covers on those days go stale and must be reconciled.
-	oldStartDate := existing.StartDate.Format("2006-01-02")
-	oldEndDate := existing.EndDate.Format("2006-01-02")
 
 	// existing (loaded during the auth check above) carries the row's
 	// status, which is managed by the scheduling engine and must be

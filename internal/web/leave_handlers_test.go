@@ -550,6 +550,11 @@ func TestHandleLeaveManagement_NonAdminOmitsTeamPicker(t *testing.T) {
 // refactor that locks the edit handler down to admins-only
 // would still pass the rejection test but break the user-visible
 // feature the dashboard button now advertises.
+//
+// The member may change the leave's TYPE, not its dates: the dates
+// are what an admin approved, and moving them writes the row
+// directly — no request, no decision (the refusal is pinned by
+// TestHandleLeaveEdit_NonAdminCannotChangeTheDates).
 func TestHandleLeaveEdit_NonAdminEditsOwnLeave(t *testing.T) {
 	ctx := context.Background()
 	db, h, cleanup := setupLeaveTestDB(t)
@@ -562,8 +567,6 @@ func TestHandleLeaveEdit_NonAdminEditsOwnLeave(t *testing.T) {
 	// valid edit as the calendar moves.
 	day := time.Now().UTC().AddDate(0, 0, 10).Format("2006-01-02")
 	last := time.Now().UTC().AddDate(0, 0, 12).Format("2006-01-02")
-	newDay := time.Now().UTC().AddDate(0, 0, 20).Format("2006-01-02")
-	newLast := time.Now().UTC().AddDate(0, 0, 22).Format("2006-01-02")
 	_, err = db.CreateLeaveRecord(ctx, aliceID, day, last, database.LeaveTypeLeave)
 	require.NoError(t, err)
 	rows, err := db.GetLeaveRecords(ctx)
@@ -571,12 +574,11 @@ func TestHandleLeaveEdit_NonAdminEditsOwnLeave(t *testing.T) {
 	require.Len(t, rows, 1)
 	aliceLeaveID := rows[0].ID
 
-	// Alice (non-admin) edits her own row to a new range. The
-	// form body sends her own member_id (the only valid value
-	// for a non-admin) and the new dates. The handler should
-	// accept it, redirect back to /leave/manage, and persist the
-	// change to the row on disk.
-	form := "member_id=" + aliceID + "&start_date=" + newDay + "&end_date=" + newLast
+	// Alice (non-admin) edits her own row: the same dates, the
+	// leave type changed to conference. The handler should accept
+	// it, redirect back to /leave/manage, and persist the change.
+	form := "member_id=" + aliceID + "&start_date=" + day + "&end_date=" + last +
+		"&leave_type=" + database.LeaveTypeConference
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
 		"/leave/"+aliceLeaveID+"/edit", strings.NewReader(form))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -596,10 +598,64 @@ func TestHandleLeaveEdit_NonAdminEditsOwnLeave(t *testing.T) {
 	require.NotNil(t, post)
 	assert.Equal(t, aliceID, post.MemberID,
 		"member_id must remain Alice's (non-admin cannot re-route)")
-	assert.Equal(t, newDay, post.StartDate.Format("2006-01-02"),
-		"start_date must reflect the new value")
-	assert.Equal(t, newLast, post.EndDate.Format("2006-01-02"),
-		"end_date must reflect the new value")
+	assert.Equal(t, day, post.StartDate.Format("2006-01-02"),
+		"start_date must be unchanged")
+	assert.Equal(t, last, post.EndDate.Format("2006-01-02"),
+		"end_date must be unchanged")
+	assert.Equal(t, database.LeaveTypeConference, post.LeaveType,
+		"the leave type must reflect the new value")
+}
+
+// TestHandleLeaveEdit_NonAdminCannotChangeTheDates is the raw-HTTP
+// safety net for the approval queue.
+//
+// The leave feature is "a request waits for an admin". The edit path
+// writes the leave row directly, so a member who moved their own
+// leave would have their absence changed with no request and no
+// decision — and the on-site floor, whose guard runs on the approve
+// path only, would not hold. The REST API already refuses this with a
+// 403; the web form did not.
+//
+// The refusal happens after the ownership check and before any write:
+// the row on disk must be exactly as it was.
+func TestHandleLeaveEdit_NonAdminCannotChangeTheDates(t *testing.T) {
+	ctx := context.Background()
+	db, h, cleanup := setupLeaveTestDB(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	day := time.Now().UTC().AddDate(0, 0, 10).Format("2006-01-02")
+	last := time.Now().UTC().AddDate(0, 0, 12).Format("2006-01-02")
+	newDay := time.Now().UTC().AddDate(0, 0, 20).Format("2006-01-02")
+	newLast := time.Now().UTC().AddDate(0, 0, 22).Format("2006-01-02")
+
+	leaveID, err := db.CreateLeaveRecord(ctx, aliceID, day, last, database.LeaveTypeLeave)
+	require.NoError(t, err)
+
+	form := "member_id=" + aliceID + "&start_date=" + newDay + "&end_date=" + newLast
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		"/leave/"+leaveID+"/edit", strings.NewReader(form))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req = withUser(req, "alice@example.com", "Alice", false)
+	routeCtx := chi.NewRouteContext()
+	routeCtx.URLParams.Add("id", leaveID)
+	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, routeCtx))
+
+	rr := httptest.NewRecorder()
+	h.handleLeaveEdit(rr, req)
+
+	require.Equal(t, http.StatusForbidden, rr.Code,
+		"a member must not move their own leave, body=%s", rr.Body.String())
+
+	post, err := db.GetLeaveByID(ctx, leaveID)
+	require.NoError(t, err)
+	require.NotNil(t, post)
+	assert.Equal(t, day, post.StartDate.Format("2006-01-02"),
+		"the refused edit must not have moved the leave")
+	assert.Equal(t, last, post.EndDate.Format("2006-01-02"),
+		"the refused edit must not have moved the leave")
 }
 
 // postSickLeaveForm drives handleLeaveReportSickPost with a real

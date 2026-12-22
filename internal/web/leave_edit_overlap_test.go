@@ -15,7 +15,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestHandleLeaveEdit_RefusesAnOverlap pins that the edit path
+// The edit runs as an admin: a member may not MOVE their own leave
+// (the approval queue would be walked around), so the overlap rule
+// this test pins is the admin's path.
+// // TestHandleLeaveEdit_RefusesAnOverlap pins that the edit path
 // checks for an overlap, like the proposal path and the API's report
 // path do.
 //
@@ -54,7 +57,7 @@ func TestHandleLeaveEdit_RefusesAnOverlap(t *testing.T) {
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/leave/"+leaveID+"/edit",
 		strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req = withUser(req, "alice@example.com", "Alice", false)
+	req = withUser(req, "alice@example.com", "Alice", true)
 	routeCtx := chi.NewRouteContext()
 	routeCtx.URLParams.Add("id", leaveID)
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, routeCtx))
@@ -114,7 +117,9 @@ func TestHandleLeaveEdit_AllowsEditingItsOwnDates(t *testing.T) {
 	assert.Equal(t, last, rec.EndDate.Format("2006-01-02"))
 }
 
-// TestHandleLeaveEdit_AllowsAnAdjacentRange pins that abutting
+// The edit runs as an admin: a member may not MOVE their own leave
+// (the approval queue would be walked around).
+// // TestHandleLeaveEdit_AllowsAnAdjacentRange pins that abutting
 // ranges do not overlap: a leave ending the day before the new one
 // starts is not an overlap.
 func TestHandleLeaveEdit_AllowsAnAdjacentRange(t *testing.T) {
@@ -142,7 +147,7 @@ func TestHandleLeaveEdit_AllowsAnAdjacentRange(t *testing.T) {
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/leave/"+leaveID+"/edit",
 		strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req = withUser(req, "alice@example.com", "Alice", false)
+	req = withUser(req, "alice@example.com", "Alice", true)
 	routeCtx := chi.NewRouteContext()
 	routeCtx.URLParams.Add("id", leaveID)
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, routeCtx))

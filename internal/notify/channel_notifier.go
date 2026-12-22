@@ -30,15 +30,10 @@ type ChannelNotifier struct {
 // enabled lists the channel names that should receive rows (typically
 // the value of cfg.EnabledChannels). A nil logger falls back to
 // slog.Default().
-//
-// The worker is not owned by the notifier: the server starts it
-// (go worker.Run(ctx)) and cancels it with its own context, so the
-// parameter is only part of the wiring.
 func NewChannelNotifier(
 	db *database.DB,
 	resolver RecipientResolver,
 	r *renderer,
-	_ *Worker,
 	enabled []string,
 	logger *slog.Logger,
 ) *ChannelNotifier {

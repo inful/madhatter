@@ -916,11 +916,7 @@ func (s *Server) buildNotifier(db *database.DB) (*notify.ChannelNotifier, *notif
 	}
 
 	notifier := notify.NewChannelNotifier(
-		db,
-		notify.NewDBResolver(db),
-		r,
-		worker,
-		cfg.EnabledChannels,
+		db, notify.NewDBResolver(db), r, cfg.EnabledChannels,
 		nil,
 	)
 	return notifier, worker, nil

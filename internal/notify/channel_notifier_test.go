@@ -85,11 +85,7 @@ func TestChannelNotifier_EnqueuesOneRowPerRecipientPerChannel(t *testing.T) {
 	r, err := newRenderer("https://x", nil)
 	require.NoError(t, err)
 
-	ch := &recordingChannel{}
-	worker := NewWorker(db, NewStaticResolver(ch), OutboxConfig{
-		PollInterval: time.Hour, MaxAttempts: 5, BackoffBase: time.Second,
-	}, nil)
-	n := NewChannelNotifier(db, resolver, r, worker, []string{"test"}, nil)
+	n := NewChannelNotifier(db, resolver, r, []string{"test"}, nil)
 
 	n.SwapRequested(ctx, SwapEvent{
 		RequesterMemberID: "req",
@@ -129,11 +125,7 @@ func TestChannelNotifier_UnsubscribeURL_OnlyForTheEmailChannel(t *testing.T) {
 		UnsubscribeURLFactory("https://rota.example.com", "test-secret"))
 	require.NoError(t, err)
 
-	ch := &recordingChannel{}
-	worker := NewWorker(db, NewStaticResolver(ch), OutboxConfig{
-		PollInterval: time.Hour, MaxAttempts: 5, BackoffBase: time.Second,
-	}, nil)
-	n := NewChannelNotifier(db, resolver, r, worker, []string{ChannelEmail, ChannelLog}, nil)
+	n := NewChannelNotifier(db, resolver, r, []string{ChannelEmail, ChannelLog}, nil)
 
 	n.SwapRequested(ctx, SwapEvent{
 		TargetMemberID: "tgt",
@@ -166,11 +158,7 @@ func TestChannelNotifier_UnknownRecipient_Skipped(t *testing.T) {
 	r, err := newRenderer("https://x", nil)
 	require.NoError(t, err)
 
-	ch := &recordingChannel{}
-	worker := NewWorker(db, NewStaticResolver(ch), OutboxConfig{
-		PollInterval: time.Hour, MaxAttempts: 5, BackoffBase: time.Second,
-	}, nil)
-	n := NewChannelNotifier(db, resolver, r, worker, []string{"test"}, nil)
+	n := NewChannelNotifier(db, resolver, r, []string{"test"}, nil)
 
 	// Should not panic, should not enqueue anything.
 	n.SwapRequested(ctx, SwapEvent{
@@ -207,7 +195,7 @@ func TestChannelNotifier_DisabledRecipient_NotEnqueued(t *testing.T) {
 		},
 		disabled: map[string]bool{"tgt": true},
 	}
-	n := NewChannelNotifier(db, resolver, r, worker, []string{"test"}, nil)
+	n := NewChannelNotifier(db, resolver, r, []string{"test"}, nil)
 
 	n.SwapRequested(ctx, SwapEvent{
 		SwapID:         "swap-1",
@@ -253,7 +241,7 @@ func TestChannelNotifier_MalformedRecipient_NotEnqueued(t *testing.T) {
 			"trail": {email: "trail@example.com NOTIFY_BASE_URL", name: "Trail"},
 		},
 	}
-	n := NewChannelNotifier(db, resolver, r, worker, []string{"test"}, nil)
+	n := NewChannelNotifier(db, resolver, r, []string{"test"}, nil)
 
 	n.CoverAssigned(ctx, CoverEvent{
 		LeaveID:         "leave-1",

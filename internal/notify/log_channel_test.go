@@ -37,7 +37,7 @@ func TestLogChannel_ReceivesTheOutboxRow(t *testing.T) {
 		MaxAttempts:  3,
 		BackoffBase:  time.Second,
 	}, nil)
-	notifier := NewChannelNotifier(db, NewDBResolver(db), r, worker, []string{ChannelLog}, nil)
+	notifier := NewChannelNotifier(db, NewDBResolver(db), r, []string{ChannelLog}, nil)
 
 	notifier.LeaveApproved(ctx, LeaveEvent{
 		ProposalID:   "leave-1",

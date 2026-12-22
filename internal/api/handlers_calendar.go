@@ -116,8 +116,8 @@ func (s *Server) handleCalendarICS(w http.ResponseWriter, r *http.Request) {
 		r.Context(),
 		s.db,
 		token,
-		calendarDaysLookahead,
-		s.buildSupportCalendarOptions(r.Context(), calendarDaysLookahead),
+		calendar.DefaultLookaheadDays,
+		s.buildSupportCalendarOptions(r.Context(), calendar.DefaultLookaheadDays),
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

@@ -36,14 +36,13 @@ import (
 )
 
 const (
-	lookaheadDays         = 365
-	calendarDaysLookahead = 30
-	serverReadTimeout     = 15 * time.Second
-	serverWriteTimeout    = 15 * time.Second
-	serverIdleTimeout     = 60 * time.Second
-	leaveCleanupInterval  = 24 * time.Hour      // Clean up expired leave records once a day.
-	outboxRetention       = 30 * 24 * time.Hour // How long a delivered notification is kept.
-	shutdownTimeout       = 30 * time.Second
+	lookaheadDays        = 365
+	serverReadTimeout    = 15 * time.Second
+	serverWriteTimeout   = 15 * time.Second
+	serverIdleTimeout    = 60 * time.Second
+	leaveCleanupInterval = 24 * time.Hour      // Clean up expired leave records once a day.
+	outboxRetention      = 30 * 24 * time.Hour // How long a delivered notification is kept.
+	shutdownTimeout      = 30 * time.Second
 	// leaveProposalRetentionDays is how long a decided leave request is
 	// kept. The absence it produced is deleted 90 days after it ends;
 	// the request that produced it goes at the same time, so the two

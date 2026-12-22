@@ -156,8 +156,18 @@ func validateLeaveRange(startDate, endDate string, isAdmin, unchanged bool, hori
 	}
 
 	today := time.Now().UTC().Format("2006-01-02")
-	if !isAdmin && !unchanged && startDate < today {
-		return errLeaveProposalInPast
+	if !unchanged && startDate < today {
+		if !isAdmin {
+			return errLeaveProposalInPast
+		}
+		// An admin may correct a date, but not write a leave into
+		// the distant past: approving one fills the rota for those
+		// days, and the rota keeps a rolling window — the days
+		// before it are not the rota's to fill.
+		oldest := time.Now().UTC().AddDate(0, 0, -database.LeaveRetentionDays).Format("2006-01-02")
+		if startDate < oldest {
+			return errLeaveProposalTooFarBack
+		}
 	}
 
 	horizon := time.Now().UTC().AddDate(0, horizonMonths, 0).Format("2006-01-02")

@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -51,10 +52,26 @@ func migrateStatusCommand(ctx context.Context) {
 // ships the binary alone — the migrations travel inside it — so
 // counting only the directory would report "Pending: 0" on a
 // database that is 34 migrations behind.
-func runMigrateStatus(ctx context.Context, dbPath string) (string, error) {
+// readMigrationStatus reads the schema's migration state without
+// writing to it.
+//
+// The command never writes to the database, and opening a path that
+// does not exist CREATES the file: `migrate status` in an empty
+// directory left a 0-byte database behind, and the server would then
+// open that empty file instead of the live one. A database that is
+// not there yet is a fresh one: nothing applied, every migration to
+// apply.
+func readMigrationStatus(ctx context.Context, dbPath string) (*database.MigrationStatus, bool, error) {
+	if _, err := os.Stat(dbPath); err != nil { //nolint:gosec // G703: the path is the operator's own database file, not user input
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, false, fmt.Errorf("read database %s: %w", dbPath, err)
+		}
+		return &database.MigrationStatus{}, false, nil
+	}
+
 	sqlDB, err := sql.Open("sqlite3", dbPath)
 	if err != nil {
-		return "", fmt.Errorf("open database %s: %w", dbPath, err)
+		return nil, false, fmt.Errorf("open database %s: %w", dbPath, err)
 	}
 	defer func() { _ = sqlDB.Close() }()
 
@@ -62,7 +79,15 @@ func runMigrateStatus(ctx context.Context, dbPath string) (string, error) {
 	// the schema as it is and never writes to it.
 	status, err := database.GetMigrationStatus(ctx, sqlDB)
 	if err != nil {
-		return "", fmt.Errorf("read migration status: %w", err)
+		return nil, false, fmt.Errorf("read migration status: %w", err)
+	}
+	return status, true, nil
+}
+
+func runMigrateStatus(ctx context.Context, dbPath string) (string, error) {
+	status, exists, err := readMigrationStatus(ctx, dbPath)
+	if err != nil {
+		return "", err
 	}
 
 	versions, source, err := database.MigrationVersionSet()
@@ -83,6 +108,9 @@ func runMigrateStatus(ctx context.Context, dbPath string) (string, error) {
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "Database: %s\n", dbPath)
+	if !exists {
+		fmt.Fprintf(&b, "  (no database file yet — the server creates one on its first start)\n")
+	}
 	fmt.Fprintf(&b, "  Applied version: %d\n", status.Version)
 	fmt.Fprintf(&b, "  Dirty:           %t\n", status.Dirty)
 	fmt.Fprintf(&b, "  Latest known:    %d\n", latestKnown)

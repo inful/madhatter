@@ -329,6 +329,9 @@ type Querier interface {
 	// an arbitrary row.
 	GetR1RotationState(ctx context.Context) (GetR1RotationStateRow, error)
 	GetSessionByToken(ctx context.Context, token string) (GetSessionByTokenRow, error)
+	// The member's subscriptions, oldest first: the caller hands out the
+	// first one, so a member who has more than one keeps the same feed
+	// from load to load.
 	GetSubscriptionsByMemberID(ctx context.Context, memberID string) ([]CalendarSubscription, error)
 	GetSwapByID(ctx context.Context, id string) (WfhAssignmentSwap, error)
 	GetSwapsForMember(ctx context.Context, arg GetSwapsForMemberParams) ([]HatSwap, error)

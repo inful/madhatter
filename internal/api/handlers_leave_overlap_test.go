@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -25,18 +26,25 @@ func TestUpdateLeave_RefusesAnOverlap(t *testing.T) {
 	aliceID, err := server.db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
+	// The dates are anchored to today rather than hardcoded: a
+	// hardcoded date falls out of the rota's window, and the update
+	// path then refuses it for being too far back.
+	today := time.Now().UTC()
+	first := today.AddDate(0, 0, -5).Format("2006-01-02")
+	second := today.AddDate(0, 0, -3).Format("2006-01-02")
+
 	// The leave that is being moved.
-	leaveID, err := server.db.CreateLeaveRecord(ctx, aliceID, "2026-09-10", "2026-09-10", database.LeaveTypeLeave)
+	leaveID, err := server.db.CreateLeaveRecord(ctx, aliceID, first, first, database.LeaveTypeLeave)
 	require.NoError(t, err)
 
 	// Another leave that the move would land on.
-	_, err = server.db.CreateLeaveRecord(ctx, aliceID, "2026-09-12", "2026-09-12", database.LeaveTypeLeave)
+	_, err = server.db.CreateLeaveRecord(ctx, aliceID, second, second, database.LeaveTypeLeave)
 	require.NoError(t, err)
 
 	input := &UpdateLeaveInput{ID: leaveID}
 	input.Body.MemberID = aliceID
-	input.Body.StartDate = "2026-09-12"
-	input.Body.EndDate = "2026-09-12"
+	input.Body.StartDate = second
+	input.Body.EndDate = second
 	input.Body.LeaveType = database.LeaveTypeLeave
 
 	_, err = server.handleUpdateLeave(ctx, input)
@@ -49,7 +57,7 @@ func TestUpdateLeave_RefusesAnOverlap(t *testing.T) {
 	// The row on disk must be unchanged.
 	rec, err := server.db.GetLeaveByID(ctx, leaveID)
 	require.NoError(t, err)
-	assert.Equal(t, "2026-09-10", rec.StartDate.Format("2006-01-02"),
+	assert.Equal(t, first, rec.StartDate.Format("2006-01-02"),
 		"the refused update must not have moved the leave")
 }
 
@@ -63,13 +71,15 @@ func TestUpdateLeave_AllowsMovingOntoItsOwnDates(t *testing.T) {
 	aliceID, err := server.db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	leaveID, err := server.db.CreateLeaveRecord(ctx, aliceID, "2026-09-10", "2026-09-12", database.LeaveTypeLeave)
+	first := time.Now().UTC().AddDate(0, 0, -5).Format("2006-01-02")
+	second := time.Now().UTC().AddDate(0, 0, -3).Format("2006-01-02")
+	leaveID, err := server.db.CreateLeaveRecord(ctx, aliceID, first, second, database.LeaveTypeLeave)
 	require.NoError(t, err)
 
 	input := &UpdateLeaveInput{ID: leaveID}
 	input.Body.MemberID = aliceID
-	input.Body.StartDate = "2026-09-10"
-	input.Body.EndDate = "2026-09-12"
+	input.Body.StartDate = first
+	input.Body.EndDate = second
 	input.Body.LeaveType = database.LeaveTypeLeave
 
 	_, err = server.handleUpdateLeave(ctx, input)
@@ -77,6 +87,6 @@ func TestUpdateLeave_AllowsMovingOntoItsOwnDates(t *testing.T) {
 
 	rec, err := server.db.GetLeaveByID(ctx, leaveID)
 	require.NoError(t, err)
-	assert.Equal(t, "2026-09-10", rec.StartDate.Format("2006-01-02"))
-	assert.Equal(t, "2026-09-12", rec.EndDate.Format("2006-01-02"))
+	assert.Equal(t, first, rec.StartDate.Format("2006-01-02"))
+	assert.Equal(t, second, rec.EndDate.Format("2006-01-02"))
 }

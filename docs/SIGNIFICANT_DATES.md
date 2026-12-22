@@ -51,7 +51,7 @@ time overrides it — a deadline that needs a longer run-up gets one.
 | The dashboard | The dates that are due soon. |
 | The leave-request form | The same list — this is where a colleague acts on a leave deadline. Both render paths carry it: the form as it loads, and the form again after a refused request. |
 | The leave requests list | The same list. |
-| The calendar feed | Every occurrence inside the feed's own window, lead time or not: the member's rota feed (90 days) and the API feed (30 days) each ask for their own window. |
+| The calendar feed | Every occurrence inside the feed's window, lead time or not: one token, one calendar — the web feed and the API feed both carry 90 days. |
 
 A calendar is a forward-looking surface, so a deadline three weeks out belongs in
 it even when the banner has not appeared yet.

@@ -285,6 +285,25 @@ func TestPresenceTodayEndpoint_RecurringWFHMember(t *testing.T) {
 	}
 }
 
+// apiTestMonthStart is the first day of the month the API tests use.
+//
+// The month is anchored to a Monday a week from now: the fixtures
+// used hardcoded dates, and they fall out of the rota's rolling
+// window as the clock moves on. A Monday keeps the weekdays the
+// tests assume.
+func apiTestMonthStart() time.Time {
+	start := time.Now().UTC().AddDate(0, 0, 7)
+	for start.Weekday() != time.Monday {
+		start = start.AddDate(0, 0, 1)
+	}
+	return time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+// apiTestDay returns the date n days into the API tests' month.
+func apiTestDay(n int) string {
+	return apiTestMonthStart().AddDate(0, 0, n).Format("2006-01-02")
+}
+
 func TestScheduleEndpoints(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
@@ -301,15 +320,15 @@ func TestScheduleEndpoints(t *testing.T) {
 
 	t.Run("GenerateSchedule", func(t *testing.T) {
 		input := &GenerateScheduleInput{}
-		input.Body.StartDate = "2024-01-01"
-		input.Body.EndDate = "2024-01-31"
+		input.Body.StartDate = apiTestDay(0)
+		input.Body.EndDate = apiTestDay(30)
 
 		resp, err := server.handleGenerateSchedule(ctx, input)
 		require.NoError(t, err)
 		assert.Equal(t, "Schedule generated successfully", resp.Body.Message)
 
 		// Verify assignments were created
-		assignments, err := server.db.GetAssignmentsByDate(ctx, "2024-01-01")
+		assignments, err := server.db.GetAssignmentsByDate(ctx, apiTestDay(0))
 		require.NoError(t, err)
 		assert.Len(t, assignments, 1)
 	})
@@ -328,16 +347,16 @@ func TestLeaveEndpoints(t *testing.T) {
 
 	_, err := server.maintenance.GenerateMissingDays(
 		ctx,
-		time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2024, 1, 31, 0, 0, 0, 0, time.UTC),
+		apiTestMonthStart(),
+		apiTestMonthStart().AddDate(0, 0, 30),
 	)
 	require.NoError(t, err)
 
 	t.Run("ReportLeaveCreatesARequest", func(t *testing.T) {
 		input := &ReportLeaveInput{}
 		input.Body.MemberID = aliceID
-		input.Body.StartDate = "2024-01-17"
-		input.Body.EndDate = "2024-01-17"
+		input.Body.StartDate = apiTestDay(16)
+		input.Body.EndDate = apiTestDay(16)
 
 		resp, err := server.handleReportLeave(ctx, input)
 		require.NoError(t, err)
@@ -349,7 +368,7 @@ func TestLeaveEndpoints(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, leaves, "a request must not create leave")
 
-		assignments, err := server.db.GetAssignmentsByDate(ctx, "2024-01-17")
+		assignments, err := server.db.GetAssignmentsByDate(ctx, apiTestDay(16))
 		require.NoError(t, err)
 		for _, a := range assignments {
 			assert.False(t, a.IsCover, "a request must not assign a cover")
@@ -362,8 +381,8 @@ func TestLeaveEndpoints(t *testing.T) {
 		// new API field.
 		input := &ReportLeaveInput{}
 		input.Body.MemberID = aliceID
-		input.Body.StartDate = "2024-01-18"
-		input.Body.EndDate = "2024-01-18"
+		input.Body.StartDate = apiTestDay(17)
+		input.Body.EndDate = apiTestDay(17)
 		input.Body.LeaveType = "conference"
 
 		resp, err := server.handleReportLeave(ctx, input)
@@ -382,8 +401,8 @@ func TestLeaveEndpoints(t *testing.T) {
 		// contract introduced with the leave_type field.
 		input := &ReportLeaveInput{}
 		input.Body.MemberID = aliceID
-		input.Body.StartDate = "2024-01-19"
-		input.Body.EndDate = "2024-01-19"
+		input.Body.StartDate = apiTestDay(18)
+		input.Body.EndDate = apiTestDay(18)
 		input.Body.LeaveType = ""
 
 		resp, err := server.handleReportLeave(ctx, input)
@@ -401,8 +420,8 @@ func TestLeaveEndpoints(t *testing.T) {
 		// surface as an opaque driver failure.
 		input := &ReportLeaveInput{}
 		input.Body.MemberID = aliceID
-		input.Body.StartDate = "2024-01-23"
-		input.Body.EndDate = "2024-01-23"
+		input.Body.StartDate = apiTestDay(22)
+		input.Body.EndDate = apiTestDay(22)
 		input.Body.LeaveType = "bogus"
 
 		resp, err := server.handleReportLeave(ctx, input)
@@ -418,14 +437,14 @@ func TestLeaveEndpoints(t *testing.T) {
 		// The update path works on real leave, so create the row
 		// directly — a reported range is a request until an admin
 		// approves it.
-		leaveID, err := server.db.CreateLeaveRecord(ctx, aliceID, "2024-01-20", "2024-01-22", database.LeaveTypeLeave)
+		leaveID, err := server.db.CreateLeaveRecord(ctx, aliceID, apiTestDay(19), apiTestDay(21), database.LeaveTypeLeave)
 		require.NoError(t, err)
 
 		// Update the leave
 		updateInput := &UpdateLeaveInput{ID: leaveID}
 		updateInput.Body.MemberID = aliceID
-		updateInput.Body.StartDate = "2024-01-25"
-		updateInput.Body.EndDate = "2024-01-27"
+		updateInput.Body.StartDate = apiTestDay(24)
+		updateInput.Body.EndDate = apiTestDay(26)
 
 		updateResp, err := server.handleUpdateLeave(ctx, updateInput)
 		require.NoError(t, err)
@@ -436,7 +455,7 @@ func TestLeaveEndpoints(t *testing.T) {
 		// The delete path works on real leave, so create the row
 		// directly — a reported range is a request until an admin
 		// approves it.
-		leaveID, err := server.db.CreateLeaveRecord(ctx, aliceID, "2024-01-28", "2024-01-29", database.LeaveTypeLeave)
+		leaveID, err := server.db.CreateLeaveRecord(ctx, aliceID, apiTestDay(27), apiTestDay(28), database.LeaveTypeLeave)
 		require.NoError(t, err)
 
 		// Delete the leave

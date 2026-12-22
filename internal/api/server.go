@@ -18,7 +18,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/database/sqlc"
@@ -710,9 +709,6 @@ func (s *Server) handleGenerateAPIToken(ctx context.Context, input *GenerateAPIT
 	// Hash token for storage (the auth package's one hashing rule).
 	hashedToken := auth.HashToken(token)
 
-	// Generate unique ID for the token
-	tokenID := uuid.New().String()
-
 	// Calculate expiration if provided
 	var expiresAt sql.NullTime
 	if input.Body.ExpiryDays > 0 {
@@ -726,15 +722,7 @@ func (s *Server) handleGenerateAPIToken(ctx context.Context, input *GenerateAPIT
 	}
 
 	// Store token in database
-	_, err = s.db.GetQueries().CreateAPIToken(ctx, sqlc.CreateAPITokenParams{
-		ID:        tokenID,
-		UserID:    userSession.UserID,
-		Name:      input.Body.Name,
-		TokenHash: hashedToken,
-		IsActive:  sql.NullInt64{Int64: 1, Valid: true},
-		ExpiresAt: expiresAt,
-	})
-	if err != nil {
+	if _, err = s.db.CreateAPIToken(ctx, userSession.UserID, input.Body.Name, hashedToken, expiresAt); err != nil {
 		return nil, internalError(ctx, "Failed to store token", err)
 	}
 

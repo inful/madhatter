@@ -36,11 +36,6 @@ UPDATE api_tokens
 SET last_used_at = CURRENT_TIMESTAMP
 WHERE id = ?;
 
--- name: DeactivateAPIToken :execresult
-UPDATE api_tokens
-SET is_active = 0
-WHERE id = ?;
-
 -- name: DeleteAPIToken :execresult
 DELETE FROM api_tokens
 WHERE id = ?;

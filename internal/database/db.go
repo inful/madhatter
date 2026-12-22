@@ -967,16 +967,6 @@ func (db *DB) CreateAPIToken(ctx context.Context, userID, name, tokenHash string
 	return id, err
 }
 
-// GetAPITokensByUser gets all API tokens for a user.
-func (db *DB) GetAPITokensByUser(ctx context.Context, userID string) ([]sqlc.ApiToken, error) {
-	return db.queries.GetAPITokensByUser(ctx, userID)
-}
-
-// GetAPITokenByID gets an API token by ID.
-func (db *DB) GetAPITokenByID(ctx context.Context, tokenID string) (sqlc.ApiToken, error) {
-	return db.queries.GetAPITokenByID(ctx, tokenID)
-}
-
 // GetAPITokenByHash gets an API token by its hash.
 func (db *DB) GetAPITokenByHash(ctx context.Context, tokenHash string) (sqlc.ApiToken, error) {
 	return db.queries.GetAPITokenByHash(ctx, tokenHash)
@@ -985,18 +975,6 @@ func (db *DB) GetAPITokenByHash(ctx context.Context, tokenHash string) (sqlc.Api
 // UpdateAPITokenLastUsed updates the last used timestamp of an API token.
 func (db *DB) UpdateAPITokenLastUsed(ctx context.Context, tokenID string) error {
 	_, err := db.queries.UpdateAPITokenLastUsed(ctx, tokenID)
-	return err
-}
-
-// DeleteAPIToken deletes an API token.
-func (db *DB) DeleteAPIToken(ctx context.Context, tokenID string) error {
-	_, err := db.queries.DeleteAPIToken(ctx, tokenID)
-	return err
-}
-
-// DeactivateAPIToken deactivates an API token.
-func (db *DB) DeactivateAPIToken(ctx context.Context, tokenID string) error {
-	_, err := db.queries.DeactivateAPIToken(ctx, tokenID)
 	return err
 }
 

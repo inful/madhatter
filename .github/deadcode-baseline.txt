@@ -7,3 +7,10 @@
 #
 # The list is empty: everything the last two cleanups found is gone,
 # and the gate now fails on any new dead code.
+#
+# The gate cannot see dead SQL. sqlc's generated Querier interface
+# names every query, so a wrapper around one of them counts as used
+# even when nothing calls it: five API-token wrappers and one query
+# sat there for years, and the gate was green the whole time. Dead
+# queries and the wrappers around them are found by reading the tree,
+# not by this gate.

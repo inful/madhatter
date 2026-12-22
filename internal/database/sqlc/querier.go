@@ -117,7 +117,6 @@ type Querier interface {
 	// the email notification so the user is never left guessing why their
 	// request was rejected.
 	CreateWFHRequest(ctx context.Context, arg CreateWFHRequestParams) (sql.Result, error)
-	DeactivateAPIToken(ctx context.Context, id string) (sql.Result, error)
 	DeactivateTeamMember(ctx context.Context, id string) error
 	// Admin-initiated deactivation of an active user. Sets
 	// deactivated_at; the team page can offer reactivate from this

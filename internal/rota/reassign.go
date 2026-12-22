@@ -128,8 +128,14 @@ func (sm *ScheduleMaintenance) ReassignCovers(ctx context.Context) (ReassignResu
 		// shared cover must not be counted against an earlier one.
 		// The snapshot is taken per leave, so the pass cannot batch
 		// it into one query.
-		before := snapshotCoversForLeaves(ctx, sm.db, []database.LeaveRecord{*l})[l.ID]
-		beforeCovers[l.ID] = before
+		//
+		// An inactive leave is not snapshotted: the engine does not
+		// assign covers for it, so its cover set cannot change. The
+		// snapshots are two range queries per leave, and the pass
+		// walks every leave ever filed at every deploy.
+		if IsLeaveActive(l.Status) {
+			beforeCovers[l.ID] = snapshotCoversForLeaves(ctx, sm.db, []database.LeaveRecord{*l})[l.ID]
+		}
 		if err := sm.reassignHandleLeaveChange(ctx, l); err != nil {
 			// Continue past per-leave failures: one broken row must
 			// not strand the rest of the rota in a half-reassigned
@@ -147,8 +153,14 @@ func (sm *ScheduleMaintenance) ReassignCovers(ctx context.Context) (ReassignResu
 		if failed[l.ID] {
 			continue
 		}
+		before, tracked := beforeCovers[l.ID]
+		if !tracked {
+			// An inactive leave: the pass reconciled it, but nothing
+			// it did could have moved a cover.
+			continue
+		}
 		after := snapshotCoversForLeaves(ctx, sm.db, []database.LeaveRecord{*l})[l.ID]
-		if !sameCoverSet(beforeCovers[l.ID], after) {
+		if !sameCoverSet(before, after) {
 			result.CoversChanged++
 		}
 	}

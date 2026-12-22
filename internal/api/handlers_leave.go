@@ -260,6 +260,12 @@ func (s *Server) handleUpdateLeave(ctx context.Context, input *UpdateLeaveInput)
 	}
 
 	if err := s.db.UpdateLeaveRecord(ctx, input.ID, input.Body.MemberID, input.Body.StartDate, input.Body.EndDate, existing.Status, normalizeLeaveType(input.Body.LeaveType)); err != nil {
+		// A member that is not on file is the caller's mistake, and
+		// the report path answers it the same way: 400, not a server
+		// fault.
+		if errors.Is(err, database.ErrMemberNotFound) {
+			return nil, huma.Error400BadRequest("Unknown team member")
+		}
 		return nil, internalError(ctx, "Failed to update leave record", err)
 	}
 

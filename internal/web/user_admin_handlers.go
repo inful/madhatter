@@ -8,17 +8,34 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database/sqlc"
 )
 
 // handleUserApprove activates a pending user. Admin-only.
 func (h *Handler) handleUserApprove(w http.ResponseWriter, r *http.Request) {
-	if !h.requireAdmin(w, r) {
+	if !h.requireAdminSession(w, r) {
 		return
 	}
 	ctx := r.Context()
 	userID := chi.URLParam(r, "id")
+
+	// A deactivated user comes back through /reactivate, not through
+	// /approve: approve clears deactivated_at, and it must not be a
+	// second way back in.
+	user, err := h.db.GetQueries().GetUserByID(ctx, userID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "user not found", http.StatusNotFound)
+			return
+		}
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+		return
+	}
+	if user.DeactivatedAt.Valid {
+		http.Error(w, "refusing to approve a deactivated user; deactivated users are reactivated, not approved",
+			http.StatusBadRequest)
+		return
+	}
 
 	// Approve is a state change, not a deletion. The user already
 	// has a row; ApproveUser flips is_active to 1 and clears
@@ -55,7 +72,7 @@ func (h *Handler) handleUserApprove(w http.ResponseWriter, r *http.Request) {
 // is deactivated (preserved for audit but hidden from the active
 // schedule). Admin-only.
 func (h *Handler) handleUserDeny(w http.ResponseWriter, r *http.Request) {
-	if !h.requireAdmin(w, r) {
+	if !h.requireAdminSession(w, r) {
 		return
 	}
 	ctx := r.Context()
@@ -149,7 +166,7 @@ func (h *Handler) denyPendingUser(ctx context.Context, user sqlc.User) error {
 // become invalid on the next request (ValidateSession rejects
 // is_active = 0). Admin-only.
 func (h *Handler) handleUserDeactivate(w http.ResponseWriter, r *http.Request) {
-	if !h.requireAdmin(w, r) {
+	if !h.requireAdminSession(w, r) {
 		return
 	}
 	ctx := r.Context()
@@ -157,6 +174,10 @@ func (h *Handler) handleUserDeactivate(w http.ResponseWriter, r *http.Request) {
 
 	user, err := h.db.GetQueries().GetUserByID(ctx, userID)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "user not found", http.StatusNotFound)
+			return
+		}
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}
@@ -198,7 +219,7 @@ func (h *Handler) handleUserDeactivate(w http.ResponseWriter, r *http.Request) {
 // handleUserReactivate clears the deactivated flag on a user that
 // was previously deactivated by an admin. Admin-only.
 func (h *Handler) handleUserReactivate(w http.ResponseWriter, r *http.Request) {
-	if !h.requireAdmin(w, r) {
+	if !h.requireAdminSession(w, r) {
 		return
 	}
 	ctx := r.Context()
@@ -206,6 +227,10 @@ func (h *Handler) handleUserReactivate(w http.ResponseWriter, r *http.Request) {
 
 	user, err := h.db.GetQueries().GetUserByID(ctx, userID)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "user not found", http.StatusNotFound)
+			return
+		}
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}
@@ -233,17 +258,4 @@ func (h *Handler) handleUserReactivate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	http.Redirect(w, r, "/team", http.StatusSeeOther)
-}
-
-// requireAdmin is a small helper that returns true iff the request
-// was made by an active admin. The redirect target is /login so
-// expired sessions land in a sensible place. Used by every
-// approval-flow handler so the admin-gating is in one place.
-func (h *Handler) requireAdmin(w http.ResponseWriter, r *http.Request) bool {
-	user, ok := auth.GetUserFromContext(r.Context())
-	if !ok || !auth.IsAdminSession(user) {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return false
-	}
-	return true
 }

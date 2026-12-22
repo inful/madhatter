@@ -272,3 +272,35 @@ func TestUpdateLeave_ForALeaveThatIsNotThereAnswers404(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, statusOf(t, err),
 		"a leave that is not there must be a 404")
 }
+
+// TestUpdateLeave_ForAMemberThatIsNotOnFileAnswers400 pins that the
+// update path answers a caller's typo the way the report path does.
+//
+// The report path answers 400 for a member that is not on file. The
+// update path answered 500 and fired an error-tracker event for the
+// same mistake, and the data layer turned every database failure
+// into "member not found" on the way.
+func TestUpdateLeave_ForAMemberThatIsNotOnFileAnswers400(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	ctx := createTestContext(t, server)
+	memberID, err := server.db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	leaveID, err := server.db.CreateLeaveRecord(ctx, memberID,
+		time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02"),
+		time.Now().UTC().AddDate(0, 1, 2).Format("2006-01-02"),
+		database.LeaveTypeLeave)
+	require.NoError(t, err)
+
+	input := &UpdateLeaveInput{ID: leaveID}
+	input.Body.MemberID = "00000000-0000-0000-0000-000000000000"
+	input.Body.StartDate = time.Now().UTC().AddDate(0, 1, 0).Format("2006-01-02")
+	input.Body.EndDate = time.Now().UTC().AddDate(0, 1, 2).Format("2006-01-02")
+
+	_, err = server.handleUpdateLeave(ctx, input)
+	require.Error(t, err)
+	assert.Equal(t, http.StatusBadRequest, statusOf(t, err),
+		"a member that is not on file must be a 400, like the report path")
+}

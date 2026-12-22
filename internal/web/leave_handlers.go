@@ -213,8 +213,14 @@ func (h *Handler) handleLeaveManagement(w http.ResponseWriter, r *http.Request) 
 	}
 
 	// Get all team members for the member-name lookup. The template
-	// uses the list for the edit modal (admin only).
-	members, _ := h.db.GetActiveTeamMembers(ctx)
+	// uses the list for the edit modal (admin only). A failure here
+	// must not reach the page: every leave row would read "Unknown"
+	// and the page would look normal.
+	members, err := h.db.GetActiveTeamMembers(ctx)
+	if err != nil {
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+		return
+	}
 	data["Members"] = members
 	data["Leaves"] = h.enrichLeavesWithNames(ctx, leaves, members)
 
@@ -410,6 +416,12 @@ func parseLeaveEditForm(w http.ResponseWriter, r *http.Request, isAdmin bool, se
 	memberID = strings.TrimSpace(r.PostForm.Get("member_id"))
 	if !isAdmin {
 		memberID = selfMemberID
+	}
+	if memberID == "" && isAdmin {
+		// The admin's form lists the ACTIVE members only. A
+		// colleague an admin deactivated is not on the list, so the
+		// browser submits no member at all — the row keeps its own.
+		memberID = existing.MemberID
 	}
 	startDate = strings.TrimSpace(r.PostForm.Get("start_date"))
 	endDate = strings.TrimSpace(r.PostForm.Get("end_date"))

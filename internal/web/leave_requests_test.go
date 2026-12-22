@@ -21,6 +21,57 @@ func decidedProposal(t *testing.T, db *database.DB, proposalID, status, adminID 
 		database.LeaveProposalStatusProposed, status, adminID, "we need cover that week"))
 }
 
+// TestLeaveRequests_CountsDescribeTheWholeQueue pins that the
+// summary counts the whole queue, not the rows the page's filter
+// left.
+//
+// The banner says how many requests are waiting, approved and
+// declined. It counted the FILTERED rows, so a reader who filtered
+// to "withdrawn" was told there were no requests waiting for a
+// decision while five withdrawn requests sat below the sentence.
+func TestLeaveRequests_CountsDescribeTheWholeQueue(t *testing.T) {
+	ctx := context.Background()
+	db, h, cleanup := setupGuidanceHandler(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	admin, err := db.GetQueries().CreateActiveUser(ctx, sqlc.CreateActiveUserParams{
+		ID:         "admin-1",
+		Email:      "admin@example.com",
+		Name:       "Ada Admin",
+		Provider:   "test",
+		ProviderID: "admin-1",
+		IsAdmin:    sql.NullInt64{Int64: 1, Valid: true},
+	})
+	require.NoError(t, err)
+
+	// One request waiting for a decision, one approved.
+	pending := createTestProposal(t, db, aliceID, "2027-03-01", "2027-03-02")
+	approved := createTestProposal(t, db, aliceID, "2027-04-01", "2027-04-02")
+	decidedProposal(t, db, approved, database.LeaveProposalStatusApproved, admin.ID)
+	_ = pending
+
+	// Act — the reader filters the list to the approved requests.
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet,
+		"/leave/requests?status="+database.LeaveProposalStatusApproved, nil)
+	req = withUser(req, "alice@example.com", "Alice", false)
+	rr := httptest.NewRecorder()
+	h.handleLeaveRequests(rr, req)
+
+	// Assert — the counts still describe the whole queue.
+	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+	body := rr.Body.String()
+	// The banner's own sentence: the counts describe the whole queue,
+	// not the rows the filter left.
+	require.Contains(t, body,
+		"whatever became of it. 1 waiting for a decision, 1 approved, 0 declined.",
+		"the counts must describe the queue, not the filtered list")
+}
+
+// TestLeaveRequests_ListsEveryRequest lists every request, whoever
+// asked for it.
 func TestLeaveRequests_ListsEveryRequest(t *testing.T) {
 	// Arrange — one request in each status.
 	ctx := context.Background()

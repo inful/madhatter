@@ -270,9 +270,8 @@ func TestUserApprovalFlow_TeamPage_DeactivateReactivate(t *testing.T) {
 }
 
 // TestUserApprovalFlow_NonAdminCannotApprove verifies the admin
-// gate: a non-admin user can submit the POST but gets redirected
-// to /login (the requireAdmin helper). The pending user is not
-// approved.
+// gate: a signed-in non-admin cannot approve, and the pending user is
+// not approved.
 func TestUserApprovalFlow_NonAdminCannotApprove(t *testing.T) {
 	db, cleanup := setupApprovalTestDB(t)
 	defer cleanup()
@@ -290,16 +289,82 @@ func TestUserApprovalFlow_NonAdminCannotApprove(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/team/users/"+pending.ID+"/approve", nil)
 	req.Header.Set("Cookie", "session_token="+regularSession)
+	req = withRegularContext(req, regular.ID)
 	h.handleUserApprove(rec, req)
-	require.Equal(t, http.StatusSeeOther, rec.Code)
-	loc := rec.Header().Get("Location")
-	require.Contains(t, loc, "/login",
-		"non-admin must be redirected to /login, got %q", loc)
+	require.Equal(t, http.StatusForbidden, rec.Code,
+		"a non-admin must not approve, got status %d body %q", rec.Code, rec.Body.String())
 
 	// Frank is still pending.
 	post, err := db.GetQueries().GetUserByID(ctx, pending.ID)
 	require.NoError(t, err)
 	require.Equal(t, int64(0), post.IsActive.Int64)
+}
+
+// TestUserApprovalFlow_MissingSessionIsUnauthorized pins the
+// contract: a missing session is a hard 401, not a redirect to the
+// login page. The approval routes are behind the auth middleware,
+// and the handler refuses on its own so a future route move cannot
+// drop the check.
+func TestUserApprovalFlow_MissingSessionIsUnauthorized(t *testing.T) {
+	db, cleanup := setupApprovalTestDB(t)
+	defer cleanup()
+	h, _ := newApprovalHandler(t, db)
+	ctx := context.Background()
+
+	pending, err := db.GetQueries().CreateUser(ctx, pendingUserParams("pending-noauth", "noauth@example.com", "NoAuth"))
+	require.NoError(t, err)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/team/users/"+pending.ID+"/approve", nil)
+	h.handleUserApprove(rec, req)
+	require.Equal(t, http.StatusUnauthorized, rec.Code,
+		"a missing session must be a 401, got status %d body %q", rec.Code, rec.Body.String())
+
+	post, err := db.GetQueries().GetUserByID(ctx, pending.ID)
+	require.NoError(t, err)
+	require.Equal(t, int64(0), post.IsActive.Int64, "the pending user must stay pending")
+}
+
+// TestHandleUserApprove_RefusesDeactivatedUser pins that approve is
+// not a second way back in: a deactivated user comes back through
+// /reactivate.
+func TestHandleUserApprove_RefusesDeactivatedUser(t *testing.T) {
+	db, cleanup := setupApprovalTestDB(t)
+	defer cleanup()
+	h, _ := newApprovalHandler(t, db)
+	ctx := context.Background()
+
+	admin, err := db.GetQueries().CreateActiveUser(ctx, activeUserParams("admin-approve-deactivated", "admin-approve-deactivated@example.com", "Admin", 1))
+	require.NoError(t, err)
+	deactivated, err := db.GetQueries().CreateActiveUser(ctx, activeUserParams("deactivated-approve", "deactivated-approve@example.com", "Deactivated", 0))
+	require.NoError(t, err)
+	_, err = db.GetQueries().DeactivateUser(ctx, deactivated.ID)
+	require.NoError(t, err)
+
+	rec := httptest.NewRecorder()
+	req := buildApproveRequest(deactivated.ID)
+	req = withAdminContext(req, admin.ID)
+	h.handleUserApprove(rec, req)
+
+	require.Equal(t, http.StatusBadRequest, rec.Code,
+		"approving a deactivated user must be refused (body %q)", rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "deactivated users are reactivated")
+
+	post, err := db.GetQueries().GetUserByID(ctx, deactivated.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(0), post.IsActive.Int64)
+	assert.True(t, post.DeactivatedAt.Valid, "the audit trail must survive")
+}
+
+// buildApproveRequest builds the POST request that
+// handleUserApprove expects: empty body, the userID wired into
+// chi's route context so chi.URLParam resolves it. Tests that need
+// an admin context chain withAdminContext on top.
+func buildApproveRequest(userID string) *http.Request {
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/team/users/"+userID+"/approve", nil)
+	routeCtx := chi.NewRouteContext()
+	routeCtx.URLParams.Add("id", userID)
+	return req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, routeCtx))
 }
 
 // buildDeactivateRequest builds the POST request that

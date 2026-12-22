@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"html"
+	"html/template"
 	"strings"
 
 	ics "github.com/arran4/golang-ical"
@@ -22,10 +23,21 @@ func setAltDescHTML(event *ics.VEvent, htmlBody string) {
 	event.AddProperty("X-ALT-DESC", value, ics.WithFmtType(htmlContentType))
 }
 
-func htmlHeading(text string) string {
-	return "<h3>" + html.EscapeString(text) + "</h3>"
+// htmlHeading returns a heading with the text escaped once.
+//
+// The value is template.HTML, not a plain string: the helpers build
+// the markup themselves, and html/template escapes a plain string
+// again — so the body carried "&lt;h3&gt;HAT day (Bob)&lt;/h3&gt;"
+// and Outlook showed the literal text "<h3>HAT day (Bob)</h3>"
+// instead of a heading.
+func htmlHeading(text string) template.HTML {
+	//nolint:gosec // G203: the text is escaped right here; the value is markup the helper built itself.
+	return template.HTML("<h3>" + html.EscapeString(text) + "</h3>")
 }
 
-func htmlParagraph(text string) string {
-	return "<p>" + html.EscapeString(text) + "</p>"
+// htmlParagraph returns a paragraph with the text escaped once. See
+// htmlHeading for why the value is template.HTML.
+func htmlParagraph(text string) template.HTML {
+	//nolint:gosec // G203: the text is escaped right here; the value is markup the helper built itself.
+	return template.HTML("<p>" + html.EscapeString(text) + "</p>")
 }

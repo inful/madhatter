@@ -113,7 +113,7 @@ func (h *Handler) handleLeaveProposalCreate(w http.ResponseWriter, r *http.Reque
 // Admins may backdate a request (recording an absence that already
 // happened); members may not.
 func (h *Handler) validateLeaveProposal(ctx context.Context, memberID, startDate, endDate string, isAdmin bool) error {
-	if err := validateLeaveRange(startDate, endDate, isAdmin, h.leavePlanningHorizonMonths()); err != nil {
+	if err := ValidateLeaveRange(startDate, endDate, isAdmin, h.leavePlanningHorizonMonths()); err != nil {
 		return err
 	}
 

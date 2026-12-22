@@ -3,6 +3,7 @@ package calendar
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"html/template"
 	"strings"
 	texttemplate "text/template"
@@ -107,12 +108,6 @@ type ICalGenerator struct {
 	wfhHTMLTemplate               *template.Template
 	birthdayTextTemplate          *texttemplate.Template
 	birthdayHTMLTemplate          *template.Template
-
-	// significantDateSeq numbers the significant-date events so two
-	// dates that fall on the same day get distinct UIDs — a calendar
-	// client keeps one event per UID, so a shared one would lose one
-	// of them.
-	significantDateSeq int
 }
 
 type SupportCalendarOptions struct {
@@ -437,6 +432,25 @@ func assignmentLabels(assignment database.RotaAssignment, memberName string, unc
 	return summary, baseText
 }
 
+// setEventTimestamps stamps an event with the two values a calendar
+// client keys on.
+//
+// DTSTAMP is required by RFC 5545 (§3.6.1: "The following are
+// REQUIRED, but MUST NOT occur more than once" — dtstamp and uid;
+// §3.8.7.2 says the property "MUST be included in the VEVENT"), so a
+// strict importer rejects an event without it.
+//
+// Both values are the event's own day, not the moment the feed was
+// fetched: a client that keys on LAST-MODIFIED re-imports (and
+// re-notifies) every event whose timestamp moved, so a feed that
+// reported the fetch time made every client rebuild the whole rota
+// on every poll.
+func setEventTimestamps(event *ics.VEvent, day time.Time) {
+	stamp := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
+	event.SetModifiedAt(stamp)
+	event.SetDtStampTime(stamp)
+}
+
 // AddAssignmentWithSnapshot adds a rota assignment as a calendar event
 // and renders the description via the configured support-assignment
 // templates. The snapshot is embedded in the template data so
@@ -505,8 +519,8 @@ func (g *ICalGenerator) AddAssignmentWithSnapshot(assignment database.RotaAssign
 	// Set sequence number (for future updates)
 	event.SetSequence(0)
 
-	// Set last modified timestamp
-	event.SetModifiedAt(time.Now().UTC())
+	// Set the timestamps a client keys on.
+	setEventTimestamps(event, startDate)
 
 	// Add a 1-day advance reminder for personal calendars.
 	if g.withAlarm {
@@ -539,6 +553,7 @@ func (g *ICalGenerator) AddLeaveEventWithSnapshot(leaveID, memberName, leaveType
 	// Set event times (all day event)
 	event.SetAllDayStartAt(startDate)
 	event.SetAllDayEndAt(endDate.Add(dates.HoursPerDay * time.Hour)) // End date is exclusive in iCalendar
+	setEventTimestamps(event, startDate)
 
 	leaveTypeLabel := titleCase(sanitizeICalText(leaveType))
 	summary := fmt.Sprintf("%s - %s", safeName, leaveTypeLabel)
@@ -616,6 +631,7 @@ func (g *ICalGenerator) AddWFHEventWithSnapshot(memberName string, date time.Tim
 	// exclusive in iCalendar, so add 24h.
 	event.SetAllDayStartAt(date)
 	event.SetAllDayEndAt(date.Add(dates.HoursPerDay * time.Hour))
+	setEventTimestamps(event, date)
 
 	summary := fmt.Sprintf("%s - WFH", safeName)
 	baseText := fmt.Sprintf("%s is working from home", safeName)
@@ -724,6 +740,7 @@ func (g *ICalGenerator) AddBirthday(memberName string, birthDate time.Time) erro
 	// iCalendar, so add 24h.
 	event.SetAllDayStartAt(anchor)
 	event.SetAllDayEndAt(anchor.Add(dates.HoursPerDay * time.Hour))
+	setEventTimestamps(event, anchor)
 
 	// RRULE:FREQ=YEARLY so the calendar client renders the
 	// event every year. The DTSTART sets the anchor MM-DD.
@@ -792,6 +809,7 @@ func (g *ICalGenerator) AddHolidayWithSnapshot(name string, date time.Time, snap
 	// Set event as all day
 	event.SetAllDayStartAt(date)
 	event.SetAllDayEndAt(date.Add(dates.HoursPerDay * time.Hour))
+	setEventTimestamps(event, date)
 
 	// The holiday name comes from an external iCal feed, which may be
 	// fetched over http — the same CR-injection risk as a member name.
@@ -832,6 +850,18 @@ func (g *ICalGenerator) AddHolidayWithSnapshot(name string, date time.Time, snap
 	return nil
 }
 
+// significantDateKey returns a short, stable key for a significant
+// date: two dates that fall on the same day must not share a UID (a
+// calendar client keeps one event per UID), and the key must not
+// depend on where the event sits in the feed.
+func significantDateKey(title, description string) string {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(title))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(description))
+	return fmt.Sprintf("%08x", h.Sum32())
+}
+
 // AddSignificantDate adds a significant date — a workplace date
 // people must not miss, like the deadline for proposing leave — as an
 // all-day VEVENT.
@@ -845,13 +875,20 @@ func (g *ICalGenerator) AddHolidayWithSnapshot(name string, date time.Time, snap
 // The event is confirmed but transparent: the day is real, and it
 // does not make the day busy.
 func (g *ICalGenerator) AddSignificantDate(title, description string, date time.Time) error {
-	g.significantDateSeq++
-	event := g.calendar.AddEvent(fmt.Sprintf("significant-%d-%d", date.Unix(), g.significantDateSeq))
+	// The UID names the date and the event's own content, not its
+	// position in the feed: the position changed every time the
+	// window slid, and a client that keys on the UID saw a delete and
+	// a re-add of every significant date — a duplicate event and a
+	// duplicate notification. Two dates on the same day still get
+	// distinct UIDs, because their content differs.
+	event := g.calendar.AddEvent(fmt.Sprintf("significant-%d-%s",
+		date.Unix(), significantDateKey(title, description)))
 
 	// All-day event on the day the date falls on. End date is
 	// exclusive in iCalendar, so add 24h.
 	event.SetAllDayStartAt(date)
 	event.SetAllDayEndAt(date.Add(dates.HoursPerDay * time.Hour))
+	setEventTimestamps(event, date)
 
 	event.SetSummary(sanitizeICalText(title))
 	event.SetDescription(sanitizeICalText(description))

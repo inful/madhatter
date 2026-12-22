@@ -85,7 +85,12 @@ func mapMembersByID(members []database.TeamMember) map[string]database.TeamMembe
 // buildPresenceListsWithWFH partitions active members into present (on-site), away (on leave),
 // and WFH (approved work-from-home) lists for a given day.
 //
-//nolint:cyclop // Presence partitioning intentionally combines multiple exclusion rules.
+// A member is in exactly ONE list: leave wins over WFH. The API used
+// to list a member per RECORD, so someone who was on leave and also
+// had an approved WFH row for the same day came back in the "away"
+// list AND in the "WFH" list -- and out of "present", so the
+// headcount did not add up. The calendar feed puts the same member in
+// the leave list only.
 func buildPresenceListsWithWFH(
 	memberMap map[string]database.TeamMember,
 	leaveRecords []database.LeaveRecord,
@@ -93,27 +98,17 @@ func buildPresenceListsWithWFH(
 	date time.Time,
 ) (present, away, wfhList []database.TeamMember) {
 	onLeave := make(map[string]struct{}, len(leaveRecords))
-	away = make([]database.TeamMember, 0, len(leaveRecords))
 	for i := range leaveRecords {
-		member, ok := memberMap[leaveRecords[i].MemberID]
-		if !ok {
-			continue
-		}
 		onLeave[leaveRecords[i].MemberID] = struct{}{}
-		away = append(away, member)
 	}
 
 	onWFH := make(map[string]struct{}, len(wfhRequests))
-	wfhList = make([]database.TeamMember, 0, len(wfhRequests))
 	for i := range wfhRequests {
-		member, ok := memberMap[wfhRequests[i].MemberID]
-		if !ok {
-			continue
-		}
 		onWFH[wfhRequests[i].MemberID] = struct{}{}
-		wfhList = append(wfhList, member)
 	}
 
+	// The contractual days: a member who never comes on site is at
+	// home even before the materializer has written the row.
 	for id, member := range memberMap {
 		if !member.IsRecurringWFHOn(date) {
 			continue
@@ -121,22 +116,21 @@ func buildPresenceListsWithWFH(
 		if _, awayToday := onLeave[id]; awayToday {
 			continue
 		}
-		if _, exists := onWFH[id]; exists {
-			continue
-		}
 		onWFH[id] = struct{}{}
-		wfhList = append(wfhList, member)
 	}
 
 	present = make([]database.TeamMember, 0, len(memberMap))
+	away = make([]database.TeamMember, 0, len(memberMap))
+	wfhList = make([]database.TeamMember, 0, len(memberMap))
 	for id, member := range memberMap {
-		if _, absent := onLeave[id]; absent {
-			continue
+		switch {
+		case isInPresenceSet(onLeave, id):
+			away = append(away, member)
+		case isInPresenceSet(onWFH, id):
+			wfhList = append(wfhList, member)
+		default:
+			present = append(present, member)
 		}
-		if _, remote := onWFH[id]; remote {
-			continue
-		}
-		present = append(present, member)
 	}
 
 	sort.Slice(present, func(i, j int) bool { return present[i].Name < present[j].Name })
@@ -144,6 +138,12 @@ func buildPresenceListsWithWFH(
 	sort.Slice(wfhList, func(i, j int) bool { return wfhList[i].Name < wfhList[j].Name })
 
 	return present, away, wfhList
+}
+
+// isInPresenceSet reports whether the set holds the member.
+func isInPresenceSet(set map[string]struct{}, id string) bool {
+	_, ok := set[id]
+	return ok
 }
 
 func selectSupportMember(assignments []database.RotaAssignment, memberMap map[string]database.TeamMember) (*database.TeamMember, bool) {

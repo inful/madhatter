@@ -191,7 +191,10 @@ func (s *Scheduler) runFetch(ctx context.Context) {
 	var errs []error
 	for _, r := range results {
 		if r.Err != nil {
-			errs = append(errs, fmt.Errorf("failed to fetch %s: %w", r.URL, r.Err))
+			// The URL is not in the error: the error reaches the
+			// log, the error tracker and the public status endpoint,
+			// and the feed URL can carry a credential.
+			errs = append(errs, fmt.Errorf("failed to fetch a holiday feed: %w", r.Err))
 			continue
 		}
 		s.store.UpdateFeed(r.URL, r.Holidays)

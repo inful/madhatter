@@ -62,9 +62,23 @@ func (s *Server) handleSubscribeCalendar(ctx context.Context, input *SubscribeCa
 		memberID = self
 	}
 
-	token, err := s.db.CreateCalendarSubscription(ctx, memberID)
+	// The member's existing feed is reused: every subscription row is
+	// a live, publicly-readable URL whose token is the only auth, and
+	// the rows are only reaped by the admin-triggered cleanup — 90
+	// days later. Minting a new one per call left a member with a
+	// feed URL per call. The web path reuses it too.
+	token := ""
+	subs, err := s.db.GetSubscriptionsByMemberID(ctx, memberID)
 	if err != nil {
-		return nil, internalError(ctx, "Failed to create calendar subscription", err)
+		return nil, internalError(ctx, "Failed to read the calendar subscriptions", err)
+	}
+	if len(subs) > 0 {
+		token = subs[0].Token
+	} else {
+		token, err = s.db.CreateCalendarSubscription(ctx, memberID)
+		if err != nil {
+			return nil, internalError(ctx, "Failed to create calendar subscription", err)
+		}
 	}
 
 	resp := &SubscribeCalendarOutput{}

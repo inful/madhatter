@@ -45,8 +45,8 @@ func cohortTestService(t *testing.T) (*Service, *database.DB, func()) {
 
 // TestNewCohort_BaseCase pins the trivial Cohort: 3 active
 // members, no leave, no WFH, no permanent, no exempt.
-// OnSite should equal All (3 members), SlotsUsed=0, and
-// every projection's filter should let every member through.
+// OnSite should equal All (3 members), and every projection's
+// filter should let every member through.
 func TestNewCohort_BaseCase(t *testing.T) {
 	ctx := context.Background()
 	svc, db, cleanup := cohortTestService(t)
@@ -70,9 +70,6 @@ func TestNewCohort_BaseCase(t *testing.T) {
 	// OnSite: all 3, no exclusions.
 	assert.Len(t, c.OnSite(), 3)
 	assert.Len(t, c.OnSiteIDs(), 3)
-
-	// SlotsUsed: no leave, no WFH → 0.
-	assert.Equal(t, 0, c.SlotsUsed())
 
 	// Candidates: all 3 (no exemptions, no leave, no WFH).
 	assert.Len(t, c.Candidates(), 3)
@@ -133,7 +130,6 @@ func TestNewCohort_LeaveRowsCountedRegardlessOfStatus(t *testing.T) {
 	assert.Contains(t, c.OnLeave, rejected)
 	assert.Contains(t, c.OnLeave, pending)
 	assert.Contains(t, c.OnLeave, approved)
-	assert.Equal(t, 3, c.SlotsUsed(), "SlotsUsed counts every member on leave once")
 }
 
 // TestNewCohort_PermanentWFHExcludedFromOnSite pins the
@@ -254,40 +250,10 @@ func TestNewCohort_EmptyTeam(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Empty(t, c.All)
-	assert.Equal(t, 0, c.SlotsUsed())
 	assert.Empty(t, c.OnSite())
 	assert.Empty(t, c.OnSiteIDs())
 	assert.Empty(t, c.Candidates())
 	assert.Empty(t, c.EligibleSwapTargets("anyone"))
-}
-
-// TestCohort_SlotsUsed_LeaveAndWFHUnique pins the
-// double-counting guard: a member with BOTH a leave row AND
-// an approved WFH row for the date counts once, not twice.
-// (In practice the leave subsystem and the WFH subsystem
-// shouldn't overlap, but the SettlePendingRequests math
-// uses SlotsUsed to subtract from availableSlots and a
-// double-count would silently over-subtract.)
-func TestCohort_SlotsUsed_LeaveAndWFHUnique(t *testing.T) {
-	ctx := context.Background()
-	svc, db, cleanup := cohortTestService(t)
-	defer cleanup()
-
-	overlap := seedPickerMember(t, ctx, db, "Alice", "alice@example.com")
-	leaveOnly := seedPickerMember(t, ctx, db, "Bob", "bob@example.com")
-	wfhOnly := seedPickerMember(t, ctx, db, "Carol", "carol@example.com")
-	date := pickerFutureDate(t, 1)
-
-	seedPickerLeave(t, ctx, db, overlap, date, "assigned")
-	seedPickerWFH(t, ctx, db, overlap, date, database.WFHStatusApproved)
-	seedPickerLeave(t, ctx, db, leaveOnly, date, "assigned")
-	seedPickerWFH(t, ctx, db, wfhOnly, date, database.WFHStatusApproved)
-
-	c, err := svc.NewCohort(ctx, date)
-	require.NoError(t, err)
-
-	assert.Equal(t, 3, c.SlotsUsed(),
-		"3 unique unavailable members (the overlap member counts once)")
 }
 
 // TestCohort_OnSiteIDs_MatchesOnSite pins the contract that
@@ -311,31 +277,6 @@ func TestCohort_OnSiteIDs_MatchesOnSite(t *testing.T) {
 	rowIDs := memberIDs(c.OnSite())
 	assert.ElementsMatch(t, rowIDs, c.OnSiteIDs(),
 		"OnSite() and OnSiteIDs() must agree on membership")
-}
-
-// TestCohort_OnSiteIDsCapped_TruncatesAtN pins the
-// co-presence cap behavior: the picker passes a small N
-// (coPresenceCohortCap=3) to fit the SQL's fixed IN-list
-// placeholder count. The projection truncates cleanly.
-func TestCohort_OnSiteIDsCapped_TruncatesAtN(t *testing.T) {
-	ctx := context.Background()
-	svc, db, cleanup := cohortTestService(t)
-	defer cleanup()
-
-	for _, name := range []string{"Alice", "Bob", "Carol", "Dave", "Erin"} {
-		seedPickerMember(t, ctx, db, name, name+"@example.com")
-	}
-
-	date := pickerFutureDate(t, 1)
-	c, err := svc.NewCohort(ctx, date)
-	require.NoError(t, err)
-
-	full := c.OnSiteIDs()
-	assert.Len(t, full, 5)
-
-	capped := c.OnSiteIDsCapped(3)
-	assert.Len(t, capped, 3, "cap=3 must return exactly 3 IDs")
-	assert.Subset(t, full, capped, "capped IDs must be a prefix of the full list")
 }
 
 // TestCohort_PickerCohortIDs_PreservesCurrentBehavior pins the

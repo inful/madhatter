@@ -164,22 +164,6 @@ func (c *Cohort) PoolAway() int {
 	return c.poolAway
 }
 
-// SlotsUsed returns the count of members unavailable for on-site
-// duty (on leave OR approved WFH), counting each member only once.
-// The settleDate floor math uses this number to compute
-// availableSlots: totalActive - slotsUsed - minOnsite = the number
-// of pending requests that can still be approved today.
-func (c *Cohort) SlotsUsed() int {
-	unique := make(map[string]struct{}, len(c.OnLeave)+len(c.ApprovedWFH))
-	for id := range c.OnLeave {
-		unique[id] = struct{}{}
-	}
-	for id := range c.ApprovedWFH {
-		unique[id] = struct{}{}
-	}
-	return len(unique)
-}
-
 // OnSite returns the active members who are NOT on leave, NOT
 // permanent WFH, and NOT approved WFH for this date — i.e. the
 // people who would be in the office today. Order matches the
@@ -194,17 +178,6 @@ func (c *Cohort) OnSite() []database.TeamMember {
 // to filter the co-presence SQL's IN list.
 func (c *Cohort) OnSiteIDs() []string {
 	return c.onSiteIDs
-}
-
-// OnSiteIDsCapped returns the first n on-site IDs. The picker's
-// co-presence cohort uses this to fit the SQL's fixed IN-list
-// placeholder count (coPresenceCohortCap = 3). When n is greater
-// than the available on-site count, returns all available IDs.
-func (c *Cohort) OnSiteIDsCapped(n int) []string {
-	if n >= len(c.onSiteIDs) {
-		return c.onSiteIDs
-	}
-	return c.onSiteIDs[:n]
 }
 
 // PickerCohortIDs returns the first n member IDs that the

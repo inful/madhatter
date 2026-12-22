@@ -198,3 +198,87 @@ func TestEnsureRecurringMaterialized_AllMembers(t *testing.T) {
 	assert.NotEmpty(t, aliceRows)
 	assert.Empty(t, bobRows, "Bob has no recurring schedule, must not be materialized")
 }
+
+// TestEnsureRecurringMaterialized_SkipsEveryExistingRow pins the
+// skip rule: a date the member already has a row for — whatever the
+// row's status — is not materialized again. The user's explicit
+// state (a withdrawn recurring day, a pending request, a denial)
+// survives the pass.
+func TestEnsureRecurringMaterialized_SkipsEveryExistingRow(t *testing.T) {
+	for _, status := range []string{
+		database.WFHStatusApproved,
+		database.WFHStatusPending,
+		database.WFHStatusWithdrawn,
+		database.WFHStatusDenied,
+		database.WFHStatusCancelled,
+	} {
+		t.Run(status, func(t *testing.T) {
+			ctx := context.Background()
+			db, cleanup := setupWFHTestDB(t)
+			defer cleanup()
+
+			svc := NewService(db, testConfig())
+			memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+			require.NoError(t, err)
+			require.NoError(t, db.SetTeamMemberRecurringWFHDays(ctx, memberID, database.RecurringWFHDays{Thursday: true}))
+
+			today := time.Now().UTC()
+			windowStart := today.AddDate(0, 0, 1)
+			windowEnd := nextWeekdayInRange(t, windowStart, today.AddDate(0, 0, 8), time.Thursday)
+			thursday := windowEnd.Format("2006-01-02")
+
+			// The row is written directly: the ad-hoc request path
+			// refuses a day the member's contract already covers.
+			_, err = db.ExecContext(ctx,
+				`INSERT INTO wfh_requests (id, member_id, date, status, is_recurring) VALUES (?, ?, ?, ?, 1)`,
+				"existing-"+status, memberID, thursday, status)
+			require.NoError(t, err)
+
+			inserted, err := svc.EnsureRecurringMaterializedForMember(ctx, memberID, windowStart, windowEnd)
+			require.NoError(t, err)
+			assert.Equal(t, 0, inserted, "a date that already has a row must not be materialized again")
+
+			rows, err := db.GetWFHRequestsByMember(ctx, memberID)
+			require.NoError(t, err)
+			require.Len(t, rows, 1, "the existing row must be the only one")
+			assert.Equal(t, status, rows[0].Status, "the existing row keeps its status")
+		})
+	}
+}
+
+// TestEnsureRecurringMaterialized_SkipsTheRowTheMemberAlreadyHas
+// pins the skip rule against the row the member already has for the
+// date, whatever the row's stored timestamp says. The existence
+// check used to compare the stored timestamp with the target date
+// instant by instant, so a row carrying a time of day was invisible
+// to it and the pass materialized a SECOND row for the same day.
+func TestEnsureRecurringMaterialized_SkipsTheRowTheMemberAlreadyHas(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	svc := NewService(db, testConfig())
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	require.NoError(t, db.SetTeamMemberRecurringWFHDays(ctx, memberID, database.RecurringWFHDays{Thursday: true}))
+
+	today := time.Now().UTC()
+	windowStart := today.AddDate(0, 0, 1)
+	windowEnd := nextWeekdayInRange(t, windowStart, today.AddDate(0, 0, 8), time.Thursday)
+	thursday := windowEnd.Format("2006-01-02")
+
+	// The row carries a time of day — the date is still that Thursday.
+	_, err = db.ExecContext(ctx,
+		`INSERT INTO wfh_requests (id, member_id, date, status, is_recurring) VALUES (?, ?, ?, ?, 1)`,
+		"existing-timestamped", memberID, thursday+"T09:00:00Z", database.WFHStatusWithdrawn)
+	require.NoError(t, err)
+
+	inserted, err := svc.EnsureRecurringMaterializedForMember(ctx, memberID, windowStart, windowEnd)
+	require.NoError(t, err)
+	assert.Equal(t, 0, inserted, "the member already has a row for that day")
+
+	rows, err := db.GetWFHRequestsByMember(ctx, memberID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1, "the pass must not add a second row for the same day")
+	assert.Equal(t, database.WFHStatusWithdrawn, rows[0].Status)
+}

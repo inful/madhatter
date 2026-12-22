@@ -178,20 +178,58 @@ func TestLoadConfigFromEnv_DefaultsAndOverrides(t *testing.T) {
 // boot.
 func TestConfigValidate_RetentionMustBeAtLeastHorizon(t *testing.T) {
 	t.Run("valid: retention > horizon", func(t *testing.T) {
-		cfg := Config{CoPresenceHorizonDays: 14, CoPresenceRetentionDays: 30}
+		cfg := Config{PeriodDays: 7, CoPresenceHorizonDays: 14, CoPresenceRetentionDays: 30}
 		require.NoError(t, cfg.Validate())
 	})
 	t.Run("valid: retention == horizon (edge)", func(t *testing.T) {
-		cfg := Config{CoPresenceHorizonDays: 14, CoPresenceRetentionDays: 14}
+		cfg := Config{PeriodDays: 7, CoPresenceHorizonDays: 14, CoPresenceRetentionDays: 14}
 		require.NoError(t, cfg.Validate())
 	})
 	t.Run("invalid: retention < horizon", func(t *testing.T) {
-		cfg := Config{CoPresenceHorizonDays: 14, CoPresenceRetentionDays: 7}
+		cfg := Config{PeriodDays: 7, CoPresenceHorizonDays: 14, CoPresenceRetentionDays: 7}
 		err := cfg.Validate()
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "CoPresenceRetentionDays")
 		assert.Contains(t, err.Error(), "CoPresenceHorizonDays")
 	})
+}
+
+// TestConfigValidate_RefusesNonPositivePeriodDays pins the
+// boot-time fail-fast for WFH_PERIOD_DAYS=0. The period math divides
+// the day offset by the period length, so a zero-length period
+// panicked with "integer divide by zero" inside the settlement
+// tick's goroutine — the container crash-looped. The config is
+// refused at startup instead.
+func TestConfigValidate_RefusesNonPositivePeriodDays(t *testing.T) {
+	t.Run("zero", func(t *testing.T) {
+		cfg := testConfig()
+		cfg.PeriodDays = 0
+		err := cfg.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "PeriodDays")
+	})
+	t.Run("negative", func(t *testing.T) {
+		cfg := testConfig()
+		cfg.PeriodDays = -1
+		err := cfg.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "PeriodDays")
+	})
+}
+
+// TestComputePeriodBounds_RefusesNonPositivePeriodDays pins that
+// the period math reports the bad config instead of dividing by
+// zero. The CLI builds the service without calling Validate, so the
+// error has to come out of the math itself too.
+func TestComputePeriodBounds_RefusesNonPositivePeriodDays(t *testing.T) {
+	for _, days := range []int{0, -1} {
+		cfg := testConfig()
+		cfg.PeriodDays = days
+		svc := NewService(nil, cfg)
+		_, _, err := svc.ComputePeriodBounds(time.Now().UTC())
+		require.Error(t, err, "PeriodDays=%d must be refused, not divided by", days)
+		assert.Contains(t, err.Error(), "PeriodDays")
+	}
 }
 
 func TestComputePeriodBounds_AcrossAnchorBoundaries(t *testing.T) {

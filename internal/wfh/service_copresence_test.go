@@ -2,6 +2,7 @@ package wfh
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -89,6 +90,49 @@ func TestBackfillCoPresence_KeepsTheRowsItJustWrote(t *testing.T) {
 	var count int
 	require.NoError(t, rows.Scan(&count))
 	assert.Positive(t, count, "the backfill must leave the pairs it wrote in place")
+}
+
+// TestWriteCoPresencePairs_DayIsAtomic pins that a day's pairs are
+// written as one transaction. Before the fix every pair was its own
+// auto-commit statement: a failure in the middle left the day with
+// half its rows, and the next tick saw rows for that date and skipped
+// the day for good — the picker scored against half a day's history.
+func TestWriteCoPresencePairs_DayIsAtomic(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupWFHTestDB(t)
+	defer cleanup()
+
+	svc := NewService(db, pickerTestConfig())
+	for _, name := range []string{"Alice", "Bob", "Carol"} {
+		seedPickerMember(t, ctx, db, name, name+"@example.com")
+	}
+
+	// A past working day — the co-presence writer only writes past days.
+	day := time.Now().UTC().AddDate(0, 0, -1)
+	for day.Weekday() == time.Saturday || day.Weekday() == time.Sunday {
+		day = day.AddDate(0, 0, -1)
+	}
+	dayStr := day.Format("2006-01-02")
+
+	// The trigger fails the LAST pair of the day, so the pairs before
+	// it are already written when the failure hits.
+	cohort, err := svc.NewCohort(ctx, dayStr)
+	require.NoError(t, err)
+	ids := cohort.OnSiteIDs()
+	require.Len(t, ids, 3)
+	// A trigger cannot use bound variables, so the member ids go into
+	// the statement as literals.
+	_, err = db.ExecContext(ctx, fmt.Sprintf(`CREATE TRIGGER fail_last_pair BEFORE INSERT ON wfh_co_presence
+		WHEN (NEW.member_id_a = '%s' AND NEW.member_id_b = '%s')
+		  OR (NEW.member_id_a = '%s' AND NEW.member_id_b = '%s')
+		BEGIN SELECT RAISE(ABORT, 'co-presence insert failed'); END;`,
+		ids[1], ids[2], ids[2], ids[1]))
+	require.NoError(t, err)
+
+	_, err = svc.WriteCoPresenceForPastDate(ctx, dayStr)
+	require.Error(t, err, "the failing pair must surface as an error")
+	assert.Equal(t, 0, countCoPresence(t, ctx, db, dayStr),
+		"a failed day must leave no rows behind, so the next tick retries it")
 }
 
 // countCoPresence returns how many co-presence rows sit on the given

@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/database/sqlc"
 	"github.com/inful/madhatter/internal/dates"
 	"github.com/inful/madhatter/internal/envutil"
 	"github.com/inful/madhatter/internal/notify"
@@ -204,7 +205,17 @@ func defaultSettlementIntervalFromEnv() time.Duration {
 // knows it (the picker, which builds the pool for the day) passes it
 // and the percentage half of the floor is checked as well; without
 // it, only the absolute half is.
+//
+//   - PeriodDays > 0.
+//
+// The period math divides the day offset by the period length, so a
+// zero-length period panicked with "integer divide by zero" on the
+// scheduler's goroutine — the process died and the container
+// crash-looped. The bad value is refused at startup instead.
 func (c Config) Validate(pool ...int) error {
+	if err := c.periodDaysError(); err != nil {
+		return err
+	}
 	if c.CoPresenceRetentionDays < c.CoPresenceHorizonDays {
 		return fmt.Errorf("wfh config: CoPresenceRetentionDays (%d) must be >= CoPresenceHorizonDays (%d) — the picker scans the horizon window and would see pruned rows otherwise",
 			c.CoPresenceRetentionDays, c.CoPresenceHorizonDays)
@@ -218,6 +229,16 @@ func (c Config) Validate(pool ...int) error {
 			return fmt.Errorf("wfh config: SeatCap (%d) must be >= the on-site floor (%d) — a seat cap below the floor would empty the office",
 				c.SeatCap, floor)
 		}
+	}
+	return nil
+}
+
+// periodDaysError returns the error for a quota period that cannot
+// hold a day. The period math divides by the period length, so a
+// non-positive value is a divide-by-zero, not a degraded mode.
+func (c Config) periodDaysError() error {
+	if c.PeriodDays <= 0 {
+		return fmt.Errorf("wfh config: PeriodDays (%d) must be > 0 — the quota period length cannot be zero", c.PeriodDays)
 	}
 	return nil
 }
@@ -309,7 +330,14 @@ type QuotaStatus struct {
 }
 
 // ComputePeriodBounds computes the start and end of the quota period containing the given date.
+//
+// A period length of zero (or less) is refused with an error rather
+// than dividing by zero: the callers include the settlement tick's
+// goroutine, where a panic killed the whole process.
 func (s *Service) ComputePeriodBounds(date time.Time) (start, end time.Time, err error) {
+	if cfgErr := s.cfg.periodDaysError(); cfgErr != nil {
+		return time.Time{}, time.Time{}, cfgErr
+	}
 	anchor, err := time.Parse("2006-01-02", s.cfg.PeriodAnchor)
 	if err != nil {
 		return time.Time{}, time.Time{}, errors.New("invalid WFH_PERIOD_ANCHOR: " + s.cfg.PeriodAnchor)
@@ -623,10 +651,8 @@ func (s *Service) settleAssignmentPass(ctx context.Context, today, cutoff time.T
 //
 // Implementation: build a Cohort snapshot for date (active -
 // leave - permanent WFH - approved WFH), then enumerate all
-// C(n, 2) unordered pairs from the on-site IDs and write each
-// via InsertWFHCoPresencePair (the (inserted, err)-returning
-// variant — RecordWFHCoPresencePair is the error-only convenience
-// used by tests). The bool lets us count actual writes per call
+// C(n, 2) unordered pairs from the on-site IDs and write the day in
+// one transaction. The bool lets us count actual writes per call
 // without a second SELECT. INSERT OR IGNORE — idempotent. The
 // UNIQUE constraint guarantees correctness across concurrent
 // writers; the CHECK constraint enforces canonical (a < b)
@@ -669,23 +695,74 @@ const minPairSize = 2
 // onSite set. Returns the count of newly-inserted pairs (zero
 // when the cohort is too small, when every pair already
 // exists, or when n < minPairSize).
+//
+// The day's pairs are ONE transaction. A day is written as a unit:
+// before the fix every pair was its own auto-commit statement, so a
+// failure in the middle left the day with half its rows — and the
+// next tick saw rows for that date and skipped the day for good
+// (HasCoPresenceForDate), leaving the picker to score against half a
+// day's history. A failed day now leaves nothing behind, so the next
+// tick retries it.
 func (s *Service) writeCoPresencePairs(ctx context.Context, dateStr string, onSite []string) (int, error) {
 	if len(onSite) < minPairSize {
 		return 0, nil
 	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	q := s.db.GetQueries().WithTx(tx)
 	written := 0
 	for i := range onSite {
 		for j := i + 1; j < len(onSite); j++ {
-			inserted, err := s.db.InsertWFHCoPresencePair(ctx, dateStr, onSite[i], onSite[j])
+			inserted, err := insertCoPresencePair(ctx, q, dateStr, onSite[i], onSite[j])
 			if err != nil {
-				return written, err
+				return 0, err
 			}
 			if inserted {
 				written++
 			}
 		}
 	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
 	return written, nil
+}
+
+// insertCoPresencePair writes one co-presence pair through the
+// transaction's queries.
+//
+// The pair is canonicalised (member_id_a < member_id_b) and the row
+// id is derived from the pair, so a repeated write is a no-op on the
+// primary key as well as on the (working_date, a, b) unique
+// constraint. The id and the ordering match
+// database.InsertWFHCoPresencePair, so both writers produce the same
+// row for the same pair.
+func insertCoPresencePair(ctx context.Context, q *sqlc.Queries, dateStr, memberA, memberB string) (bool, error) {
+	if memberA > memberB {
+		memberA, memberB = memberB, memberA
+	}
+	workingDate, err := time.Parse("2006-01-02", dateStr)
+	if err != nil {
+		return false, database.ErrWFHInvalidDate
+	}
+	result, err := q.RecordWFHCoPresencePair(ctx, sqlc.RecordWFHCoPresencePairParams{
+		CoPresenceID: "co-pres-" + dateStr + "-" + memberA + "-" + memberB,
+		WorkingDate:  workingDate,
+		MemberIDA:    memberA,
+		MemberIDB:    memberB,
+	})
+	if err != nil {
+		return false, err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return rows > 0, nil
 }
 
 // AutoCancelExpiredSwaps flips every pending swap whose

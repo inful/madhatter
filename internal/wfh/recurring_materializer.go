@@ -93,7 +93,17 @@ func (s *Service) EnsureRecurringMaterializedForMember(ctx context.Context, memb
 // already have any wfh_requests row (approved, pending, withdrawn, …) so
 // the user's explicit state — including a withdrawn recurring day — is
 // preserved.
+//
+// The member's rows are fetched ONCE: the existence check is an in-memory
+// lookup, not one query per contracted weekday. The pass runs on every
+// settlement tick, so asking the database per member per weekday was
+// hundreds of queries a tick against the single SQLite writer.
 func (s *Service) materializeForMember(ctx context.Context, member database.TeamMember, start, end time.Time, now time.Time) (int, error) {
+	existing, err := s.existingRequestDates(ctx, member.ID)
+	if err != nil {
+		return 0, err
+	}
+
 	inserted := 0
 	for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
 		if !member.IsRecurringWFHOn(d) {
@@ -103,11 +113,7 @@ func (s *Service) materializeForMember(ctx context.Context, member database.Team
 
 		// Skip if any row already exists for (member, date). The user's
 		// decision to withdraw, cancel, or replace this date is preserved.
-		exists, err := s.db.HasWFHRequestOnDate(ctx, member.ID, dateStr)
-		if err != nil {
-			return inserted, err
-		}
-		if exists {
+		if _, ok := existing[dateStr]; ok {
 			continue
 		}
 
@@ -122,6 +128,23 @@ func (s *Service) materializeForMember(ctx context.Context, member database.Team
 		inserted++
 	}
 	return inserted, nil
+}
+
+// existingRequestDates returns the dates the member already has a
+// wfh_requests row for, in the "2006-01-02" form the materializer
+// walks the window in. Every status counts: an approved, pending,
+// withdrawn, denied or cancelled row is the member's explicit state
+// for that day, and the materializer must not add a second one.
+func (s *Service) existingRequestDates(ctx context.Context, memberID string) (map[string]struct{}, error) {
+	rows, err := s.db.GetWFHRequestsByMember(ctx, memberID)
+	if err != nil {
+		return nil, err
+	}
+	dates := make(map[string]struct{}, len(rows))
+	for i := range rows {
+		dates[rows[i].Date] = struct{}{}
+	}
+	return dates, nil
 }
 
 // todayUTC returns midnight UTC, normalised.

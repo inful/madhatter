@@ -11,6 +11,11 @@ import (
 )
 
 const (
+	// databaseRestorePath is the route the database restore is posted
+	// to. It is the only route with a body bigger than a form, so
+	// the CSRF middleware's body limit is keyed on it.
+	databaseRestorePath = "/admin/database/restore"
+
 	// maxRestoreUploadBytes is the largest database file the restore
 	// page accepts.
 	maxRestoreUploadBytes = 50 << 20

@@ -196,7 +196,14 @@
                     <label class="label">Team Member</label>
                     <div class="control">
                         <div class="select is-fullwidth">
-                            <select id="editMemberID" name="member_id" required>
+                            {{/* Not required: the list holds the active
+                                 members only, and a colleague who has left
+                                 is not on it. The browser then refuses
+                                 to submit the form at all, and the admin
+                                 cannot save any edit to that leave. The
+                                 server keeps the row's own member when
+                                 the field comes back empty. */}}
+                            <select id="editMemberID" name="member_id">
                                 {{range .Members}}
                                 <option value="{{.ID}}">{{.Name}}</option>
                                 {{end}}

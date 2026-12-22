@@ -175,6 +175,30 @@ func (h *Handler) isBusinessDay(date time.Time) bool {
 	return true
 }
 
+// tenthBusinessDay returns the day the presence walk reaches for its
+// tenth business day.
+//
+// The walk skips weekends and holidays, so the day is found by
+// walking the calendar — the holiday lookup is in memory, so this
+// costs nothing. The walk is bounded: a holiday feed that marks
+// every day as a holiday must not turn this into an endless loop.
+func (h *Handler) tenthBusinessDay(start time.Time) time.Time {
+	limit := start.AddDate(0, 0, presenceWalkCap)
+	day := start
+	for i := range weekDaysCount {
+		for !h.isBusinessDay(day) {
+			day = day.AddDate(0, 0, 1)
+			if day.After(limit) {
+				return limit
+			}
+		}
+		if i < weekDaysCount-1 {
+			day = day.AddDate(0, 0, 1)
+		}
+	}
+	return day
+}
+
 // getUpcomingPresence assembles the per-day presence slices for the
 // next weekDaysCount business days from the member list the caller
 // already loaded.
@@ -233,11 +257,6 @@ func buildPresenceList(memberMap map[string]database.TeamMember, onLeave map[str
 
 	return present
 }
-
-// windowLookaheadDays is how far past the first day the presence
-// window reaches. The matrix shows weekDaysCount business days,
-// which is at most 14 calendar days; 20 leaves a margin.
-const windowLookaheadDays = 20
 
 // presenceWalkCap bounds the walk for the presence columns: a year
 // of days is far more than the ten the matrix shows, and the walk
@@ -348,8 +367,14 @@ func (h *Handler) getUpcomingPresenceFrom(ctx context.Context, start time.Time, 
 	// The window's first and last day, so the three sources can be
 	// fetched once instead of once per day: the dashboard used to
 	// run three queries for every day of the matrix.
+	//
+	// The last day is the tenth BUSINESS day the walk reaches, not a
+	// fixed number of calendar days: the walk skips weekends and
+	// holidays, so over the Christmas shutdown the tenth business
+	// day falls past a 20-day window — and the days it reaches carry
+	// no data, so a member who is away is drawn as on-site.
 	windowStart := start.Format("2006-01-02")
-	windowEnd := current.AddDate(0, 0, windowLookaheadDays).Format("2006-01-02")
+	windowEnd := h.tenthBusinessDay(start).Format("2006-01-02")
 	windowStartTime, _ := time.Parse("2006-01-02", windowStart)
 	windowEndTime, _ := time.Parse("2006-01-02", windowEnd)
 

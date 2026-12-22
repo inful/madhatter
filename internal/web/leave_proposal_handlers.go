@@ -306,6 +306,17 @@ func (h *Handler) handleLeaveProposalApprove(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	// The range rules are checked again here, not only when the
+	// request was filed. A request that sat in the queue while the
+	// rules moved — or one filed before the backdate bound existed —
+	// would otherwise be approved with a range the rules now refuse,
+	// and the fill would write rota rows for days outside the rota's
+	// window.
+	if rangeErr := ValidateLeaveRange(proposal.StartDate, proposal.EndDate, true, h.leavePlanningHorizonMonths()); rangeErr != nil {
+		http.Error(w, rangeErr.Error(), http.StatusConflict)
+		return
+	}
+
 	leaveID, err := h.db.ApproveLeaveProposal(ctx, proposalID, user.UserID)
 	if err != nil {
 		h.writeProposalError(w, r, err)

@@ -148,6 +148,31 @@ func TestRunRestore_RefusesWhileTheServerRuns(t *testing.T) {
 		"a refused restore must leave the live database untouched")
 }
 
+// TestRunRestore_Apply_ReleasesTheLock pins that the restore takes
+// the lock for the apply and gives it back.
+//
+// The lock is held — not merely checked — so a server cannot start
+// while the restore is rewriting the database. It must be released
+// when the restore is done, or a second restore in the same session
+// would be refused by the restore's own lock.
+func TestRunRestore_Apply_ReleasesTheLock(t *testing.T) {
+	db := setupBackupTestDB(t)
+	ctx := context.Background()
+
+	_, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	inputPath := writeBackupFromCurrentDB(t, db)
+
+	mode, err := runRestore(ctx, db, inputPath, true)
+	require.NoError(t, err)
+	require.Equal(t, "apply", mode)
+
+	// The second restore works: the lock was taken and released.
+	mode, err = runRestore(ctx, db, inputPath, true)
+	require.NoError(t, err, "the restore must give the lock back")
+	require.Equal(t, "apply", mode)
+}
+
 // TestRunRestore_RefusesEmptyInput pins the empty-file guard. An
 // empty backup applied against the live database would issue
 // DELETE FROM <every-table> with no follow-up INSERTs, silently wiping

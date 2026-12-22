@@ -5,10 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/inful/madhatter/internal/database"
-	logchannel "github.com/inful/madhatter/internal/notify/channels/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -61,12 +59,7 @@ func newTestChannelNotifier(t *testing.T, resolver RecipientResolver, enabled []
 
 	r, err := NewRenderer("http://localhost:8080", nil)
 	require.NoError(t, err)
-	worker := NewWorker(db, NewStaticResolver(logchannel.New(nil)), OutboxConfig{
-		PollInterval: time.Second,
-		MaxAttempts:  3,
-		BackoffBase:  time.Second,
-	}, nil)
-	return NewChannelNotifier(db, resolver, r, worker, enabled, nil), db
+	return NewChannelNotifier(db, resolver, r, enabled, nil), db
 }
 
 // outboxRows returns the outbox rows the notifier wrote.

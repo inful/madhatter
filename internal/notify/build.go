@@ -36,5 +36,5 @@ func BuildChannelNotifier(db *database.DB, cfg Config) (*ChannelNotifier, error)
 		return nil, fmt.Errorf("build renderer: %w", err)
 	}
 
-	return NewChannelNotifier(db, NewDBResolver(db), r, nil, cfg.EnabledChannels, nil), nil
+	return NewChannelNotifier(db, NewDBResolver(db), r, cfg.EnabledChannels, nil), nil
 }

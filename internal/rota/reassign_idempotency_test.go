@@ -231,29 +231,24 @@ func TestReassignCovers_DoesNotDisturbAdHocState(t *testing.T) {
 	require.NoError(t, maintenance.HandleLeaveChange(ctx, bobLeaveID))
 
 	// Snapshot the ad-hoc state.
-	adHocDate, adHocIndex, adHocErr := db.GetCoverRotationState(ctx)
+	adHocDate, adHocIndex, adHocMember, adHocErr := db.GetCoverRotationState(ctx)
 	require.NoError(t, adHocErr)
 
 	// Reassign.
 	_, err = maintenance.ReassignCovers(ctx)
 	require.NoError(t, err)
 
-	// Ad-hoc state must be unchanged. The reassign only writes the
-	// reassign anchor; it must leave the ad-hoc anchor (which
-	// AssignCoversForLeave reads on the next ad-hoc call) alone.
-	afterDate, afterIndex, afterErr := db.GetCoverRotationState(ctx)
+	// Ad-hoc state must be unchanged. The reassign keeps its own
+	// in-memory cursor; it must leave the ad-hoc anchor (which the
+	// generator reads on the next day) alone.
+	afterDate, afterIndex, afterMember, afterErr := db.GetCoverRotationState(ctx)
 	require.NoError(t, afterErr)
 	require.True(t, adHocDate.Equal(afterDate),
 		"reassign must not advance the ad-hoc last_date")
 	require.Equal(t, adHocIndex, afterIndex,
 		"reassign must not advance the ad-hoc last_index")
-
-	// Sanity: the reassign anchor was written.
-	anchorDate, anchorIndex, valid, err := db.GetReassignmentAnchor(ctx)
-	require.NoError(t, err)
-	require.True(t, valid, "reassign anchor must be populated after a reassign")
-	require.NotZero(t, anchorDate, "reassign anchor date must be set")
-	_ = anchorIndex
+	require.Equal(t, adHocMember, afterMember,
+		"reassign must not change the ad-hoc anchor member")
 }
 
 // TestReassignCovers_AdHocBetweenRunsShiftsCoversAsExpected documents

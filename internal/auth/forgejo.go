@@ -104,10 +104,24 @@ func (p *ForgejoProvider) GetUserInfo(ctx context.Context, token *oauth2.Token) 
 	return &UserInfo{
 		ID:        strconv.FormatInt(forgejoUser.ID, 10),
 		Email:     forgejoUser.Email,
-		Name:      forgejoUser.FullName,
+		Name:      displayName(forgejoUser.FullName, forgejoUser.Login),
 		Username:  forgejoUser.Login,
 		AvatarURL: forgejoUser.Avatar,
 	}, nil
+}
+
+// displayName returns the name to show for a member: the provider's
+// display name, or the login when the provider has none.
+//
+// Forgejo's full_name and GitLab's name are both optional: a user who
+// never filled the field in has an empty one, and the app refuses a
+// member with an empty name — so without this fallback that person
+// could never sign in.
+func displayName(name, fallback string) string {
+	if strings.TrimSpace(name) != "" {
+		return name
+	}
+	return fallback
 }
 
 // GetOAuthConfig returns the OAuth2 configuration.

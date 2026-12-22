@@ -307,16 +307,23 @@ CREATE INDEX IF NOT EXISTS idx_notification_preferences_disabled
 -- Engine.coverRotationIndex in internal/rota.
 --
 -- last_reassign_date / last_reassign_index are the R2 anchor used by
--- ReassignCovers only. The ad-hoc AssignCoversForLeave path uses
--- last_date / last_index; ReassignCovers uses the reassign anchor.
--- The two paths share a row so they always agree on id and there is
--- exactly one rotation-state row to migrate. See migration 000020.
+-- The R2 (cover) rotation state. Stores the last cover day written,
+-- the slot it used, and the member who covered. The rotation follows
+-- the member rather than by their slot in the alphabetical list, so a
+-- roster change does not shift the rotation -- the same shape as
+-- r1_rotation_state. The stored slot is the fallback for an anchor
+-- member who has left the team.
+--
+-- The ReassignCovers-only checkpoint columns (last_reassign_date,
+-- last_reassign_index) were dropped in migration 000042: the
+-- algorithm keeps its own in-memory cursor, and the row was written
+-- for every cover day and read by nothing.
 CREATE TABLE IF NOT EXISTS cover_rotation_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     last_date DATE NOT NULL,
     last_index INTEGER NOT NULL,
-    last_reassign_date DATE,
-    last_reassign_index INTEGER
+    -- The member who covered on last_date.
+    last_member_id TEXT
 );
 
 -- R1 (original-HAT) rotation state. Stores the last written

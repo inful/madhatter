@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/database/sqlc"
 )
 
@@ -127,6 +128,13 @@ func normalizeUserIdentity(userInfo *UserInfo) (string, string, error) {
 	email := strings.TrimSpace(userInfo.Email)
 	if name == "" || email == "" {
 		return "", "", errors.New("userInfo name and email are required")
+	}
+	// The name is the identity provider's display name, so it is text
+	// the provider chose: a newline in it would end the ICS SUMMARY
+	// line in every calendar client's feed. The storage layer refuses
+	// it too; this is the same rule at the boundary.
+	if err := database.RejectControlCharacters("name", name); err != nil {
+		return "", "", err
 	}
 
 	return name, email, nil

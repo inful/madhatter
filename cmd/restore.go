@@ -105,12 +105,22 @@ func runRestore(ctx context.Context, db *database.DB, inputPath string, apply bo
 // A restore rewrites every table of the live database — the sessions,
 // the notification outbox, the WFH requests, the assignments. Under a
 // running server that logs everybody out, loses the queued
-// notifications and races the background jobs. The server holds the
-// lock, so the restore refuses.
+// notifications and races the background jobs.
+//
+// The lock is HELD for the apply, not merely checked: the check and
+// the write were two moments, and a server that started in between
+// took the lock and then had its database overwritten under it. The
+// server holds the lock for its lifetime, so holding it here means
+// nobody can start while the restore is running.
 func applyRestore(ctx context.Context, db *database.DB, content []byte) error {
-	if err := database.CheckServerLock(db.Path()); err != nil {
+	lock, err := database.AcquireServerLock(db.Path())
+	if err != nil {
 		return fmt.Errorf("restore refused: %w", err)
 	}
+	defer func() {
+		_ = lock.Release()
+	}()
+
 	if err := db.ApplyRestoreCandidate(ctx, content); err != nil {
 		return fmt.Errorf("apply restore: %w", err)
 	}

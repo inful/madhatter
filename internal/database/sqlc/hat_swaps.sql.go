@@ -492,15 +492,15 @@ SELECT id, requester_assignment_id, target_assignment_id,
        requester_member_id, target_member_id, status, created_at, updated_at
 FROM hat_swaps
 WHERE (requester_member_id = ? OR target_member_id = ?)
-  AND (created_at >= ? OR (status = 'pending' AND target_member_id = ?))
+  AND (datetime(created_at) >= datetime(?) OR (status = 'pending' AND target_member_id = ?))
 ORDER BY created_at DESC
 `
 
 type GetSwapsForMemberSinceParams struct {
-	RequesterMemberID string       `json:"requester_member_id"`
-	TargetMemberID    string       `json:"target_member_id"`
-	CreatedAt         sql.NullTime `json:"created_at"`
-	TargetMemberID_2  string       `json:"target_member_id_2"`
+	RequesterMemberID string      `json:"requester_member_id"`
+	TargetMemberID    string      `json:"target_member_id"`
+	Datetime          interface{} `json:"datetime"`
+	TargetMemberID_2  string      `json:"target_member_id_2"`
 }
 
 // The same list, from a given date on. The swaps page re-renders a
@@ -511,11 +511,18 @@ type GetSwapsForMemberSinceParams struct {
 //
 // A swap waiting for the member to decide is always in the list,
 // whatever its age: it still needs an answer.
+//
+// created_at is written by SQLite (CURRENT_TIMESTAMP, so
+// "YYYY-MM-DD HH:MM:SS") while the ?from= date arrives as an RFC3339
+// string ("YYYY-MM-DDTHH:MM:SSZ"). Compared as text, the space sorts
+// before the "T", so a swap made on the boundary day reads as older
+// than the boundary and drops off the page. datetime() puts both
+// sides in the same shape.
 func (q *Queries) GetSwapsForMemberSince(ctx context.Context, arg GetSwapsForMemberSinceParams) ([]HatSwap, error) {
 	rows, err := q.db.QueryContext(ctx, getSwapsForMemberSince,
 		arg.RequesterMemberID,
 		arg.TargetMemberID,
-		arg.CreatedAt,
+		arg.Datetime,
 		arg.TargetMemberID_2,
 	)
 	if err != nil {

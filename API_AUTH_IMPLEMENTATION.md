@@ -303,7 +303,7 @@ func TestAPITokenSecurity(t *testing.T) {
 ### Shipped since this doc was written
 
 - **Multiple OAuth providers** — Forgejo and GitLab are both wired through per-provider env vars (`FORGEJO_*`, `GITLAB_*`).
-- **IP-based rate limiting** — `internal/ratelimit/` throttles `/auth/login/{provider}` and `/api/v1/tokens/*`; per-IP, configurable via env. Per-token rate limiting is not implemented.
+- **IP-based rate limiting** — `internal/ratelimit/` throttles `/auth/login/{provider}` and `/api/v1/tokens/*`; per-IP, with the bucket sizes hardcoded (no env-var override). Per-token rate limiting is not implemented.
 - **API surface** — leave CRUD, schedule read/write, holiday queries, calendar subscription, full WFH lifecycle (ad-hoc, recurring, assigned, swap), hat-swap CRUD, presence query, and an admin database backup/restore surface are all available under `/api/v1/*`. See `internal/api/operations.go` or `GET /docs` for the full list.
 - **Backup / restore** — `/admin/database/backup` and `/admin/database/restore` (admin-only web routes; no API equivalents yet).
 
@@ -329,7 +329,6 @@ Schema migrations are managed by `golang-migrate` and auto-apply on every `serve
 1. **Set environment variables**
    ```bash
    export SESSION_SECRET="$(openssl rand -base64 32)"
-   export TOKEN_ENCRYPTION_KEY="$(openssl rand -base64 32)"
    ```
 
 2. **Start the server**

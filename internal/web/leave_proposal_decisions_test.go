@@ -45,7 +45,7 @@ func approveProposal(h *Handler, id, email, name string, isAdmin bool) *httptest
 func coverRotationIndex(t *testing.T, db *database.DB) int {
 	t.Helper()
 
-	_, index, err := db.GetCoverRotationState(context.Background())
+	_, index, _, err := db.GetCoverRotationState(context.Background())
 	if err != nil {
 		return 0
 	}

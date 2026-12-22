@@ -25,7 +25,7 @@ func backupCommand(ctx context.Context, db *database.DB) {
 
 // runBackup writes a consistent SQLite snapshot of db to outputPath
 // and tightens the file mode to 0600 (backup files contain the full
-// database — including OAuth tokens and session data — so they must
+// database — including the team members and the session data — so they must
 // be readable only by the running user).
 //
 // The snapshot is produced via VACUUM INTO, which the DB layer wraps

@@ -4,15 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/inful/madhatter/internal/database/sqlc"
 	"github.com/inful/madhatter/internal/dates"
 )
-
-const maxDateLength = 10
 
 func (db *DB) CreateRotaAssignment(ctx context.Context, date, memberID string, isCover bool, originalAssignmentID *string) (string, error) {
 	if date == "" || memberID == "" {
@@ -139,63 +136,30 @@ func (db *DB) GetAssignmentsByDateRange(ctx context.Context, startDate, endDate 
 // "same person always covers" bug and is no longer consulted.
 
 // GetCoverRotationState returns the last computed cover rotation state
-// (last_date, last_index). Returns sql.ErrNoRows if no state has been
-// written yet; the caller is responsible for initializing the state
-// row on first use.
-func (db *DB) GetCoverRotationState(ctx context.Context) (time.Time, int, error) {
+// (last_date, last_index, last_member_id). Returns sql.ErrNoRows if no
+// state has been written yet; the caller is responsible for
+// initializing the state row on first use.
+//
+// The member is what the rotation follows: the member list is
+// alphabetical, so a roster change shifts every slot, and a slot
+// anchor hands the day after a colleague joins back to the person who
+// was on duty the day before. The stored slot is the fallback for an
+// anchor member who has left the team.
+func (db *DB) GetCoverRotationState(ctx context.Context) (time.Time, int, string, error) {
 	row, err := db.queries.GetCoverRotationState(ctx)
 	if err != nil {
-		return time.Time{}, 0, err
+		return time.Time{}, 0, "", err
 	}
-	return row.LastDate, int(row.LastIndex), nil
+	return row.LastDate, int(row.LastIndex), row.LastMemberID.String, nil
 }
 
 // UpsertCoverRotationState writes the cover rotation state. The table
 // is constrained to a single row, so this is the only write path.
-func (db *DB) UpsertCoverRotationState(ctx context.Context, date time.Time, index int) error {
+func (db *DB) UpsertCoverRotationState(ctx context.Context, date time.Time, index int, memberID string) error {
 	return db.queries.UpsertCoverRotationState(ctx, sqlc.UpsertCoverRotationStateParams{
-		LastDate:  date,
-		LastIndex: int64(index),
-	})
-}
-
-// GetReassignmentAnchor returns the ReassignCovers-only anchor
-// (last_reassign_date, last_reassign_index). The valid flag is true
-// only when both fields are populated. sql.ErrNoRows and a row with
-// NULL columns are both treated as "no prior reassign" (valid=false,
-// err=nil) so callers can seed the anchor at the first leave they
-// process without special-casing the empty-database path.
-func (db *DB) GetReassignmentAnchor(ctx context.Context) (date time.Time, index int, valid bool, err error) {
-	row, qErr := db.queries.GetReassignmentAnchor(ctx)
-	if qErr != nil {
-		if errors.Is(qErr, sql.ErrNoRows) {
-			return time.Time{}, 0, false, nil
-		}
-		return time.Time{}, 0, false, qErr
-	}
-	if !row.LastReassignDate.Valid || !row.LastReassignIndex.Valid {
-		return time.Time{}, 0, false, nil
-	}
-	return row.LastReassignDate.Time, int(row.LastReassignIndex.Int64), true, nil
-}
-
-// WriteReassignmentAnchor ensures the cover_rotation_state row
-// exists (so the subsequent UPDATE has something to write to on a
-// fresh DB) and then updates the reassign anchor columns. The
-// ad-hoc last_date / last_index columns are NEVER read or written
-// by this path, so a concurrent ad-hoc HandleLeaveChange is safe
-// — there is no read-modify-write window in which a stale ad-hoc
-// value could be re-written. On a fresh database the row is
-// created with NULL ad-hoc columns (last_date, last_index became
-// nullable in migration 000021 for exactly this reason); the
-// first subsequent ad-hoc HandleLeaveChange populates them.
-func (db *DB) WriteReassignmentAnchor(ctx context.Context, reassignDate time.Time, reassignIndex int) error {
-	if err := db.queries.EnsureReassignmentAnchorRow(ctx); err != nil {
-		return fmt.Errorf("ensure reassign anchor row: %w", err)
-	}
-	return db.queries.UpdateReassignmentAnchor(ctx, sqlc.UpdateReassignmentAnchorParams{
-		LastReassignDate:  sql.NullTime{Time: reassignDate, Valid: true},
-		LastReassignIndex: sql.NullInt64{Int64: int64(reassignIndex), Valid: true},
+		LastDate:     date,
+		LastIndex:    int64(index),
+		LastMemberID: sql.NullString{String: memberID, Valid: memberID != ""},
 	})
 }
 
@@ -228,36 +192,21 @@ func (db *DB) UpsertR1RotationState(ctx context.Context, date time.Time, index i
 // GetLatestAssignmentDate returns the latest date that has any assignments.
 // Returns empty string if no assignments exist.
 func (db *DB) GetLatestAssignmentDate(ctx context.Context) (string, error) {
-	// Query for the maximum date in rota_assignments
-	var maxDateStr sql.NullString
-
-	query := `SELECT MAX(date) as max_date FROM rota_assignments`
-	err := db.db.QueryRowContext(ctx, query).Scan(&maxDateStr)
-	if err != nil {
-		if err == sql.ErrNoRows {
+	// date() turns the stored timestamp into the plain "YYYY-MM-DD"
+	// the callers want: the driver writes a date as an RFC3339
+	// string, so the raw column would have to be sliced by hand.
+	var maxDate sql.NullString
+	query := `SELECT date(MAX(date)) FROM rota_assignments`
+	if err := db.db.QueryRowContext(ctx, query).Scan(&maxDate); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
 			return "", nil
 		}
 		return "", err
 	}
-
-	// Check if we got a valid result
-	if !maxDateStr.Valid {
+	if !maxDate.Valid {
 		return "", nil
 	}
-
-	// Parse the date string to ensure it's in the correct format
-	// SQLite may return "2025-01-16 00:00:00 +0000 UTC" format
-	dateStr := maxDateStr.String
-	if len(dateStr) > maxDateLength {
-		// Extract just the date part (YYYY-MM-DD)
-		parsed, err := time.Parse("2006-01-02", dateStr[:maxDateLength])
-		if err != nil {
-			return "", err
-		}
-		return parsed.Format("2006-01-02"), nil
-	}
-
-	return dateStr, nil
+	return maxDate.String, nil
 }
 
 // DeleteAssignmentsInRange deletes all assignments within the specified date range (inclusive).

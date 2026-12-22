@@ -13,9 +13,10 @@ import "fmt"
 //
 // A name that carries a CRLF is a name that can forge an event in
 // every calendar client's feed: the ICS SUMMARY is a line, and a
-// newline inside the name ends it. The check lives here so both
-// surfaces that write a member name — the web form and the API —
-// refuse the same values.
+// newline inside the name ends it. The check lives here so every
+// write path refuses the same values — the web form and the API
+// validate before they get there, and the storage layer refuses it
+// for the paths that do not (the OAuth sign-up and the CLI).
 func RejectControlCharacters(field, value string) error {
 	for _, r := range value {
 		switch {

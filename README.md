@@ -180,6 +180,7 @@ The application is primarily configured through environment variables.
 | --- | --- | --- |
 | `SESSION_SECRET` | none | Required in production. It is the HMAC key for the one-click unsubscribe links — it does **not** sign or validate sessions (those use a random token stored hashed). Rotating it invalidates outstanding unsubscribe links, not logins. |
 | `TRUSTED_PROXY_CIDRS` | _unset: loopback and private peers are trusted_ | The proxies whose `X-Forwarded-For` / `Forwarded` headers may be read. The rate limiter keys on the client the proxy reports, and the header is a claim — a client that reaches the app directly would otherwise choose its own bucket. Name the proxies (e.g. `172.20.0.0/16`) to stop the guessing; unset means a peer on the loopback or a private network is a proxy and a public peer is a client. |
+| `CSRF_ENABLED` | `true` | Turns the CSRF check on every state-changing form off. **Leave it on in production.** It exists for the browser test harness and for local flows that POST without a cookie jar; a deployment that sets it to `false` lets any site the member visits submit a form as them. |
 
 #### OAuth provider configuration
 
@@ -213,7 +214,7 @@ With no provider configured the server still starts — the read-only pages stay
 | `WFH_MIN_ONSITE_PERCENTAGE` | `50.0` | Percentage of active team members that must be on-site; rounded up before comparison with the absolute floor. |
 | `WFH_MIN_ONSITE_ABSOLUTE` | `1` | Hard floor for the on-site minimum; the system uses whichever of this and the rounded-up percentage is higher. |
 | `WFH_MAX_DAYS_PER_PERIOD` | `2` | Max WFH days per quota period, counting pending and approved requests and contractual recurring weekdays. |
-| `WFH_PERIOD_DAYS` | `7` | Length of one WFH quota period. |
+| `WFH_PERIOD_DAYS` | `7` | Length of one WFH quota period. Must be greater than zero: a period of zero is refused at startup, and the WFH feature stays off with the reason in the log. |
 | `WFH_PERIOD_ANCHOR` | `2026-01-05` | Reference date used to compute WFH periods. Must use `YYYY-MM-DD`. |
 | `WFH_SETTLEMENT_DAYS` | `7` | Number of days ahead that pending WFH requests are auto-settled. The default matches `WFH_PERIOD_DAYS` so a request submitted any time in the current period is settled by the next scheduler tick. |
 | `WFH_REQUEST_HORIZON_DAYS` | `90` | Maximum number of days ahead a WFH request can be submitted. Requests beyond this horizon are rejected with a 422 in the API and a banner in the web form. |
@@ -566,7 +567,7 @@ The full route table is in [`internal/web/routes.go`](internal/web/routes.go) �
 - `GET /leave/requests` — every leave request at once, whoever asked for it and whatever became of it, with a status filter and the leave Gantt chart over the planning horizon (`?zoom=day|week|month|quarter`, default `week`; an unrecognised value shows the week view).
 - `GET /leave/impact` — the on-site impact strip for a proposed range (used by the request form).
 
-- `/leave/report`, `/leave/report-sick`, `/leave/manage`, `/leave/{id}/edit`, `/leave/{id}/delete`
+- `/leave/report`, `/leave/report-sick`, `/leave/manage`, `/leave/{id}/edit`, `/leave/{id}/delete` — a member may edit their own leave record (its type, not its dates: the dates are what an admin approved, so a member who wants different dates files a request instead); an admin may edit any leave.
 - `/calendar` - personal subscription management
 - `/swaps`, `/swaps/{id}/{accept,reject,cancel}` - HAT-swap requests
 - `/wfh`, `/wfh/request`, `/wfh/report-today`, `/wfh/today/on-site`, `/wfh/on-site` - WFH self-service

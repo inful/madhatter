@@ -76,12 +76,20 @@ func isUniqueViolation(err error) bool {
 }
 
 // coverWalk is the in-memory cursor of a rotation pass: the slot of
-// the member who covered the last cover day of the pass, and the date
-// of that day. The candidate for the next cover day is the member
-// after that one — the rotation advances one slot per cover.
+// the member who covered the last cover day of the pass, the member
+// themselves, and the date of that day. The candidate for the next
+// cover day is the member after that one — the rotation advances one
+// member per cover.
+//
+// The member is the anchor, not the slot: the member list is
+// alphabetical, so a roster change shifts every slot, and a slot
+// anchor hands the day after a colleague joins back to the person who
+// was on duty the day before. The slot is the fallback for an anchor
+// member who has left the team.
 type coverWalk struct {
-	lastDate  time.Time
-	lastIndex int
+	lastDate     time.Time
+	lastIndex    int
+	lastMemberID string
 }
 
 // reset returns the cursor to its starting point, so the next pass
@@ -89,10 +97,12 @@ type coverWalk struct {
 func (w *coverWalk) reset() {
 	w.lastDate = time.Time{}
 	w.lastIndex = 0
+	w.lastMemberID = ""
 }
 
 // indexFor returns the candidate slot for a cover day.
-func (w *coverWalk) indexFor(d time.Time, teamSize int) int {
+func (w *coverWalk) indexFor(d time.Time, members []database.TeamMember) int {
+	teamSize := len(members)
 	if teamSize <= 0 {
 		return 0
 	}
@@ -101,22 +111,27 @@ func (w *coverWalk) indexFor(d time.Time, teamSize int) int {
 		return 0
 	}
 	lastDate := w.lastDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
+	anchor := -1
+	if w.lastMemberID != "" {
+		anchor = memberSlot(members, w.lastMemberID)
+	}
 	switch {
 	case d.Equal(lastDate):
-		return modNonNegative(w.lastIndex, teamSize)
+		return anchorIndex(anchor, w.lastIndex, 0, teamSize)
 	case d.After(lastDate):
-		return modNonNegative(w.lastIndex+1, teamSize)
+		return anchorIndex(anchor, w.lastIndex, 1, teamSize)
 	default:
 		// The pass walked past this date (an overlapping leave).
 		// Walk backward defensively.
-		return modNonNegative(w.lastIndex-1, teamSize)
+		return anchorIndex(anchor, w.lastIndex, -1, teamSize)
 	}
 }
 
-// commit records the slot of the member who covered a day.
-func (w *coverWalk) commit(d time.Time, index int) {
+// commit records the slot and the member who covered a day.
+func (w *coverWalk) commit(d time.Time, index int, memberID string) {
 	w.lastDate = d.UTC().Truncate(dates.HoursPerDay * time.Hour)
 	w.lastIndex = index
+	w.lastMemberID = memberID
 }
 
 // CoverNotifier is the subset of the notify.Notifier interface that
@@ -250,7 +265,7 @@ func (e *Engine) determineCoveringMember(ctx context.Context, originalMember dat
 	// landing on the same person when the candidate is on
 	// leave — the state records the slot of the person who
 	// actually covered, so the next call advances from there.
-	candidate, err := e.computeCoverRotationIndex(ctx, currentDate, len(members))
+	candidate, err := e.computeCoverRotationIndex(ctx, currentDate, members)
 	if err != nil {
 		return database.TeamMember{}, err
 	}
@@ -454,7 +469,7 @@ var errNoCoverAvailable = errors.New("no available cover found")
 // The no-cover outcome is a sentinel of its own so the caller can
 // tell it apart from a failure.
 func (e *Engine) leaveCoverCandidate(ctx context.Context, d time.Time, members []database.TeamMember, allLeaves []database.LeaveRecord, src rotationSource) (database.TeamMember, error) {
-	candidate, err := e.computeRotationIndex(ctx, d, len(members), src)
+	candidate, err := e.computeRotationIndex(ctx, d, members, src)
 	if err != nil {
 		return database.TeamMember{}, err
 	}
@@ -668,22 +683,22 @@ func (e *Engine) AssignCoversForActiveLeaves(ctx context.Context) error {
 // day in the batch pass. It reads the pass's in-memory cursor, not
 // the persisted state row, so the pass is a pure function of the
 // leave set and the team.
-func (e *Engine) computeBatchRotationIndex(_ context.Context, currentDate time.Time, teamSize int) (int, error) {
-	if teamSize <= 0 {
+func (e *Engine) computeBatchRotationIndex(_ context.Context, currentDate time.Time, members []database.TeamMember) (int, error) {
+	if len(members) == 0 {
 		return 0, nil
 	}
 	currentDate = currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
-	return e.batchWalk.indexFor(currentDate, teamSize), nil
+	return e.batchWalk.indexFor(currentDate, members), nil
 }
 
-// commitBatchRotationState records the slot of the member who
-// covered a day in the batch pass's cursor, and writes the persisted
-// state row the schedule generator reads, so the two agree on where
-// the rotation stands.
-func (e *Engine) commitBatchRotationState(ctx context.Context, currentDate time.Time, index int) error {
+// commitBatchRotationState records the member who covered a day in
+// the batch pass's cursor, and writes the persisted state row the
+// schedule generator reads, so the two agree on where the rotation
+// stands.
+func (e *Engine) commitBatchRotationState(ctx context.Context, currentDate time.Time, index int, memberID string) error {
 	truncated := currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
-	e.batchWalk.commit(truncated, index)
-	return e.db.UpsertCoverRotationState(ctx, truncated, index)
+	e.batchWalk.commit(truncated, index, memberID)
+	return e.commitCoverRotationState(ctx, currentDate, index, memberID)
 }
 
 // assignCoversForLeave is the shared implementation. src picks which
@@ -813,11 +828,16 @@ func (e *Engine) shouldSkipDate(d time.Time) bool {
 // the candidate was on leave and findCover fell through to the
 // next non-on-leave member.
 //
-// The state shape: a (last_date, last_index) pair. The stored
-// last_index is the slot of the person who actually covered
-// last_date. For any later date, the candidate is the slot after
-// that one, modulo teamSize: the rotation advances one slot per
-// cover, because the state moves once per cover.
+// The state shape: a (last_date, last_index, last_member_id) triple.
+// The rotation follows the member: the member list is alphabetical,
+// so a colleague joining shifts every slot, and a slot anchor hands
+// the day after the join back to the person who was on duty the day
+// before. The stored slot is the fallback for an anchor member who
+// has left the team.
+//
+// For any later date, the candidate is the member after the anchor,
+// modulo teamSize: the rotation advances one member per cover,
+// because the state moves once per cover.
 //
 // The engine only ever queries for dates >= state.last_date, so
 // the state always moves forward in time. On the first call
@@ -832,13 +852,14 @@ func (e *Engine) shouldSkipDate(d time.Time) bool {
 // (which should not happen — the engine only looks forward), we
 // walk backward from the stored state without updating it. This
 // is a safety net, not a normal code path.
-func (e *Engine) computeCoverRotationIndex(ctx context.Context, currentDate time.Time, teamSize int) (int, error) {
+func (e *Engine) computeCoverRotationIndex(ctx context.Context, currentDate time.Time, members []database.TeamMember) (int, error) {
+	teamSize := len(members)
 	if teamSize <= 0 {
 		return 0, nil
 	}
 	currentDate = currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
 
-	lastDate, lastIndex, err := e.db.GetCoverRotationState(ctx)
+	lastDate, lastIndex, lastMemberID, err := e.db.GetCoverRotationState(ctx)
 	if err != nil {
 		// sql.ErrNoRows means no state yet. The caller will commit
 		// the actual-cover slot on the first successful call, so
@@ -852,29 +873,39 @@ func (e *Engine) computeCoverRotationIndex(ctx context.Context, currentDate time
 
 	lastDate = lastDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
 
+	// The anchor: the member who covered last. The rotation follows
+	// the member, not the slot number — the member list is
+	// alphabetical, so a roster change shifts what every slot
+	// means. The stored slot is the fallback for an anchor member
+	// who has left the team.
+	anchor := -1
+	if lastMemberID != "" {
+		anchor = memberSlot(members, lastMemberID)
+	}
+
 	switch {
 	case currentDate.Equal(lastDate):
 		// Same date as the last computed index — return it directly.
 		// modNonNegative (not the built-in %) so a corrupt
 		// negative lastIndex in the DB can't produce a negative
 		// candidate index for findCover.
-		return modNonNegative(lastIndex, teamSize), nil
+		return anchorIndex(anchor, lastIndex, 0, teamSize), nil
 
 	case currentDate.After(lastDate):
-		// Advance one slot per cover.
+		// Advance one member per cover.
 		//
-		// The state moves once per cover — it holds the slot of the
-		// person who actually covered — so the next candidate is the
-		// person after them. Counting *working days* between the
+		// The state moves once per cover — it holds the member who
+		// actually covered — so the next candidate is the person
+		// after them. Counting *working days* between the
 		// covers instead froze the rotation: with a team of N and
 		// covers N working days apart, the candidate advanced by N,
 		// which is N mod N, and the same colleague covered every day
-		// of a long leave. One slot per cover keeps the covers
+		// of a long leave. One member per cover keeps the covers
 		// spread across the team, which is what the rotation is for.
 		//
 		// No state write here — the caller commits the actual-cover
-		// slot, not this candidate slot.
-		return modNonNegative(lastIndex+1, teamSize), nil
+		// member, not this candidate.
+		return anchorIndex(anchor, lastIndex, 1, teamSize), nil
 
 	default:
 		// currentDate is before the stored state. The engine only
@@ -882,22 +913,40 @@ func (e *Engine) computeCoverRotationIndex(ctx context.Context, currentDate time
 		// operation. Walk backward from the stored state without
 		// updating it — a later forward call will overwrite the state
 		// with the correct forward-computed index.
-		return modNonNegative(lastIndex-1, teamSize), nil
+		return anchorIndex(anchor, lastIndex, -1, teamSize), nil
 	}
 }
 
-// commitCoverRotationState writes the actual-cover slot to the
+// commitCoverRotationState writes the actual-cover member to the
 // cover_rotation_state row. The caller must call this after
-// findCover has resolved the cover member — passing the slot of
-// the person actually assigned, not the slot the rotation
-// algorithm started looking at. The next call then starts from the
-// slot after that one, so two consecutive calls always produce covers
-// that are at least one slot apart (modulo team size). The "only one
+// findCover has resolved the cover member — passing the member who
+// actually covered, not the member the rotation algorithm started
+// looking at. The next call then starts from the member after that
+// one, so two consecutive calls always produce covers that are at
+// least one member apart (modulo team size). The "only one
 // person available" case (every other team member is on leave) is
 // honored naturally: the same person covers repeatedly.
-func (e *Engine) commitCoverRotationState(ctx context.Context, currentDate time.Time, index int) error {
+func (e *Engine) commitCoverRotationState(ctx context.Context, currentDate time.Time, index int, memberID string) error {
 	truncated := currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
-	return e.db.UpsertCoverRotationState(ctx, truncated, index)
+
+	// The anchor is the last cover day written, in date order. A leave
+	// that starts earlier than another is walked after it, and its
+	// covers are older days: moving the anchor back to them would
+	// make every later day derive from the gap instead of from the
+	// day that was really last. R1 has the same guard.
+	lastDate, _, _, err := e.db.GetCoverRotationState(ctx)
+	switch {
+	case err == nil:
+		if truncated.Before(lastDate.UTC().Truncate(dates.HoursPerDay * time.Hour)) {
+			return nil
+		}
+	case errors.Is(err, sql.ErrNoRows):
+		// No anchor yet: this write seeds it.
+	default:
+		return fmt.Errorf("read cover rotation state: %w", err)
+	}
+
+	return e.db.UpsertCoverRotationState(ctx, truncated, index, memberID)
 }
 
 // computeReassignRotationIndex is the ReassignCovers-side mirror of
@@ -919,34 +968,27 @@ func (e *Engine) commitCoverRotationState(ctx context.Context, currentDate time.
 // zero-valued; we seed the candidate at index 0, the same default
 // the ad-hoc path uses when the cover_rotation_state row is
 // absent.
-func (e *Engine) computeReassignRotationIndex(_ context.Context, currentDate time.Time, teamSize int) (int, error) {
-	if teamSize <= 0 {
+func (e *Engine) computeReassignRotationIndex(_ context.Context, currentDate time.Time, members []database.TeamMember) (int, error) {
+	if len(members) == 0 {
 		return 0, nil
 	}
 	currentDate = currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
-	return e.reassignWalk.indexFor(currentDate, teamSize), nil
+	return e.reassignWalk.indexFor(currentDate, members), nil
 }
 
-// commitReassignRotationState writes the actual-cover slot to the
-// reassign anchor columns only, and updates the in-memory
+// commitReassignRotationState updates the in-memory
 // reassignLastDate / reassignLastIndex fields that
 // computeReassignRotationIndex reads on the next day of the same
-// reassign run. The ad-hoc last_date/last_index columns are NEVER
-// read or written here — WriteReassignmentAnchor does INSERT-OR-IGNORE
-// (with only id, leaving ad-hoc columns NULL on a fresh DB) plus
-// UPDATE of just the reassign columns, so there is no read-modify-
-// write window in which a concurrent ad-hoc HandleLeaveChange could
-// be clobbered.
-func (e *Engine) commitReassignRotationState(ctx context.Context, currentDate time.Time, index int) error {
+// reassign run.
+//
+// The reassign pass writes no row of its own: the persisted
+// cover_rotation_state row belongs to the ad-hoc and batch paths, and
+// the reassign pass keeps its own forward-only cursor so every run is
+// a pure function of the leaves' chronological order and the team
+// composition.
+func (e *Engine) commitReassignRotationState(currentDate time.Time, index int, memberID string) {
 	truncated := currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
-
-	// Update the in-memory cursor first so a subsequent call to
-	// computeReassignRotationIndex within the same reassign run
-	// sees the new anchor regardless of whether the DB write
-	// succeeded.
-	e.reassignWalk.commit(truncated, index)
-
-	return e.db.WriteReassignmentAnchor(ctx, truncated, index)
+	e.reassignWalk.commit(truncated, index, memberID)
 }
 
 // r1RotationIndex returns the R1 (original-HAT) rotation index for
@@ -1184,24 +1226,24 @@ func (e *Engine) coverCanServe(
 // Centralizing the switch keeps the ad-hoc / reassign contract on a
 // single line in processLeaveDate so it's obvious which pairs of
 // helpers the two paths share.
-func (e *Engine) computeRotationIndex(ctx context.Context, d time.Time, teamSize int, src rotationSource) (int, error) {
+func (e *Engine) computeRotationIndex(ctx context.Context, d time.Time, members []database.TeamMember, src rotationSource) (int, error) {
 	switch src {
 	case sourceReassign:
-		return e.computeReassignRotationIndex(ctx, d, teamSize)
+		return e.computeReassignRotationIndex(ctx, d, members)
 	case sourceBatch:
-		return e.computeBatchRotationIndex(ctx, d, teamSize)
+		return e.computeBatchRotationIndex(ctx, d, members)
 	case sourceAdHoc:
 		fallthrough
 	default:
-		return e.computeCoverRotationIndex(ctx, d, teamSize)
+		return e.computeCoverRotationIndex(ctx, d, members)
 	}
 }
 
-// recordActualCoverSlotFor commits the slot of the cover that was
-// actually assigned, not the slot the rotation algorithm started
-// looking at, to the rotation state row of the given source.
+// recordActualCoverSlotFor commits the member that actually covered,
+// not the member the rotation algorithm started looking at, to the
+// rotation state of the given source.
 //
-// The rotation advances one slot per cover (see
+// The rotation advances one member per cover (see
 // computeCoverRotationIndex), so the next candidate is the member
 // after the one who covered last: the covers of a long leave spread
 // across the team instead of landing on the same colleague.
@@ -1219,13 +1261,13 @@ func (e *Engine) recordActualCoverSlotFor(ctx context.Context, d time.Time, memb
 	}
 	switch src {
 	case sourceReassign:
-		_ = e.commitReassignRotationState(ctx, d, idx)
+		e.commitReassignRotationState(d, idx, coverID)
 	case sourceBatch:
-		_ = e.commitBatchRotationState(ctx, d, idx)
+		_ = e.commitBatchRotationState(ctx, d, idx, coverID)
 	case sourceAdHoc:
 		fallthrough
 	default:
-		_ = e.commitCoverRotationState(ctx, d, idx)
+		_ = e.commitCoverRotationState(ctx, d, idx, coverID)
 	}
 }
 

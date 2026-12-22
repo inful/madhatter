@@ -154,6 +154,12 @@ type Querier interface {
 	DeleteRotaAssignment(ctx context.Context, id string) error
 	DeleteSession(ctx context.Context, token string) error
 	DeleteSignificantDate(ctx context.Context, id string) error
+	// The timestamps are written by SQLite (CURRENT_TIMESTAMP, so
+	// "YYYY-MM-DD HH:MM:SS") while the cutoff arrives as an RFC3339
+	// string ("YYYY-MM-DDTHH:MM:SSZ"). Compared as text, the space sorts
+	// before the "T", so a row created on the cutoff day reads as older
+	// than the cutoff and is deleted a day early. datetime() puts both
+	// sides in the same shape.
 	DeleteStaleSubscriptions(ctx context.Context, arg DeleteStaleSubscriptionsParams) (sql.Result, error)
 	DeleteTeamMember(ctx context.Context, id string) error
 	DeleteUser(ctx context.Context, id string) error
@@ -170,13 +176,6 @@ type Querier interface {
 	// is the only one left.
 	DemoteUserUnlessLastAdmin(ctx context.Context, id string) (User, error)
 	DenyWFHRequest(ctx context.Context, arg DenyWFHRequestParams) (sql.Result, error)
-	// INSERT-OR-IGNORE the single row of cover_rotation_state. Used by
-	// the reassign path so its subsequent UPDATE does not fail on a
-	// fresh database where the row does not exist yet. Only the id is
-	// inserted; the ad-hoc columns stay NULL (or whatever a prior
-	// ad-hoc HandleLeaveChange left them as) and the reassign columns
-	// are populated by the subsequent UPDATE.
-	EnsureReassignmentAnchorRow(ctx context.Context) error
 	// The datetime() wrapper is required: the driver writes expires_at as
 	// RFC3339 with an offset ("2026-12-03T22:26:18.118295+01:00") while
 	// CURRENT_TIMESTAMP is "2026-12-03 23:31:04". Without normalisation
@@ -234,12 +233,16 @@ type Querier interface {
 	// Returns the single row of the cover_rotation_state table, or
 	// sql.ErrNoRows if no state has been written yet (a fresh database
 	// has no row until the first cover is computed).
+	//
+	// The rotation follows the member who covered last: the member list
+	// is alphabetical, so a roster change shifts what every slot means.
+	// The stored slot is the fallback for an anchor member who has left
+	// the team -- the same shape as r1_rotation_state.
 	GetCoverRotationState(ctx context.Context) (GetCoverRotationStateRow, error)
 	GetCoveredOriginalIDsInRange(ctx context.Context, arg GetCoveredOriginalIDsInRangeParams) ([]sql.NullString, error)
 	GetFutureAssignments(ctx context.Context) ([]GetFutureAssignmentsRow, error)
 	GetFutureAssignmentsForMember(ctx context.Context, memberID string) ([]GetFutureAssignmentsForMemberRow, error)
 	GetHatSwapByID(ctx context.Context, id string) (HatSwap, error)
-	GetLatestAssignmentDate(ctx context.Context) (interface{}, error)
 	GetLatestCoPresenceWithCohortAPerMember(ctx context.Context, arg GetLatestCoPresenceWithCohortAPerMemberParams) ([]GetLatestCoPresenceWithCohortAPerMemberRow, error)
 	// The latest day each member was co-present with someone in the
 	// cohort, for the whole team in one query.
@@ -321,9 +324,6 @@ type Querier interface {
 	// not optional: without it SQLite would scan the table and return
 	// an arbitrary row.
 	GetR1RotationState(ctx context.Context) (GetR1RotationStateRow, error)
-	// Reads the ReassignCovers-only anchor. Returns sql.ErrNoRows if the
-	// row has never been written, which signals a fresh database.
-	GetReassignmentAnchor(ctx context.Context) (GetReassignmentAnchorRow, error)
 	GetSessionByToken(ctx context.Context, token string) (GetSessionByTokenRow, error)
 	GetSubscriptionsByMemberID(ctx context.Context, memberID string) ([]CalendarSubscription, error)
 	GetSwapByID(ctx context.Context, id string) (WfhAssignmentSwap, error)
@@ -337,6 +337,12 @@ type Querier interface {
 	// A swap waiting for the member to decide is always in the list,
 	// whatever its age: it still needs an answer.
 	//
+	// created_at is written by SQLite (CURRENT_TIMESTAMP, so
+	// "YYYY-MM-DD HH:MM:SS") while the ?from= date arrives as an RFC3339
+	// string ("YYYY-MM-DDTHH:MM:SSZ"). Compared as text, the space sorts
+	// before the "T", so a swap made on the boundary day reads as older
+	// than the boundary and drops off the page. datetime() puts both
+	// sides in the same shape.
 	GetSwapsForMemberSince(ctx context.Context, arg GetSwapsForMemberSinceParams) ([]HatSwap, error)
 	// The window bounds are compared with julianday(), not as strings: the
 	// driver encodes the DATE column as RFC3339 ("2027-01-19T00:00:00Z")
@@ -353,6 +359,11 @@ type Querier interface {
 	GetUpcomingBirthdays(ctx context.Context) ([]GetUpcomingBirthdaysRow, error)
 	// The column order matches the table, so sqlc returns the shared
 	// WfhRequest model instead of a row type per query.
+	//
+	// The bounds compare with julianday(), like GetUpcomingAssignments:
+	// the driver stores a date as an RFC3339 string ("2026-12-29T00:00:00Z")
+	// and a bare date ("2026-12-29") sorts before it, so a plain text
+	// comparison dropped the last day of the window.
 	GetUpcomingWFHForMember(ctx context.Context, arg GetUpcomingWFHForMemberParams) ([]WfhRequest, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByID(ctx context.Context, id string) (User, error)
@@ -378,9 +389,6 @@ type Querier interface {
 	// The column order matches the table, so sqlc returns the shared
 	// WfhRequest model instead of a row type per query.
 	GetWFHRequestsByMember(ctx context.Context, memberID string) ([]WfhRequest, error)
-	// The column order matches the table, so sqlc returns the shared
-	// WfhRequest model instead of a row type per query.
-	GetWFHRequestsByMemberAndPeriod(ctx context.Context, arg GetWFHRequestsByMemberAndPeriodParams) ([]WfhRequest, error)
 	// The column order matches the table, so sqlc returns the shared
 	// WfhRequest model instead of a row type per query.
 	GetWFHRequestsVoluntaryInPeriod(ctx context.Context, arg GetWFHRequestsVoluntaryInPeriodParams) ([]WfhRequest, error)
@@ -501,11 +509,6 @@ type Querier interface {
 	UpdateHatSwapStatus(ctx context.Context, arg UpdateHatSwapStatusParams) (sql.Result, error)
 	UpdateLeaveRecord(ctx context.Context, arg UpdateLeaveRecordParams) error
 	UpdateLeaveStatus(ctx context.Context, arg UpdateLeaveStatusParams) error
-	// Updates the reassign anchor columns only. Does not touch the
-	// ad-hoc last_date / last_index columns, so a concurrent ad-hoc
-	// HandleLeaveChange is safe. The reassign path never reads or
-	// writes the ad-hoc state.
-	UpdateReassignmentAnchor(ctx context.Context, arg UpdateReassignmentAnchorParams) error
 	UpdateSignificantDate(ctx context.Context, arg UpdateSignificantDateParams) error
 	// State transition for accept / reject / cancel. Caller
 	// passes the new status string and a resolved_at

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -69,5 +70,30 @@ func TestAPIError_HelpersCarryNoDetail(t *testing.T) {
 	assert.NotContains(t, caller.Error(), "UNIQUE constraint failed",
 		"the body carries no detail")
 	assert.Contains(t, caller.Error(), "Invalid team member.",
+		"the public message stays")
+}
+
+// TestAPIError_PlainErrorCarriesNoDetail pins the helper the plain
+// (non-HUMA) handlers use.
+//
+// The calendar feed routes are plain chi handlers — they are public
+// and live outside the HUMA surface — so they need a responder of
+// their own: the cause goes to the log and the error tracker, the
+// body carries the message alone. The helper had no test at all, so
+// a later edit could have put the raw error back without anything
+// noticing.
+func TestAPIError_PlainErrorCarriesNoDetail(t *testing.T) {
+	cause := errors.New("UNIQUE constraint failed: team_members.email (2067)")
+
+	rec := httptest.NewRecorder()
+	plainError(context.Background(), rec, http.StatusInternalServerError, "Failed to generate the calendar feed.", cause)
+
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	body := rec.Body.String()
+	assert.NotContains(t, body, "UNIQUE constraint failed",
+		"the body carries no detail")
+	assert.NotContains(t, body, "team_members",
+		"the table name must not reach the client")
+	assert.Contains(t, body, "Failed to generate the calendar feed.",
 		"the public message stays")
 }

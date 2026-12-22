@@ -27,17 +27,23 @@ func (q *Queries) CreateCalendarSubscription(ctx context.Context, arg CreateCale
 
 const deleteStaleSubscriptions = `-- name: DeleteStaleSubscriptions :execresult
 DELETE FROM calendar_subscriptions
-WHERE last_used_at < ?
-   OR (last_used_at IS NULL AND created_at < ?)
+WHERE datetime(last_used_at) < datetime(?)
+   OR (last_used_at IS NULL AND datetime(created_at) < datetime(?))
 `
 
 type DeleteStaleSubscriptionsParams struct {
-	LastUsedAt sql.NullTime `json:"last_used_at"`
-	CreatedAt  sql.NullTime `json:"created_at"`
+	Datetime   interface{} `json:"datetime"`
+	Datetime_2 interface{} `json:"datetime_2"`
 }
 
+// The timestamps are written by SQLite (CURRENT_TIMESTAMP, so
+// "YYYY-MM-DD HH:MM:SS") while the cutoff arrives as an RFC3339
+// string ("YYYY-MM-DDTHH:MM:SSZ"). Compared as text, the space sorts
+// before the "T", so a row created on the cutoff day reads as older
+// than the cutoff and is deleted a day early. datetime() puts both
+// sides in the same shape.
 func (q *Queries) DeleteStaleSubscriptions(ctx context.Context, arg DeleteStaleSubscriptionsParams) (sql.Result, error) {
-	return q.db.ExecContext(ctx, deleteStaleSubscriptions, arg.LastUsedAt, arg.CreatedAt)
+	return q.db.ExecContext(ctx, deleteStaleSubscriptions, arg.Datetime, arg.Datetime_2)
 }
 
 const getAllSubscriptions = `-- name: GetAllSubscriptions :many

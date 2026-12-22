@@ -16,7 +16,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestHandleLeaveEdit_MovesTheCoversWithTheLeave pins the covers of
+// The edit runs as an admin: a member may not MOVE their own leave
+// (the approval queue would be walked around), so the rule this test
+// pins is the admin's path.
+// // TestHandleLeaveEdit_MovesTheCoversWithTheLeave pins the covers of
 // a leave whose dates moved. The member is no longer away on the day
 // the leave used to cover, so the cover on that day is stale and must
 // go — otherwise the rota shows somebody covering a colleague who is
@@ -60,7 +63,7 @@ func TestHandleLeaveEdit_MovesTheCoversWithTheLeave(t *testing.T) {
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost,
 		"/leave/"+leaveID+"/edit", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req = withUser(req, "alice@example.com", "Alice", false)
+	req = withUser(req, "alice@example.com", "Alice", true)
 	routeCtx := chi.NewRouteContext()
 	routeCtx.URLParams.Add("id", leaveID)
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, routeCtx))

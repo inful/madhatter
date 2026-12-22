@@ -31,11 +31,7 @@ func TestChannelNotifier_EndToEnd_WritesOutboxRowsForRealRecipient(t *testing.T)
 	// Real renderer and worker, with a fake channel.
 	r, err := NewRenderer("https://rota.example.com", nil)
 	require.NoError(t, err)
-	fc := &endToEndChannel{name: "test"}
-	worker := NewWorker(db, NewStaticResolver(fc), OutboxConfig{
-		PollInterval: 1, MaxAttempts: 3, BackoffBase: 1,
-	}, nil)
-	notifier := NewChannelNotifier(db, NewDBResolver(db), r, worker, []string{"test"}, nil)
+	notifier := NewChannelNotifier(db, NewDBResolver(db), r, []string{"test"}, nil)
 
 	notifier.SwapRequested(ctx, SwapEvent{
 		SwapID:            "swap-1",
@@ -80,13 +76,7 @@ func TestChannelNotifier_EndToEnd_TwoEnabledChannels_WritesTwoRows(t *testing.T)
 
 	r, err := NewRenderer("https://x", nil)
 	require.NoError(t, err)
-	emailCh := &endToEndChannel{name: "email"}
-	logCh := &endToEndChannel{name: "log"}
-	worker := NewWorker(db, NewStaticResolver(emailCh, logCh), OutboxConfig{
-		PollInterval: 1, MaxAttempts: 3, BackoffBase: 1,
-	}, nil)
-	notifier := NewChannelNotifier(db, NewDBResolver(db), r, worker,
-		[]string{"email", "log"}, nil)
+	notifier := NewChannelNotifier(db, NewDBResolver(db), r, []string{"email", "log"}, nil)
 
 	notifier.CoverAssigned(ctx, CoverEvent{
 		LeaveID:         "leave-1",
@@ -147,8 +137,7 @@ func TestResolver_RoundTrip_WorkerDeliversOutboxRows(t *testing.T) {
 	worker := NewWorker(db, NewStaticResolver(ch), OutboxConfig{
 		PollInterval: 1, MaxAttempts: 3, BackoffBase: 1,
 	}, nil)
-	notifier := NewChannelNotifier(db, NewDBResolver(db), r, worker,
-		[]string{"test"}, nil)
+	notifier := NewChannelNotifier(db, NewDBResolver(db), r, []string{"test"}, nil)
 
 	notifier.WFHStateChanged(ctx, WFHEvent{
 		RequestID:  "wfh-1",

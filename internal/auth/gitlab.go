@@ -115,7 +115,7 @@ func (p *GitLabProvider) GetUserInfo(ctx context.Context, token *oauth2.Token) (
 	return &UserInfo{
 		ID:        strconv.FormatInt(gitlabUser.ID, 10),
 		Email:     gitlabUser.Email,
-		Name:      gitlabUser.Name,
+		Name:      displayName(gitlabUser.Name, gitlabUser.Username),
 		Username:  gitlabUser.Username,
 		AvatarURL: gitlabUser.AvatarURL,
 	}, nil

@@ -177,7 +177,9 @@ func (h *Handler) handleTeam(w http.ResponseWriter, r *http.Request) {
 	// Build subscription activity map: member ID → {RotaActive, MeetingsActive}.
 	// A subscription is "active" if it was used in the last 7 days.
 	const activeSubscriptionDays = 7
-	since := time.Now().AddDate(0, 0, -activeSubscriptionDays)
+	// UTC: the app's day is the UTC day, and the subscription
+	// timestamps are UTC.
+	since := time.Now().UTC().AddDate(0, 0, -activeSubscriptionDays)
 	activity, err := h.db.GetSubscriptionActivityByMember(ctx, since)
 	if err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)

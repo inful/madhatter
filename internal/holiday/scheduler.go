@@ -257,20 +257,6 @@ func (s *Scheduler) GetStatus() SchedulerStatus {
 	}
 }
 
-// UpdateURLs updates the list of iCal URLs to fetch from.
-func (s *Scheduler) UpdateURLs(urls []string) {
-	s.mu.Lock()
-	s.urls = urls
-	s.mu.Unlock()
-}
-
-// SetInterval sets the fetch interval (for testing purposes).
-func (s *Scheduler) SetInterval(interval time.Duration) {
-	s.mu.Lock()
-	s.interval = interval
-	s.mu.Unlock()
-}
-
 // SchedulerStatus represents the current status of the scheduler.
 type SchedulerStatus struct {
 	Running      bool      `json:"running"`
@@ -314,53 +300,4 @@ func ValidateHolidayURL(url string) error {
 	}
 
 	return nil
-}
-
-// FetchAndStoreImmediate fetches holidays immediately and stores them.
-// This is useful for initial setup or manual refresh.
-func (s *Scheduler) FetchAndStoreImmediate() ([]Holiday, error) {
-	s.mu.RLock()
-	urls := s.urls
-	s.mu.RUnlock()
-
-	results := s.fetcher.FetchFeeds(context.Background(), urls)
-
-	var (
-		all  []Holiday
-		errs []error
-	)
-	for _, r := range results {
-		if r.Err != nil {
-			errs = append(errs, fmt.Errorf("failed to fetch %s: %w", r.URL, r.Err))
-			continue
-		}
-		s.store.UpdateFeed(r.URL, r.Holidays)
-		all = append(all, r.Holidays...)
-	}
-
-	if err := errors.Join(errs...); err != nil {
-		return nil, err
-	}
-
-	return all, nil
-}
-
-// GetFetchLog returns a summary of recent fetch activity.
-func (s *Scheduler) GetFetchLog() string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	if s.lastFetch.IsZero() {
-		return "No fetches performed yet"
-	}
-
-	status := fmt.Sprintf("Last fetch: %s", s.lastFetch.Format("2006-01-02 15:04:05"))
-	if s.lastError != nil {
-		status += fmt.Sprintf(" - Error: %v", s.lastError)
-	} else {
-		status += " - Success"
-	}
-	status += fmt.Sprintf(" - Holidays: %d", s.store.GetCount())
-
-	return status
 }

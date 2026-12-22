@@ -97,3 +97,28 @@ func TestEnsureTeamMember_PendingUserDoesNotActivateAnExistingMember(t *testing.
 	require.NoError(t, err)
 	assert.Empty(t, active, "a pending sign-up must not be on the rota")
 }
+
+// TestNormalizeUserIdentity_RefusesControlCharacters pins the name
+// check at the sign-up boundary.
+//
+// The name is the identity provider's display name, so it is text the
+// provider chose. A name that carries a CRLF is a name that can forge
+// an event in every calendar client's feed: the ICS SUMMARY is a
+// line, and a newline inside the name ends it.
+func TestNormalizeUserIdentity_RefusesControlCharacters(t *testing.T) {
+	_, _, err := normalizeUserIdentity(&UserInfo{
+		Email: "alice@example.com",
+		Name:  "Alice\r\nBcc: attacker@example.com",
+	})
+	require.Error(t, err, "a name with a newline must be refused")
+	assert.Contains(t, err.Error(), "control character")
+
+	// The ordinary name goes through.
+	name, email, err := normalizeUserIdentity(&UserInfo{
+		Email: "alice@example.com",
+		Name:  "Alice Smith",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "Alice Smith", name)
+	assert.Equal(t, "alice@example.com", email)
+}

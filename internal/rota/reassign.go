@@ -148,6 +148,23 @@ func (sm *ScheduleMaintenance) ReassignCovers(ctx context.Context) (ReassignResu
 		result.LeavesProcessed++
 	}
 
+	members, membersErr := sm.db.GetActiveTeamMembers(ctx)
+	if membersErr != nil {
+		return result, membersErr
+	}
+
+	sm.reportCoverChanges(ctx, leaves, failed, beforeCovers, members, &result)
+	return result, nil
+}
+
+// reportCoverChanges counts the covers that changed and tells the
+// members they changed for.
+//
+// The colleague who was put on duty is told. The pass used to fire no
+// events at all: a cover it CREATED — a leave filed while the server
+// was down, or a day added to the rota after the leave — left a
+// colleague on the rota who never heard about it.
+func (sm *ScheduleMaintenance) reportCoverChanges(ctx context.Context, leaves []database.LeaveRecord, failed map[string]bool, beforeCovers map[string]map[string]string, members []database.TeamMember, result *ReassignResult) {
 	for i := range leaves {
 		l := &leaves[i]
 		if failed[l.ID] {
@@ -160,11 +177,25 @@ func (sm *ScheduleMaintenance) ReassignCovers(ctx context.Context) (ReassignResu
 			continue
 		}
 		after := snapshotCoversForLeaves(ctx, sm.db, []database.LeaveRecord{*l})[l.ID]
-		if !sameCoverSet(before, after) {
-			result.CoversChanged++
+		if sameCoverSet(before, after) {
+			continue
 		}
+		result.CoversChanged++
+		sm.notifyCoverChanges(ctx, l, members, before, after)
 	}
-	return result, nil
+}
+
+// notifyCoverChanges tells the members whose cover changed in one
+// leave.
+func (sm *ScheduleMaintenance) notifyCoverChanges(ctx context.Context, l *database.LeaveRecord, members []database.TeamMember, before, after map[string]string) {
+	gained, lost := coverChanges(before, after)
+	sm.engine.fireCover(ctx, l, members, gained, "")
+	for memberID, dates := range lost {
+		if _, still := gained[memberID]; still {
+			continue
+		}
+		sm.engine.fireCoverMoved(ctx, l, members, memberID, dates)
+	}
 }
 
 // reassignHandleLeaveChange is the reassign-side mirror of

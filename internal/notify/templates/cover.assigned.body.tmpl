@@ -1,10 +1,15 @@
 Hi,
+{{- if eq .ResolvedBy "cover_moved"}}
+
+Your cover for {{.LeaveMemberName}} from {{.StartDate}} to {{.EndDate}} has moved to another colleague.
+{{- else}}
 
 You have been assigned to cover the rota for {{.LeaveMemberName}}
 from {{.StartDate}} to {{.EndDate}}.
 {{- if eq .ResolvedBy "leave_edit"}}
 
 (Another leave was edited and the cover assignment rotated to you.)
+{{- end}}
 {{- end}}
 
   {{.BaseURL}}/

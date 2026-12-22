@@ -212,9 +212,9 @@ func TestBatchCoverCursor_AnchorKeepsTheNewestCover(t *testing.T) {
 	// resets the cursor when it returns; the cursor is what this
 	// test is about.
 	engine.batchWalk.reset()
-	_, err = engine.assignCoversForLeave(ctx, erinLeave, sourceBatch)
+	err = engine.assignCoversForLeave(ctx, erinLeave, sourceBatch)
 	require.NoError(t, err)
-	_, err = engine.assignCoversForLeave(ctx, charlieLeave, sourceBatch)
+	err = engine.assignCoversForLeave(ctx, charlieLeave, sourceBatch)
 	require.NoError(t, err)
 
 	persistedDate, persistedIndex, persistedMember, err := db.GetCoverRotationState(ctx)
@@ -237,7 +237,7 @@ func TestBatchCoverCursor_AnchorKeepsTheNewestCover(t *testing.T) {
 		"the anchor must hold the newest cover of the pass")
 	require.Equal(t, newestCover, persistedMember,
 		"the anchor must hold the member who covered that day")
-	require.Equal(t, persistedIndex, engine.findMemberIndex(membersOf(t, ctx, db), persistedMember),
+	require.Equal(t, persistedIndex, memberSlot(membersOf(t, ctx, db), persistedMember),
 		"the anchor's slot must be the slot of the member who covered")
 }
 

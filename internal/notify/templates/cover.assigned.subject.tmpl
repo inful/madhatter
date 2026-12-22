@@ -1,1 +1,1 @@
-You are covering for {{.LeaveMemberName}} on {{.StartDate}}
+{{- if eq .ResolvedBy "cover_moved"}}Your cover for {{.LeaveMemberName}} has moved{{- else}}You are covering for {{.LeaveMemberName}} on {{.StartDate}}{{- end}}

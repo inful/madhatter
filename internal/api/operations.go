@@ -108,6 +108,7 @@ func (s *Server) registerOperations(development bool) {
 		Method:      http.MethodPut,
 		Path:        "/api/v1/leave/{id}",
 		Summary:     "Update a leave record",
+		Description: "The range follows the same rules as the web form: it may not run for longer than a year, and it must start inside the planning horizon. A range outside them is a 400, and an overlap with another leave is a 409.",
 		Tags:        []string{"Leave"},
 		Security: []map[string][]string{
 			{"sessionAuth": {}},
@@ -183,6 +184,7 @@ func (s *Server) registerOperations(development bool) {
 		Method:      http.MethodGet,
 		Path:        "/api/v1/holidays/status",
 		Summary:     "Get holiday service status",
+		Description: "The feed URLs are not part of the answer: a feed URL can carry a credential, and this endpoint is public.",
 		Tags:        []string{"Holidays"},
 		// Public endpoint - no auth required
 	}, s.handleGetHolidayStatus)

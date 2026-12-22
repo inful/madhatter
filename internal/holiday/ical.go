@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -27,6 +29,19 @@ type ICalFetcher struct {
 }
 
 // NewICalFetcher creates a new iCal fetcher with a default HTTP client.
+// unwrapFeedError strips the feed URL from a client's error.
+//
+// The client wraps every failure in a *url.Error, which repeats the
+// URL -- and the URL can carry a credential. The inner error says the
+// same thing without it.
+func unwrapFeedError(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) && urlErr.Err != nil {
+		return urlErr.Err
+	}
+	return err
+}
+
 func NewICalFetcher() *ICalFetcher {
 	return &ICalFetcher{
 		client: &http.Client{
@@ -45,15 +60,22 @@ func NewICalFetcher() *ICalFetcher {
 // FetchAndParse fetches an iCal feed from a URL and parses it into holidays.
 func (f *ICalFetcher) FetchAndParse(ctx context.Context, url string) ([]Holiday, error) {
 	// Create HTTP request with context
+	// The feed URL can carry a credential (a token in the path or the
+	// query), and the error reaches three places: the operator's log,
+	// the error tracker (a third-party system) and the public
+	// /api/v1/holidays/status endpoint. The error therefore does not
+	// name the URL; the operator's log line below does.
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create request for %s: %w", url, err)
+		slog.Error("could not build the holiday feed request", "url", url, "error", err)
+		return nil, fmt.Errorf("failed to create the holiday feed request: %w", err)
 	}
 
 	// Fetch the iCal content
 	resp, err := f.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch iCal from %s: %w", url, err)
+		slog.Error("could not fetch the holiday feed", "url", url, "error", err)
+		return nil, fmt.Errorf("failed to fetch the holiday feed: %w", unwrapFeedError(err))
 	}
 
 	// Ensure body is closed and limit reading to prevent DoS

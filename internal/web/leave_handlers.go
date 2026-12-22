@@ -124,7 +124,7 @@ func validateLeaveDates(startDate, endDate string) error {
 	return nil
 }
 
-// validateLeaveRange checks a leave range against the rules that every
+// ValidateLeaveRange checks a leave range against the rules that every
 // path that writes leave shares.
 //
 // The create path and the edit path write the same kind of row, so
@@ -132,10 +132,15 @@ func validateLeaveDates(startDate, endDate string) error {
 // and nobody may reach past the planning horizon. An admin may record
 // an absence that already happened, but the horizon still applies.
 //
+// It is exported because the REST API writes the same rows and had
+// its own, looser copy of the rules: its update path validated
+// nothing at all, so a leave of a hundred years was accepted and the
+// engine then walked every day of it on every leave change.
+//
 // Without the shared helper the edit path accepted a two-year-old
 // range or one past the horizon, so a member could rewrite the board
 // by editing a row.
-func validateLeaveRange(startDate, endDate string, isAdmin bool, horizonMonths int) error {
+func ValidateLeaveRange(startDate, endDate string, isAdmin bool, horizonMonths int) error {
 	if err := validateLeaveDates(startDate, endDate); err != nil {
 		return err
 	}
@@ -430,7 +435,7 @@ func parseLeaveEditForm(w http.ResponseWriter, r *http.Request, isAdmin bool, se
 		return "", "", "", "", false
 	}
 
-	if err := validateLeaveRange(startDate, endDate, isAdmin, horizonMonths); err != nil {
+	if err := ValidateLeaveRange(startDate, endDate, isAdmin, horizonMonths); err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid request.", err)
 		return "", "", "", "", false
 	}

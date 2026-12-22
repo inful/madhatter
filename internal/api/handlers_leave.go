@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/inful/madhatter/internal/auth"
@@ -76,7 +75,12 @@ func (s *Server) handleReportLeave(ctx context.Context, input *ReportLeaveInput)
 		memberID = self
 	}
 
-	if err := validateLeaveProposalRange(input.Body.StartDate, input.Body.EndDate, auth.IsAdminSession(user)); err != nil {
+	// The same rules as the web form: the dates must be well formed,
+	// the range must not be longer than a year, and it must start
+	// inside the planning horizon. The API had its own, looser copy
+	// of the rules -- it had no length bound at all, and a request
+	// for a century of leave was accepted.
+	if err := web.ValidateLeaveRange(input.Body.StartDate, input.Body.EndDate, auth.IsAdminSession(user), web.LeavePlanningHorizonMonths()); err != nil {
 		return nil, huma.Error400BadRequest(err.Error())
 	}
 
@@ -125,40 +129,6 @@ func (s *Server) checkLeaveProposalOverlap(ctx context.Context, memberID, startD
 	}
 	if overlap {
 		return huma.Error409Conflict("These dates overlap a leave request that is already open")
-	}
-	return nil
-}
-
-// validateLeaveProposalRange checks a requested range against the
-// planning rules: the dates must be well formed and, for everyone but
-// an admin, the range must start today or later and stay inside the
-// planning horizon. An admin may backdate a request.
-func validateLeaveProposalRange(startDate, endDate string, isAdmin bool) error {
-	const dateLayout = "2006-01-02"
-
-	start, err := time.Parse(dateLayout, startDate)
-	if err != nil {
-		return errors.New("start_date must be a YYYY-MM-DD date")
-	}
-	end, err := time.Parse(dateLayout, endDate)
-	if err != nil {
-		return errors.New("end_date must be a YYYY-MM-DD date")
-	}
-	if end.Before(start) {
-		return errors.New("end_date must be on or after start_date")
-	}
-	now := time.Now().UTC()
-	today := now.Format(dateLayout)
-	// An admin may record an absence that already happened; nobody
-	// else may.
-	if !isAdmin && startDate < today {
-		return errors.New("start_date cannot be in the past")
-	}
-	// The horizon applies to everyone: a request the board cannot
-	// render would be invisible to the team.
-	horizon := now.AddDate(0, web.LeavePlanningHorizonMonths(), 0).Format(dateLayout)
-	if startDate > horizon {
-		return errors.New("start_date is beyond the planning horizon")
 	}
 	return nil
 }
@@ -246,15 +216,8 @@ func (s *Server) handleUpdateLeave(ctx context.Context, input *UpdateLeaveInput)
 	oldStartDate := existing.StartDate.Format("2006-01-02")
 	oldEndDate := existing.EndDate.Format("2006-01-02")
 
-	// The new dates must not overlap another leave of the same
-	// member. The row being edited is excluded: a leave always
-	// overlaps itself.
-	overlap, err := s.db.HasOverlappingLeaveExcluding(ctx, input.Body.MemberID, input.Body.StartDate, input.Body.EndDate, input.ID)
-	if err != nil {
-		return nil, internalError(ctx, "Failed to check for overlapping leave", err)
-	}
-	if overlap {
-		return nil, huma.Error409Conflict("These dates overlap existing leave")
+	if err := s.checkLeaveUpdate(ctx, input); err != nil {
+		return nil, err
 	}
 
 	if err := s.db.UpdateLeaveRecord(ctx, input.ID, input.Body.MemberID, input.Body.StartDate, input.Body.EndDate, existing.Status, normalizeLeaveType(input.Body.LeaveType)); err != nil {
@@ -270,6 +233,29 @@ func (s *Server) handleUpdateLeave(ctx context.Context, input *UpdateLeaveInput)
 	resp := &UpdateLeaveOutput{}
 	resp.Body.Message = "Leave record updated successfully"
 	return resp, nil
+}
+
+// checkLeaveUpdate validates the new range and refuses an overlap
+// with another leave of the same member.
+//
+// The range rules are the web's: without them a leave of a hundred
+// years was accepted, and the engine walked every day of it on every
+// leave change -- one bad row made every later leave operation about
+// 700 ms slower. The row being edited is excluded from the overlap
+// check: a leave always overlaps itself.
+func (s *Server) checkLeaveUpdate(ctx context.Context, input *UpdateLeaveInput) error {
+	if err := web.ValidateLeaveRange(input.Body.StartDate, input.Body.EndDate, true, web.LeavePlanningHorizonMonths()); err != nil {
+		return huma.Error400BadRequest(err.Error())
+	}
+
+	overlap, err := s.db.HasOverlappingLeaveExcluding(ctx, input.Body.MemberID, input.Body.StartDate, input.Body.EndDate, input.ID)
+	if err != nil {
+		return internalError(ctx, "Failed to check for overlapping leave", err)
+	}
+	if overlap {
+		return huma.Error409Conflict("These dates overlap existing leave")
+	}
+	return nil
 }
 
 type DeleteLeaveInput struct {

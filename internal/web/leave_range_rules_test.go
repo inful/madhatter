@@ -131,18 +131,18 @@ func TestValidateLeaveRange_IsTheOneSetOfRules(t *testing.T) {
 	future := time.Now().UTC().AddDate(0, 0, 10).Format("2006-01-02")
 
 	// A member may not backdate, an admin may.
-	require.ErrorIs(t, validateLeaveRange(past, past, false, 12), errLeaveProposalInPast)
-	require.NoError(t, validateLeaveRange(past, past, true, 12))
+	require.ErrorIs(t, ValidateLeaveRange(past, past, false, 12), errLeaveProposalInPast)
+	require.NoError(t, ValidateLeaveRange(past, past, true, 12))
 
 	// Neither may reach past the horizon.
 	beyond := time.Now().UTC().AddDate(0, 13, 0).Format("2006-01-02")
-	require.ErrorIs(t, validateLeaveRange(beyond, beyond, false, 12), errLeaveProposalBeyondHorizon)
-	require.ErrorIs(t, validateLeaveRange(beyond, beyond, true, 12), errLeaveProposalBeyondHorizon)
+	require.ErrorIs(t, ValidateLeaveRange(beyond, beyond, false, 12), errLeaveProposalBeyondHorizon)
+	require.ErrorIs(t, ValidateLeaveRange(beyond, beyond, true, 12), errLeaveProposalBeyondHorizon)
 
 	// The dates must still be well formed and ordered.
-	require.ErrorIs(t, validateLeaveRange("not-a-date", today, false, 12), errLeaveInvalidStartDate)
-	require.ErrorIs(t, validateLeaveRange(today, "not-a-date", false, 12), errLeaveInvalidEndDate)
-	assert.ErrorIs(t, validateLeaveRange(future, today, false, 12), errLeaveEndBeforeStart)
+	require.ErrorIs(t, ValidateLeaveRange("not-a-date", today, false, 12), errLeaveInvalidStartDate)
+	require.ErrorIs(t, ValidateLeaveRange(today, "not-a-date", false, 12), errLeaveInvalidEndDate)
+	assert.ErrorIs(t, ValidateLeaveRange(future, today, false, 12), errLeaveEndBeforeStart)
 }
 
 // The request path uses the same helper, so a member cannot file a

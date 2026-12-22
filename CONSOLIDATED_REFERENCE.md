@@ -126,13 +126,14 @@ and quotas are unchanged.
 - `GET /api/v1/team` - List team members
 
 ### Leave Management
-- `POST /api/v1/leave` - File a leave **request** for a date range. The request waits for an admin; approving it is what creates the leave and assigns the covers. For a non-admin, `member_id` is ignored and the request is filed for the caller. Returns `proposal_id` and `status` (was `leave_id` and `covers` before the leave-request workflow).
+- `POST /api/v1/leave` - File a leave **request** for a date range. The request waits for an admin; approving it is what creates the leave and assigns the covers. For a non-admin, `member_id` is ignored and the request is filed for the caller. Returns `proposal_id` and `status` (was `leave_id` and `covers` before the leave-request workflow). The range follows the web form's rules: it may not run for longer than a year, and it must start inside the planning horizon — anything else is a 400.
+- `PUT /api/v1/leave/{id}` - Move or retype a leave record (admin only). The range follows the same rules as the web form and the request path: a range outside them is a 400, and an overlap with another leave is a 409.
 
 ### Schedule
 - `POST /api/v1/schedule/generate` - Generate schedule for date range
 
 ### Calendar
-- `POST /api/v1/calendar/subscribe` - Create calendar subscription. For a non-admin, `member_id` is ignored and the subscription is created for the caller — the ICS feed is public, so the token is a read key. `calendar_url` uses the origin of the request (Host / `X-Forwarded-*`), not a hardcoded host.
+- `POST /api/v1/calendar/subscribe` - The member's calendar subscription. It is created on the first call and reused after that — every subscription is a live public feed URL whose token is the read key, so a member has one. For a non-admin, `member_id` is ignored and the subscription is the caller's. `calendar_url` uses the origin of the request (Host / `X-Forwarded-*`), not a hardcoded host.
 - `GET /api/v1/calendar/{token}/ics` - Get ICS calendar feed (public; the token is the credential).
 
 ### WFH Management

@@ -2,7 +2,6 @@ package api
 
 import (
 	"testing"
-	"time"
 
 	"github.com/inful/madhatter/internal/database"
 	"github.com/stretchr/testify/assert"
@@ -14,12 +13,13 @@ import (
 // explicit WFH requests, and the member's contractual recurring-WFH
 // weekday. The function is the single source of truth for the
 // /api/v1/presence/today response shape.
+//
+// The date is a Wednesday — picked so the recurring-WFH tests can flip
+// a single bool and observe the outcome deterministically.
 func TestBuildPresenceListsWithWFH(t *testing.T) {
 	t.Parallel()
 
-	// Wednesday — picked so the recurring-WFH tests can flip a single
-	// bool and observe the outcome deterministically.
-	date := time.Date(2026, 5, 20, 0, 0, 0, 0, time.UTC)
+	const date = "2026-05-20"
 
 	alice := database.TeamMember{ID: "alice", Name: "Alice"}
 	bob := database.TeamMember{ID: "bob", Name: "Bob"}
@@ -41,11 +41,11 @@ func TestBuildPresenceListsWithWFH(t *testing.T) {
 		assert.Empty(t, wfhList)
 	})
 
-	t.Run("memberMap only present", func(t *testing.T) {
+	t.Run("members only present", func(t *testing.T) {
 		t.Parallel()
 
-		memberMap := map[string]database.TeamMember{"alice": alice, "bob": bob}
-		present, away, wfhList := buildPresenceListsWithWFH(memberMap, nil, nil, date)
+		members := []database.TeamMember{alice, bob}
+		present, away, wfhList := buildPresenceListsWithWFH(members, nil, nil, date)
 
 		require.Len(t, present, 2)
 		assert.Equal(t, "Alice", present[0].Name)
@@ -57,10 +57,10 @@ func TestBuildPresenceListsWithWFH(t *testing.T) {
 	t.Run("leave records surface as away", func(t *testing.T) {
 		t.Parallel()
 
-		memberMap := map[string]database.TeamMember{"alice": alice}
+		members := []database.TeamMember{alice}
 		leave := []database.LeaveRecord{{MemberID: "alice"}}
 
-		present, away, wfhList := buildPresenceListsWithWFH(memberMap, leave, nil, date)
+		present, away, wfhList := buildPresenceListsWithWFH(members, leave, nil, date)
 
 		assert.Empty(t, present)
 		require.Len(t, away, 1)
@@ -71,10 +71,10 @@ func TestBuildPresenceListsWithWFH(t *testing.T) {
 	t.Run("explicit WFH request surfaces as wfh", func(t *testing.T) {
 		t.Parallel()
 
-		memberMap := map[string]database.TeamMember{"bob": bob}
-		wfhRequests := []database.WFHRequest{{MemberID: "bob", Date: "2026-05-20"}}
+		members := []database.TeamMember{bob}
+		wfhRequests := []database.WFHRequest{{MemberID: "bob", Date: date, Status: database.WFHStatusApproved}}
 
-		present, away, wfhList := buildPresenceListsWithWFH(memberMap, nil, wfhRequests, date)
+		present, away, wfhList := buildPresenceListsWithWFH(members, nil, wfhRequests, date)
 
 		assert.Empty(t, present)
 		assert.Empty(t, away)
@@ -85,8 +85,8 @@ func TestBuildPresenceListsWithWFH(t *testing.T) {
 	t.Run("recurring WFH on the date surfaces as wfh", func(t *testing.T) {
 		t.Parallel()
 
-		memberMap := map[string]database.TeamMember{"eric": eric}
-		present, away, wfhList := buildPresenceListsWithWFH(memberMap, nil, nil, date)
+		members := []database.TeamMember{eric}
+		present, away, wfhList := buildPresenceListsWithWFH(members, nil, nil, date)
 
 		assert.Empty(t, present)
 		assert.Empty(t, away)
@@ -98,10 +98,10 @@ func TestBuildPresenceListsWithWFH(t *testing.T) {
 		t.Parallel()
 
 		// Eric's recurring WFH is Wednesday; querying for Tuesday must surface him as present.
-		tuesday := time.Date(2026, 5, 19, 0, 0, 0, 0, time.UTC)
-		memberMap := map[string]database.TeamMember{"eric": eric}
+		const tuesday = "2026-05-19"
+		members := []database.TeamMember{eric}
 
-		present, away, wfhList := buildPresenceListsWithWFH(memberMap, nil, nil, tuesday)
+		present, away, wfhList := buildPresenceListsWithWFH(members, nil, nil, tuesday)
 
 		require.Len(t, present, 1)
 		assert.Equal(t, "eric", present[0].ID)
@@ -112,10 +112,10 @@ func TestBuildPresenceListsWithWFH(t *testing.T) {
 	t.Run("leave beats recurring WFH", func(t *testing.T) {
 		t.Parallel()
 
-		memberMap := map[string]database.TeamMember{"frank": frank}
+		members := []database.TeamMember{frank}
 		leave := []database.LeaveRecord{{MemberID: "frank"}}
 
-		present, away, wfhList := buildPresenceListsWithWFH(memberMap, leave, nil, date)
+		present, away, wfhList := buildPresenceListsWithWFH(members, leave, nil, date)
 
 		assert.Empty(t, present)
 		require.Len(t, away, 1)
@@ -126,10 +126,10 @@ func TestBuildPresenceListsWithWFH(t *testing.T) {
 	t.Run("explicit WFH request dedups against recurring WFH", func(t *testing.T) {
 		t.Parallel()
 
-		memberMap := map[string]database.TeamMember{"grace": grace}
-		wfhRequests := []database.WFHRequest{{MemberID: "grace", Date: "2026-05-20"}}
+		members := []database.TeamMember{grace}
+		wfhRequests := []database.WFHRequest{{MemberID: "grace", Date: date, Status: database.WFHStatusApproved}}
 
-		_, _, wfhList := buildPresenceListsWithWFH(memberMap, nil, wfhRequests, date)
+		_, _, wfhList := buildPresenceListsWithWFH(members, nil, wfhRequests, date)
 
 		require.Len(t, wfhList, 1, "recurring WFH must not double-count when an explicit WFH row already exists")
 		assert.Equal(t, "grace", wfhList[0].ID)
@@ -138,10 +138,10 @@ func TestBuildPresenceListsWithWFH(t *testing.T) {
 	t.Run("orphan leave record is ignored", func(t *testing.T) {
 		t.Parallel()
 
-		memberMap := map[string]database.TeamMember{"alice": alice}
-		leave := []database.LeaveRecord{{MemberID: "ghost"}} // not in memberMap
+		members := []database.TeamMember{alice}
+		leave := []database.LeaveRecord{{MemberID: "ghost"}} // not a member
 
-		present, away, wfhList := buildPresenceListsWithWFH(memberMap, leave, nil, date)
+		present, away, wfhList := buildPresenceListsWithWFH(members, leave, nil, date)
 
 		require.Len(t, present, 1)
 		assert.Equal(t, "alice", present[0].ID)
@@ -152,10 +152,10 @@ func TestBuildPresenceListsWithWFH(t *testing.T) {
 	t.Run("orphan WFH request is ignored", func(t *testing.T) {
 		t.Parallel()
 
-		memberMap := map[string]database.TeamMember{"alice": alice}
-		wfhRequests := []database.WFHRequest{{MemberID: "ghost"}}
+		members := []database.TeamMember{alice}
+		wfhRequests := []database.WFHRequest{{MemberID: "ghost", Date: date, Status: database.WFHStatusApproved}}
 
-		present, away, wfhList := buildPresenceListsWithWFH(memberMap, nil, wfhRequests, date)
+		present, away, wfhList := buildPresenceListsWithWFH(members, nil, wfhRequests, date)
 
 		require.Len(t, present, 1)
 		assert.Equal(t, "alice", present[0].ID)
@@ -166,15 +166,13 @@ func TestBuildPresenceListsWithWFH(t *testing.T) {
 	t.Run("mixed scenario sorted across all three lists", func(t *testing.T) {
 		t.Parallel()
 
-		memberMap := map[string]database.TeamMember{
-			"alice": alice, "bob": bob, "carol": carol, "dave": dave, "eric": eric,
-		}
+		members := []database.TeamMember{alice, bob, carol, dave, eric}
 		leave := []database.LeaveRecord{
 			{MemberID: "carol"}, {MemberID: "dave"},
 		}
-		wfhRequests := []database.WFHRequest{{MemberID: "bob"}}
+		wfhRequests := []database.WFHRequest{{MemberID: "bob", Date: date, Status: database.WFHStatusApproved}}
 
-		present, away, wfhList := buildPresenceListsWithWFH(memberMap, leave, wfhRequests, date)
+		present, away, wfhList := buildPresenceListsWithWFH(members, leave, wfhRequests, date)
 
 		require.Len(t, present, 1)
 		assert.Equal(t, "Alice", present[0].Name)

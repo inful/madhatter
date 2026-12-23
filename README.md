@@ -429,7 +429,7 @@ Support, leave, and holiday templates all share one piece of data: the per-day *
 | `TotalActive` | `int` | Number of active team members. |
 | `OnSite` | `[]struct` | Active members not on leave and not WFH. Each entry has `ID`, `Name`, `Email`. |
 | `OnLeave` | `[]struct` | Active members on leave that day. |
-| `WFH` | `[]struct` | Active members with an approved WFH that day, including materialised recurring-WFH rows. |
+| `WFH` | `[]struct` | Active members at home that day: an approved WFH row, or a contractual recurring weekday — even when the row for it has not been materialised yet. |
 | `HATName` | `string` | The on-call (HAT) member's name, or empty. |
 | `HATIsCover` | `bool` | True when the on-call is covering for someone else. |
 | `HATMemberID` | `string` | The on-call member's ID. |
@@ -437,7 +437,7 @@ Support, leave, and holiday templates all share one piece of data: the per-day *
 
 The same fields are available on every event kind because the data structs embed the snapshot. A holiday template that prints "Office closed — 5 people on-site, 2 on leave, 1 WFH" can do so with one template, and the same template can be reused for the support day to show the day's on-site count.
 
-The WFH count includes the recurring-WFH rows the WFH service has materialised. A calendar feed is read-only: it never materialises recurring rows and never runs the seat-cap picker — the WFH scheduler owns both (it settles every 15 minutes), so a feed shows the state as of the last settlement.
+The WFH count follows the one rule the whole app uses: an approved WFH row, or a contractual recurring weekday — unless the member explicitly withdrew or had that day denied. A calendar feed is read-only: it never materialises recurring rows and never runs the seat-cap picker — the WFH scheduler owns both (it settles every 15 minutes).
 
 #### Per-event data fields
 

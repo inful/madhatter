@@ -475,15 +475,21 @@ func BaseURLFromRequest(r *http.Request) string {
 	scheme := schemeFromRequestTLS(r)
 
 	// The forwarded host is the proxy's claim about the host the
-	// client used. It is read as before: a proxy that sets only
-	// X-Forwarded-Host has to keep working.
+	// client used. It is read only when the request carries a proxy
+	// marker (X-Forwarded-For or Forwarded) -- a header only a proxy
+	// in front of the server would add. A client that reaches the
+	// app directly can send X-Forwarded-Host itself, and the URLs
+	// built here carry the member's feed token: the host decides
+	// where that token goes.
 	//
-	// A client that chooses the host gets a URL pointing at its own
-	// chosen origin -- self-inflicted, and no worse. The URLs that
-	// carry the member's feed token are built from the configured
-	// origin instead: see PublicOrigin.
-	if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); forwarded != "" {
-		host = forwarded
+	// The scheme above is read without the marker: a URL's scheme is
+	// a hint, not a decision about where a credential ends up. The
+	// rule lives in internal/auth (HasProxyMarker), the same one the
+	// rate limiter uses to decide whose claim to believe.
+	if auth.HasProxyMarker(r) {
+		if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); forwarded != "" {
+			host = forwarded
+		}
 	}
 
 	// Reverse proxies typically forward the original scheme.

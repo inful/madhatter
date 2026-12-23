@@ -77,6 +77,17 @@ type Worker struct {
 	unmarked map[string]bool
 }
 
+// maxUnmarkedEntries bounds the set of delivered-but-unmarked rows.
+//
+// The set is a safety net, not a ledger: an id in it is what stops a
+// message from being sent a second time. A forgotten id costs one
+// duplicate mail; a set that grows for ever costs the process its
+// memory, and the database that refuses the mark is exactly the
+// database that leaves the rows in it. The set is emptied when it
+// grows past the bound: the messages it remembered may be sent once
+// more, which is the cheaper of the two.
+const maxUnmarkedEntries = 1000
+
 // NewWorker returns a Worker that uses the given DB, channel resolver,
 // and outbox configuration. A nil logger falls back to slog.Default().
 func NewWorker(db *database.DB, resolver channelResolver, cfg OutboxConfig, logger *slog.Logger) *Worker {
@@ -205,9 +216,7 @@ func (w *Worker) dispatch(ctx context.Context, row database.OutboxEntry) {
 // the message is never sent a second time.
 func (w *Worker) markDelivered(ctx context.Context, id string) {
 	if err := w.db.MarkOutboxSent(ctx, id); err != nil {
-		w.mu.Lock()
-		w.unmarked[id] = true
-		w.mu.Unlock()
+		w.rememberUnmarked(id)
 		w.logger.Warn("notify worker: delivered but not marked",
 			slog.String("id", id),
 			slog.String("err", err.Error()))
@@ -216,6 +225,21 @@ func (w *Worker) markDelivered(ctx context.Context, id string) {
 	w.mu.Lock()
 	delete(w.unmarked, id)
 	w.mu.Unlock()
+}
+
+// rememberUnmarked records a delivered row whose bookkeeping failed,
+// so the message is not sent a second time.
+//
+// The set is emptied when it grows past its bound: the messages it
+// remembered may be sent once more, which is the cheaper of the two
+// outcomes.
+func (w *Worker) rememberUnmarked(id string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.unmarked) >= maxUnmarkedEntries {
+		clear(w.unmarked)
+	}
+	w.unmarked[id] = true
 }
 
 // wasDelivered reports whether the row's message already went out.

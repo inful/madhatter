@@ -12,6 +12,7 @@ import (
 
 	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/dates"
+	"github.com/inful/madhatter/internal/notify"
 	sqlite3 "github.com/ncruces/go-sqlite3"
 )
 
@@ -37,7 +38,7 @@ const MaxScheduleRangeDays = 366
 type Engine struct {
 	db             *database.DB
 	holidayChecker HolidayChecker
-	notifier       CoverNotifier
+	notifier       notify.CoverSink
 
 	// walkMu serializes the passes that keep an in-memory rotation
 	// cursor (the batch pass and the reassign pass). Both cursors
@@ -145,27 +146,15 @@ func (w *coverWalk) commit(d time.Time, index int, memberID string) {
 	w.lastMemberID = memberID
 }
 
-// CoverNotifier is the subset of the notify.Notifier interface that
-// the engine needs. The engine fires CoverAssigned after a leave has
-// been processed and covers assigned. nil disables notifications;
-// tests can omit the dependency.
-type CoverNotifier interface {
-	CoverAssigned(ctx context.Context, e CoverEvent)
-}
-
-// CoverEvent is the engine-local mirror of notify.CoverEvent, kept
-// here to avoid an import cycle. The api adapter translates this to
-// the production event in step 13.
-type CoverEvent struct {
-	LeaveID         string
-	LeaveMemberID   string
-	LeaveMemberName string
-	CoverMemberID   string
-	CoverMemberName string
-	StartDate       string
-	EndDate         string
-	ResolvedBy      string
-}
+// The engine fires the production cover event: notify.CoverEvent
+// carries the fields, notify.CoverSink is the one method it needs.
+// nil disables notifications; tests can omit the dependency.
+//
+// The event used to be mirrored here — a field-for-field copy of
+// notify.CoverEvent — and translated by an adapter, because the
+// engine was thought to sit below the notify package. It does not:
+// notify does not depend on the rota, so the mirror bought nothing
+// but a second copy of every field the event grows.
 
 var errMemberNotScheduled = errors.New("member not scheduled for this date")
 
@@ -183,7 +172,7 @@ func (e *Engine) SetHolidayChecker(checker HolidayChecker) {
 
 // SetNotifier wires a notifier that the engine calls after assigning
 // covers. nil disables notifications; tests can omit the dependency.
-func (e *Engine) SetNotifier(n CoverNotifier) {
+func (e *Engine) SetNotifier(n notify.CoverSink) {
 	e.notifier = n
 }
 
@@ -870,7 +859,7 @@ func (e *Engine) fireCover(ctx context.Context, leave *database.LeaveRecord, mem
 		if len(dates) == 0 {
 			continue
 		}
-		e.notifier.CoverAssigned(ctx, CoverEvent{
+		e.notifier.CoverAssigned(ctx, notify.CoverEvent{
 			LeaveID:         leave.ID,
 			LeaveMemberID:   leave.MemberID,
 			LeaveMemberName: leaveName,
@@ -884,7 +873,7 @@ func (e *Engine) fireCover(ctx context.Context, leave *database.LeaveRecord, mem
 }
 
 // memberNameByID looks up a member name in a slice. Returns "" if
-// not found. Used to build CoverEvent payloads without a DB lookup.
+// not found. Used to build the cover event payloads without a DB lookup.
 func memberNameByID(members []database.TeamMember, id string) string {
 	for i := range members {
 		if members[i].ID == id {

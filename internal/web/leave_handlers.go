@@ -326,10 +326,7 @@ func activeMembers(members []database.TeamMember) []database.TeamMember {
 // Extracted from handleLeaveManagement for the same reason as
 // loadLeaveRowsForScope.
 func (h *Handler) enrichLeavesWithNames(_ context.Context, leaves []database.LeaveRecord, members []database.TeamMember) []enrichedLeave {
-	names := make(map[string]string, len(members))
-	for _, m := range members {
-		names[m.ID] = m.Name
-	}
+	names := memberNameMap(members)
 	out := make([]enrichedLeave, 0, len(leaves))
 	for i := range leaves {
 		name := "Unknown"

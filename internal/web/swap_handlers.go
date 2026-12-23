@@ -35,16 +35,11 @@ func (h *Handler) resolveMemberID(ctx context.Context, email string) string {
 // active list alone left those rows nameless — on the requests page,
 // the approval queue and the leave page's pending list.
 func (h *Handler) memberNames(ctx context.Context) map[string]string {
-	names := map[string]string{}
-
 	members, err := h.db.GetAllTeamMembers(ctx)
 	if err != nil {
-		return names
+		return map[string]string{}
 	}
-	for i := range members {
-		names[members[i].ID] = members[i].Name
-	}
-	return names
+	return memberNameMap(members)
 }
 
 // memberName returns the display name for a member id, or "" if the

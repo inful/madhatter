@@ -300,7 +300,7 @@ func (s *Server) setupNotifier(db *database.DB) error {
 	// maintenance service — that is the engine the leave approval
 	// path uses — so the notifier goes there.
 	if s.maintenance != nil {
-		s.maintenance.SetNotifier(rota.NewCoverNotifier(s.notifier))
+		s.maintenance.SetNotifier(s.notifier)
 	}
 	if s.authManager != nil {
 		s.authManager.SetNotifier(s.notifier)

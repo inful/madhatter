@@ -369,7 +369,7 @@ func NewHandler(db *database.DB, authManager *auth.AuthManager, authMiddleware *
 	// The handler resolves its notifier when the event fires, so a
 	// notifier installed after this point (the config constructor
 	// does that) is the one that receives it.
-	h.maintenance.SetNotifier(rota.NewCoverNotifier(h))
+	h.maintenance.SetNotifier(h)
 
 	h.registerRoutes()
 

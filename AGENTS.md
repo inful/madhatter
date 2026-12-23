@@ -8,7 +8,7 @@ This file provides guidance to agents when working with code in this repository.
 
 ## Technology Stack
 
-- **Language**: Go 1.25
+- **Language**: Go 1.26
 - **API Framework**: HUMA v2 with go-chi/chi router
 - **Web Framework**: HTMX (server-side rendering)
 - **Database**: SQLite (github.com/ncruces/go-sqlite3)

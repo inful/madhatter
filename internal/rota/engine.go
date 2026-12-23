@@ -696,29 +696,41 @@ func (e *Engine) notifyCoverChanges(ctx context.Context, active []*database.Leav
 	// notified days are remembered, and each one is told once.
 	notified := map[string]struct{}{}
 	for _, l := range active {
-		gained, lost := coverChanges(before[l.ID], after[l.ID])
-		if len(gained) == 0 && len(lost) == 0 {
+		notifyCoverChangesForLeave(ctx, e, l, members, before[l.ID], after[l.ID], notified)
+	}
+}
+
+// notifyCoverChangesForLeave tells the members whose cover changed in
+// one leave.
+//
+// The notified days are the ones already told about: a day two
+// leaves share is in both leaves' diffs, and the colleague must hear
+// about it once. The set is shared across the leaves of a pass.
+//
+// Both passes that report a changed cover go through here — the batch
+// pass that assigns the covers, and the reassign pass that runs on
+// every deploy. The rule used to live in the batch pass only, so the
+// reassign pass told a colleague twice about a shared day.
+func notifyCoverChangesForLeave(ctx context.Context, e *Engine, l *database.LeaveRecord, members []database.TeamMember, before, after map[string]string, notified map[string]struct{}) {
+	gained, lost := coverChanges(before, after)
+	for memberID, dates := range gained {
+		dates = unseenDays(notified, memberID, dates)
+		if len(dates) == 0 {
 			continue
 		}
-		for memberID, dates := range gained {
-			dates = unseenDays(notified, memberID, dates)
-			if len(dates) == 0 {
-				continue
-			}
-			e.fireCover(ctx, l, members, map[string][]string{memberID: dates}, "")
+		e.fireCover(ctx, l, members, map[string][]string{memberID: dates}, "")
+	}
+	for memberID, dates := range lost {
+		if _, still := gained[memberID]; still {
+			// Still on the rota for this leave: the ordinary
+			// "you are covering" event covers them.
+			continue
 		}
-		for memberID, dates := range lost {
-			if _, still := gained[memberID]; still {
-				// Still on the rota for this leave: the ordinary
-				// "you are covering" event covers them.
-				continue
-			}
-			dates = unseenDays(notified, memberID, dates)
-			if len(dates) == 0 {
-				continue
-			}
-			e.fireCoverMoved(ctx, l, members, memberID, dates)
+		dates = unseenDays(notified, memberID, dates)
+		if len(dates) == 0 {
+			continue
 		}
+		e.fireCoverMoved(ctx, l, members, memberID, dates)
 	}
 }
 

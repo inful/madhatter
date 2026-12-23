@@ -68,7 +68,6 @@ type Querier interface {
 	// the work for no extra information.
 	//
 	CountLeaveProposalsByStatus(ctx context.Context, status string) (int64, error)
-	CountPendingUsers(ctx context.Context) (int64, error)
 	// How many voluntary days each member has used in the period, in one
 	// query. The settlement's priority sort needs this count for every
 	// pending request; asking per member was one query per request.
@@ -100,10 +99,6 @@ type Querier interface {
 	// requester_wfh_request_id); the application enforces it
 	// before calling this query.
 	CreateSwap(ctx context.Context, arg CreateSwapParams) (sql.Result, error)
-	// Inserts a user as pending (is_active = 0). The first-ever
-	// user is bootstrapped via CreateUserAsFirstAdmin instead, which
-	// sets is_active = 1 atomically.
-	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	// Atomically creates a user and makes them admin only if no admins
 	// exist. The first-ever user is bootstrapped active (is_active = 1)
 	// so the operator can log in; every subsequent user is pending
@@ -116,10 +111,6 @@ type Querier interface {
 	// request was rejected.
 	CreateWFHRequest(ctx context.Context, arg CreateWFHRequestParams) (sql.Result, error)
 	DeactivateTeamMember(ctx context.Context, id string) error
-	// Admin-initiated deactivation of an active user. Sets
-	// deactivated_at; the team page can offer reactivate from this
-	// state.
-	DeactivateUser(ctx context.Context, id string) (User, error)
 	// Admin-initiated deactivation that keeps the installation
 	// administrable. The guard ("would another admin be left?") and the
 	// write are the same statement, so SQLite's single writer serializes

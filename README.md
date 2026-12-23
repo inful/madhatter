@@ -50,7 +50,7 @@ A comprehensive support duty management system with automatic scheduling, leave 
 ## Quick Start
 
 ### Prerequisites
-- Go 1.25 or later
+- Go 1.26 or later
 - SQLite3 (included via github.com/ncruces/go-sqlite3)
 
 ### Installation
@@ -123,7 +123,7 @@ form. The end date is inclusive.
 ## Architecture Overview
 
 ### Technology Stack
-- **Language**: Go 1.25
+- **Language**: Go 1.26
 - **API Framework**: HUMA v2 with go-chi/chi router
 - **Web Framework**: HTMX (server-side rendering)
 - **Database**: SQLite (github.com/ncruces/go-sqlite3)
@@ -591,7 +591,7 @@ The full route table is in [`internal/web/routes.go`](internal/web/routes.go) â€
 - `/team/users/{id}/{admin,approve,deny,deactivate,reactivate}` - user approval and role management (the first user becomes admin automatically; subsequent users need approval from an existing admin before they can sign in)
 - `/schedule/generate` - regenerate the schedule
 - `/admin/database/backup`, `/admin/database/restore` - database backup and restore
-- `/calendar/subscriptions`, `/calendar/subscriptions/cleanup` - manage all subscriptions
+- `/calendar/subscriptions`, `/calendar/subscriptions/cleanup` - manage all subscriptions. A subscription nobody polls for 90 days is reaped by the daily cleanup; the cleanup button does the same on demand
 - `/admin/wfh`, `/admin/wfh/{id}/reassign`, `/admin/wfh/{set,clear,settle,purge}` - WFH admin and lifecycle
 - `/admin/dates`, `/admin/dates/{id}`, `/admin/dates/{id}/delete` - the significant dates: the workplace dates people must not miss, added and edited at runtime
 - `/swaps/{id}/delete` - admin-delete a swap
@@ -941,27 +941,15 @@ docker run -d --name madhatter \
   ghcr.io/inful/madhatter:latest
 ```
 
-Building an image from source:
+Building an image from source: use the `Dockerfile` in this repository â€”
+it is the one the release pipeline builds, and it is kept in step with
+it. Copy it rather than writing your own: the base image is pinned by
+digest on purpose ("latest" silently changes the libc and the CA store
+under the binary), and the entry point is the name GoReleaser gives
+the binary.
 
-```dockerfile
-FROM golang:1.26-alpine AS builder
-WORKDIR /app
-COPY . .
-RUN go build -o support-rota
-
-FROM alpine:latest
-# The CA store is what makes the HTTPS calls work at all: the OAuth
-# code exchange, the holiday iCal fetch and SMTP-over-TLS all fail with
-# "certificate signed by unknown authority" without it.
-RUN apk --no-cache add ca-certificates
-COPY --from=builder /app/support-rota /usr/local/bin/
-# The published image runs unprivileged (uid 100, gid 101).
-RUN addgroup -S madhatter && adduser -S madhatter -G madhatter
-USER madhatter
-WORKDIR /home/madhatter
-EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/support-rota", "serve"]
-CMD ["8080"]
+```bash
+docker build -t madhatter:local .
 ```
 
 ### Systemd Service

@@ -64,7 +64,7 @@ func seedAdminAndPendingUser(t *testing.T, db *database.DB, sessionManager *auth
 	})
 	require.NoError(t, err)
 	pendingID = "pending-id-route-audit"
-	_, err = db.GetQueries().CreateUser(ctx, sqlc.CreateUserParams{
+	_, err = db.GetQueries().CreateUserAsFirstAdmin(ctx, sqlc.CreateUserAsFirstAdminParams{
 		ID: pendingID, Email: "pending-route-audit@example.com", Name: "Pending RA",
 		Provider: "fake", ProviderID: pendingID,
 	})

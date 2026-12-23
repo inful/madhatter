@@ -220,6 +220,50 @@ func (q *Queries) GetActiveTeamMembers(ctx context.Context) ([]TeamMember, error
 	return items, nil
 }
 
+const getAllTeamMembers = `-- name: GetAllTeamMembers :many
+SELECT id, name, email, is_active, is_exempt_from_assignment,
+	   recurring_wfh_monday, recurring_wfh_tuesday, recurring_wfh_wednesday,
+	   recurring_wfh_thursday, recurring_wfh_friday, birthdate, created_at
+FROM team_members
+ORDER BY name
+`
+
+func (q *Queries) GetAllTeamMembers(ctx context.Context) ([]TeamMember, error) {
+	rows, err := q.db.QueryContext(ctx, getAllTeamMembers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TeamMember{}
+	for rows.Next() {
+		var i TeamMember
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Email,
+			&i.IsActive,
+			&i.IsExemptFromAssignment,
+			&i.RecurringWfhMonday,
+			&i.RecurringWfhTuesday,
+			&i.RecurringWfhWednesday,
+			&i.RecurringWfhThursday,
+			&i.RecurringWfhFriday,
+			&i.Birthdate,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getMemberByEmail = `-- name: GetMemberByEmail :one
 SELECT id, name, email, is_active, is_exempt_from_assignment,
 	   recurring_wfh_monday, recurring_wfh_tuesday, recurring_wfh_wednesday,

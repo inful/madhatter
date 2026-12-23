@@ -56,6 +56,11 @@ pending(d)   = other members with a pending request covering that day
 The guidance is **advisory**. An admin can approve a request that leaves the day short —
 sometimes that is the right call, and the person deciding is the one who knows the team.
 
+The **range rules** are not advisory. A request whose range they refuse — one that sat in
+the queue while the planning horizon moved — cannot be approved: the Approve button is off
+and the card says why. The approval checks the rules again when it is made, so the queue
+never offers a button that answers with a conflict.
+
 The floor comes from the WFH configuration (`WFH_MIN_ONSITE_PERCENTAGE`,
 `WFH_MIN_ONSITE_ABSOLUTE`), so the leave guidance and the WFH settlement always agree.
 

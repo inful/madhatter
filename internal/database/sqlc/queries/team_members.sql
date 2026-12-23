@@ -10,6 +10,13 @@ FROM team_members
 WHERE is_active = 1
 ORDER BY name;
 
+-- name: GetAllTeamMembers :many
+SELECT id, name, email, is_active, is_exempt_from_assignment,
+	   recurring_wfh_monday, recurring_wfh_tuesday, recurring_wfh_wednesday,
+	   recurring_wfh_thursday, recurring_wfh_friday, birthdate, created_at
+FROM team_members
+ORDER BY name;
+
 -- name: GetMemberByEmail :one
 SELECT id, name, email, is_active, is_exempt_from_assignment,
 	   recurring_wfh_monday, recurring_wfh_tuesday, recurring_wfh_wednesday,

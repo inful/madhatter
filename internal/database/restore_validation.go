@@ -159,10 +159,15 @@ func validateMigrationCompatibility(ctx context.Context, liveDB *sql.DB, candida
 		if err := MigrateToVersion(candidateDB, liveVersion); err != nil {
 			return fmt.Errorf("failed to migrate uploaded backup from %d to %d: %w", candidateVersion, liveVersion, err)
 		}
+	}
 
-		if err := validateSchemaParity(ctx, liveDB, candidateDB); err != nil {
-			return err
-		}
+	// The schema is compared every time, not only when the backup was
+	// older. A backup of the same version with a different table set
+	// passed the check — the operator was told "Validation succeeded" —
+	// and then the copy left the tables the backup did not have with
+	// their rows: half a restored database, with no error.
+	if err := validateSchemaParity(ctx, liveDB, candidateDB); err != nil {
+		return err
 	}
 
 	return nil
@@ -183,7 +188,49 @@ func validateSchemaParity(ctx context.Context, liveDB *sql.DB, candidateDB *sql.
 		return fmt.Errorf("schema mismatch after migration: uploaded tables=%v current tables=%v", candidateTables, liveTables)
 	}
 
+	// The columns too. The copy writes "INSERT INTO table SELECT *",
+	// so a table with a different shape passed the name check and
+	// failed at the copy — after the operator was told the validation
+	// succeeded.
+	for _, table := range liveTables {
+		liveColumns, err := listTableColumns(ctx, liveDB, table)
+		if err != nil {
+			return fmt.Errorf("failed to read the columns of %s: %w", table, err)
+		}
+		candidateColumns, err := listTableColumns(ctx, candidateDB, table)
+		if err != nil {
+			return fmt.Errorf("failed to read the uploaded columns of %s: %w", table, err)
+		}
+		if !slices.Equal(liveColumns, candidateColumns) {
+			return fmt.Errorf("schema mismatch on %s: uploaded columns=%v current columns=%v",
+				table, candidateColumns, liveColumns)
+		}
+	}
+
 	return nil
+}
+
+// columnCountCapacity is how many columns the capacity guess holds:
+// the widest table in the schema has a handful.
+const columnCountCapacity = 16
+
+// listTableColumns returns the column names of a table, in order.
+func listTableColumns(ctx context.Context, db *sql.DB, table string) ([]string, error) {
+	rows, err := db.QueryContext(ctx, "SELECT name FROM pragma_table_info(?) ORDER BY cid", table)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	columns := make([]string, 0, columnCountCapacity)
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		columns = append(columns, name)
+	}
+	return columns, rows.Err()
 }
 
 func listUserTables(ctx context.Context, db *sql.DB) ([]string, error) {

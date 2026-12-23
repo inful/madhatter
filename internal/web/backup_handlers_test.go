@@ -126,6 +126,9 @@ func TestHandleDatabaseRestore_PostAdmin_ValidBackup(t *testing.T) {
 
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
+	// The CSRF token travels in the form: the handler reads the body
+	// and checks the token itself.
+	require.NoError(t, writer.WriteField(csrfFormField, "test-csrf-token"))
 	part, err := writer.CreateFormFile("backup_file", "backup.db")
 	require.NoError(t, err)
 	_, err = part.Write(backupBytes)
@@ -134,6 +137,15 @@ func TestHandleDatabaseRestore_PostAdmin_ValidBackup(t *testing.T) {
 
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/admin/database/restore", body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
+	// The handler reads the body and checks the CSRF token itself: the
+	// middleware runs before the route's admin check, and reading the
+	// body there would parse 50 MB for an anonymous request.
+	req.AddCookie(&http.Cookie{ //nolint:gosec // G124 false positive: a test cookie with the security attributes
+		Name:     csrfCookieName,
+		Value:    "test-csrf-token",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
 	req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, &sqlc.GetSessionByTokenRow{
 		Email:   "admin@example.com",
 		Name:    "Admin",
@@ -157,6 +169,9 @@ func TestHandleDatabaseRestore_PostAdmin_InvalidBackup(t *testing.T) {
 
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
+	// The CSRF token travels in the form: the handler reads the body
+	// and checks the token itself.
+	require.NoError(t, writer.WriteField(csrfFormField, "test-csrf-token"))
 	part, err := writer.CreateFormFile("backup_file", "bad.db")
 	require.NoError(t, err)
 	_, err = part.Write([]byte("invalid-file"))
@@ -165,6 +180,15 @@ func TestHandleDatabaseRestore_PostAdmin_InvalidBackup(t *testing.T) {
 
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/admin/database/restore", body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
+	// The handler reads the body and checks the CSRF token itself: the
+	// middleware runs before the route's admin check, and reading the
+	// body there would parse 50 MB for an anonymous request.
+	req.AddCookie(&http.Cookie{ //nolint:gosec // G124 false positive: a test cookie with the security attributes
+		Name:     csrfCookieName,
+		Value:    "test-csrf-token",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
 	req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, &sqlc.GetSessionByTokenRow{
 		Email:   "admin@example.com",
 		Name:    "Admin",
@@ -201,6 +225,9 @@ func TestHandleDatabaseRestore_PostAdmin_ApplyIsRefused(t *testing.T) {
 
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
+	// The CSRF token travels in the form: the handler reads the body
+	// and checks the token itself.
+	require.NoError(t, writer.WriteField(csrfFormField, "test-csrf-token"))
 	part, err := writer.CreateFormFile("backup_file", "backup.db")
 	require.NoError(t, err)
 	_, err = part.Write(backupBytes)
@@ -210,6 +237,15 @@ func TestHandleDatabaseRestore_PostAdmin_ApplyIsRefused(t *testing.T) {
 
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/admin/database/restore", body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
+	// The handler reads the body and checks the CSRF token itself: the
+	// middleware runs before the route's admin check, and reading the
+	// body there would parse 50 MB for an anonymous request.
+	req.AddCookie(&http.Cookie{ //nolint:gosec // G124 false positive: a test cookie with the security attributes
+		Name:     csrfCookieName,
+		Value:    "test-csrf-token",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
 	req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, &sqlc.GetSessionByTokenRow{
 		Email:   "admin@example.com",
 		Name:    "Admin",

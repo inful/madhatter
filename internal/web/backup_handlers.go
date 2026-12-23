@@ -88,6 +88,15 @@ func (h *Handler) handleDatabaseRestorePost(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// The CSRF token is checked here rather than in the middleware:
+	// the middleware runs before this route's admin check, and reading
+	// the body there would parse up to 50 MB for a request that is not
+	// even authenticated yet.
+	if !csrfTokenValid(r) {
+		httpError(w, r, http.StatusForbidden, "CSRF token mismatch.", nil)
+		return
+	}
+
 	if mode := r.FormValue("mode"); mode == "apply" {
 		h.renderDatabaseRestore(w, r,
 			"Applying a restore is a command-line operation: stop the server and run "+

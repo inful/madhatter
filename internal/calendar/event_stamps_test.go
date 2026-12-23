@@ -94,7 +94,7 @@ func buildSignificantDateCalendar(t *testing.T, days ...string) string {
 	for _, day := range days {
 		date, err := time.Parse("2006-01-02", day)
 		require.NoError(t, err)
-		require.NoError(t, generator.AddSignificantDate("Leave deadline", "Propose your leave by then", date))
+		require.NoError(t, generator.AddSignificantDate("item-1", "Leave deadline", "Propose your leave by then", date))
 	}
 	icalStr, err := generator.Serialize()
 	require.NoError(t, err)

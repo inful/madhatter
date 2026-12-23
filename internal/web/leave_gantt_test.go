@@ -38,7 +38,7 @@ func TestLeaveGantt_ShowsRequestsAndCoverage(t *testing.T) {
 	require.NoError(t, err)
 
 	// Act
-	gantt, err := h.buildLeaveGantt(ctx, requests, "request-", ganttZoomWeek)
+	gantt, err := h.buildLeaveGantt(ctx, requests, ganttZoomWeek)
 	require.NoError(t, err)
 
 	// Assert — the request is a bar on Alice's lane, and it points at
@@ -79,7 +79,7 @@ func TestLeaveGantt_FloorIgnoresPermanentlyRemoteMembers(t *testing.T) {
 	require.NoError(t, db.SetTeamMemberPermanentWFH(ctx, remoteTwo))
 
 	// Act
-	gantt, err := h.buildLeaveGantt(ctx, nil, "request-", ganttZoomWeek)
+	gantt, err := h.buildLeaveGantt(ctx, nil, ganttZoomWeek)
 	require.NoError(t, err)
 
 	// Assert — the pool's floor (8 eligible members), not the
@@ -199,7 +199,7 @@ func ganttRendered(t *testing.T, target string, zoom ganttZoom, serve func(*Hand
 	aliceID := addGuidanceMember(t, db, "Alice")
 	createTestProposal(t, db, aliceID, "2027-03-01", "2027-03-02")
 
-	gantt, err := h.buildLeaveGantt(ctx, nil, "request-", zoom)
+	gantt, err := h.buildLeaveGantt(ctx, nil, zoom)
 	require.NoError(t, err)
 
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, target, nil)

@@ -223,3 +223,29 @@ func TestRunMigrateStatus_BadPath(t *testing.T) {
 	assert.Contains(t, err.Error(), bogusPath,
 		"error should include the path for operator triage")
 }
+
+// TestMigrateStatus_MissingDatabasePath_ReportsAFreshDatabase pins
+// that the status command works on a deployment whose database file
+// is not there yet.
+//
+// The app refuses a DATABASE_PATH that names a file that does not
+// exist — it must not create an empty database at a named path — but
+// this command never writes, and the documented deployment points at
+// /data/support_rota.db. The operator was met with an error instead
+// of the report.
+func TestMigrateStatus_MissingDatabasePath_ReportsAFreshDatabase(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "not-created-yet.db")
+	t.Setenv("DATABASE_PATH", missing)
+
+	dbFile := dbPathForInspection()
+	assert.Equal(t, missing, dbFile, "the command inspects the file the app opens")
+
+	report, err := runMigrateStatus(context.Background(), dbFile)
+	require.NoError(t, err, "a database that is not there yet is a fresh one")
+	assert.Contains(t, report, "Applied version: 0")
+	assert.Contains(t, report, "Pending:         ")
+
+	_, statErr := os.Stat(missing)
+	assert.True(t, os.IsNotExist(statErr),
+		"the command must not create the database file")
+}

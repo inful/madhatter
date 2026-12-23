@@ -79,6 +79,9 @@ type Server struct {
 	notifier         *notify.ChannelNotifier
 	notifyWorker     *notify.Worker
 	tokenRateLimit   *ratelimit.Limiter
+
+	// The calendar feeds' bucket, shared with the web handler.
+	feedLimiter *ratelimit.Limiter
 	//nolint:containedctx // Context is used for graceful shutdown
 	cleanupCtx    context.Context
 	cleanupCancel context.CancelFunc
@@ -205,6 +208,12 @@ func NewServer(db *database.DB, development bool) (*Server, error) {
 	// SetTokenRateLimiter.
 	s.tokenRateLimit = ratelimit.New(defaultTokenRatePerIP, defaultTokenRateRefill)
 
+	// One bucket per subscription token for the public calendar
+	// feeds. The API feed and the web feeds share it: a subscriber
+	// that polls both used to have two allowances, so the work the
+	// limit exists to bound could be done twice as fast.
+	s.feedLimiter = ratelimit.New(apiFeedRateBurst, apiFeedRatePerSecond)
+
 	// Register all operations
 	s.registerOperations(development)
 	if err := s.registerWebRoutes(development); err != nil {
@@ -321,20 +330,6 @@ func (s *Server) setupSessionCleanup(ctx context.Context) {
 // pass wrote last.
 func (s *Server) newScheduleMaintenance() *rota.ScheduleMaintenance {
 	return s.maintenance
-}
-
-// HolidayChecker returns the server's holiday checker, or nil when
-// no holiday service could be initialized. The startup cover
-// reassignment runs before the first request is served and must
-// use the same holiday set as the live server: with a different
-// (or empty) holiday set the working-day counts that drive the
-// rotation differ, and the hook rewrites covers the server would
-// not have.
-func (s *Server) HolidayChecker() func(time.Time) bool {
-	if s.holidayService == nil {
-		return nil
-	}
-	return s.holidayService.ShouldSkipDate
 }
 
 // startLeaveCleanup starts a background goroutine that deletes expired leave records daily.
@@ -620,6 +615,19 @@ func (s *Server) handleRefreshHolidays(ctx context.Context, input *struct{}) (*R
 
 // API Token Input/Output Types
 
+// ReassignCovers runs the cover reassignment over every leave.
+//
+// The startup hook calls this: the server's own maintenance service
+// owns the holiday checker and the notifier, so a colleague it puts
+// on duty is told. A service built outside the server has no
+// notifier, and the pass would put people on duty in silence.
+func (s *Server) ReassignCovers(ctx context.Context) (rota.ReassignResult, error) {
+	if s.maintenance == nil {
+		return rota.ReassignResult{}, errors.New("no maintenance service")
+	}
+	return s.maintenance.ReassignCovers(ctx)
+}
+
 type GenerateAPITokenInput struct {
 	Body struct {
 		Name       string `json:"name" minLength:"1"`
@@ -812,10 +820,15 @@ func (s *Server) handleRevokeAPIToken(ctx context.Context, input *RevokeAPIToken
 		return nil, err
 	}
 
-	// Verify token belongs to user
+	// Verify token belongs to user. A token that is not there is a
+	// 404; a broken database is not — the caller would conclude the
+	// token was revoked and stop using it.
 	token, err := s.db.GetQueries().GetAPITokenByID(ctx, input.Path.ID)
 	if err != nil {
-		return nil, huma.Error404NotFound("Token not found")
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, huma.Error404NotFound("Token not found")
+		}
+		return nil, internalError(ctx, "Failed to look up the API token", err)
 	}
 
 	if token.UserID != userSession.UserID {

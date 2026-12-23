@@ -168,7 +168,12 @@ type SupportCalendarOptions struct {
 // CalendarSignificantDate is one significant date inside a feed's
 // window: the title and description the operator wrote, and the day
 // it falls on.
+//
+// ID is the configured item's id. It reaches the event's UID, so two
+// items with the same text on the same day are two events and not
+// one — a calendar client keeps one event per UID.
 type CalendarSignificantDate struct {
+	ID          string
 	Title       string
 	Description string
 	Date        string // "2006-01-02"
@@ -718,6 +723,18 @@ func (g *ICalGenerator) AddWFHEventWithSnapshot(memberName string, date time.Tim
 // the name cannot forge a new ICS line. The control-character
 // check at the form layer catches the obvious cases; this is
 // the defense-in-depth at the calendar layer.
+// isLeapYear reports whether the year is a leap year: every fourth
+// year, except the centuries, unless they are divisible by 400.
+func isLeapYear(year int) bool {
+	if year%400 == 0 {
+		return true
+	}
+	if year%100 == 0 {
+		return false
+	}
+	return year%4 == 0
+}
+
 func (g *ICalGenerator) AddBirthday(memberName string, birthDate time.Time) error {
 	// Build the canonical MM-DD anchor in the subscription
 	// window's year. Today (or the feed's "now") is the right
@@ -728,6 +745,13 @@ func (g *ICalGenerator) AddBirthday(memberName string, birthDate time.Time) erro
 	// DTSTART.
 	now := time.Now().UTC()
 	anchor := time.Date(now.Year(), birthDate.Month(), birthDate.Day(), 0, 0, 0, 0, time.UTC)
+	// A 29 February birthday has no 29 February in three years out of
+	// four, and Go's time.Date would move it to 1 March. The database
+	// collapses it to 28 February, so the dashboard and the feed
+	// agreed; now they do again.
+	if birthDate.Month() == time.February && birthDate.Day() == 29 && !isLeapYear(now.Year()) {
+		anchor = time.Date(now.Year(), time.February, 28, 0, 0, 0, 0, time.UTC)
+	}
 
 	event := g.calendar.AddEvent(fmt.Sprintf(
 		"birthday-%s-%02d-%02d",
@@ -874,15 +898,19 @@ func significantDateKey(title, description string) string {
 //
 // The event is confirmed but transparent: the day is real, and it
 // does not make the day busy.
-func (g *ICalGenerator) AddSignificantDate(title, description string, date time.Time) error {
-	// The UID names the date and the event's own content, not its
-	// position in the feed: the position changed every time the
-	// window slid, and a client that keys on the UID saw a delete and
-	// a re-add of every significant date — a duplicate event and a
-	// duplicate notification. Two dates on the same day still get
-	// distinct UIDs, because their content differs.
-	event := g.calendar.AddEvent(fmt.Sprintf("significant-%d-%s",
-		date.Unix(), significantDateKey(title, description)))
+func (g *ICalGenerator) AddSignificantDate(id, title, description string, date time.Time) error {
+	// The UID names the item, the date and the event's own content,
+	// not its position in the feed: the position changed every time
+	// the window slid, and a client that keys on the UID saw a delete
+	// and a re-add of every significant date — a duplicate event and a
+	// duplicate notification.
+	//
+	// The item's id is in there: two items with the same title and
+	// description on the same day are two dates the operator must not
+	// miss, and without the id they shared a UID — a calendar client
+	// keeps one event per UID, so one of them was lost from the feed.
+	event := g.calendar.AddEvent(fmt.Sprintf("significant-%s-%d-%s",
+		sanitizeICalText(id), date.Unix(), significantDateKey(title, description)))
 
 	// All-day event on the day the date falls on. End date is
 	// exclusive in iCalendar, so add 24h.
@@ -908,7 +936,7 @@ func addSignificantDateEvents(g *ICalGenerator, dates []CalendarSignificantDate)
 		if err != nil {
 			return fmt.Errorf("parse significant date %q: %w", dates[i].Date, err)
 		}
-		if err := g.AddSignificantDate(dates[i].Title, dates[i].Description, date); err != nil {
+		if err := g.AddSignificantDate(dates[i].ID, dates[i].Title, dates[i].Description, date); err != nil {
 			return fmt.Errorf("failed to add significant date: %w", err)
 		}
 	}

@@ -49,6 +49,20 @@ const (
 // honoring it, and the application then opened an empty database
 // under that name. The team looked gone; the data was in
 // support_rota.db all along, one filename away.
+// dbPathForInspection resolves the database path for a command that
+// only reads it.
+//
+// dbPath() refuses a DATABASE_PATH that names a file that is not
+// there: the app must not create an empty database at a named path,
+// because an empty rota looks exactly like data loss. A command that
+// never writes can report on a database that is not there yet.
+func dbPathForInspection() string {
+	if p := strings.TrimSpace(os.Getenv("DATABASE_PATH")); p != "" {
+		return p
+	}
+	return supportRotaDBPath
+}
+
 func dbPath() (string, error) {
 	p := strings.TrimSpace(os.Getenv("DATABASE_PATH"))
 	if p == "" {
@@ -382,7 +396,7 @@ func serveCommand(ctx context.Context, db *database.DB) {
 	}
 
 	if CLI.Serve.ReassignCovers {
-		runCoverReassignment(ctx, db, server.HolidayChecker())
+		runCoverReassignment(ctx, server)
 	}
 
 	log.Printf("Starting server on port %s\n", CLI.Serve.Port)
@@ -661,13 +675,14 @@ func reassignCoversCommand(ctx context.Context, db *database.DB) {
 // will self-heal into the new output before the server accepts its
 // first request. An error is logged and startup continues.
 //
-// The holiday checker comes from the live server: the hook must
-// resolve the same working days the server does, or it would
-// rewrite covers the server would not have.
-func runCoverReassignment(ctx context.Context, db *database.DB, holidayChecker func(time.Time) bool) {
-	maintenance := buildMaintenance(db, holidayChecker)
-
-	result, err := maintenance.ReassignCovers(ctx)
+// The pass runs on the server's own maintenance service: it owns the
+// holiday checker — the hook must resolve the same working days the
+// server does, or it would rewrite covers the server would not have
+// — and the notifier, so a colleague the pass puts on duty is told. A
+// service built outside the server has no notifier, and the pass
+// would put people on duty in silence.
+func runCoverReassignment(ctx context.Context, server *api.Server) {
+	result, err := server.ReassignCovers(ctx)
 	if err != nil {
 		log.Printf("Cover reassignment error (continuing with on-disk data): %v\n", err)
 		return

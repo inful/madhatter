@@ -181,8 +181,11 @@ func TestGenerateICalForTokenWithOptions_WorkingDateHasNoOfficeClosedEvent(t *te
 	token, err := db.CreateCalendarSubscription(ctx, aliceID)
 	require.NoError(t, err)
 
+	// The two days must be different: a fixed offset from today lands
+	// on the same weekday twice a week, and the holiday store keeps one
+	// entry per date — the test then read the wrong holiday.
 	working := nextWeekday(time.Now().UTC().AddDate(0, 0, 3))
-	closed := nextWeekday(time.Now().UTC().AddDate(0, 0, 4))
+	closed := nextWeekday(working.AddDate(0, 0, 1))
 
 	store := holiday.NewStore()
 	store.UpdateFeed("https://national", []holiday.Holiday{

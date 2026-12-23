@@ -222,17 +222,22 @@ func (h *Handler) handleLeaveManagement(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Get all team members for the member-name lookup. The template
-	// uses the list for the edit modal (admin only). A failure here
-	// must not reach the page: every leave row would read "Unknown"
-	// and the page would look normal.
-	members, err := h.db.GetActiveTeamMembers(ctx)
+	// Every team member, for the member-name lookup. The template
+	// uses the list for the edit modal (admin only) — the active
+	// ones, since a colleague who has left is not someone a leave can
+	// be moved to. A failure here must not reach the page: every
+	// leave row would read "Unknown" and the page would look normal.
+	//
+	// The names come from the whole list, not the active one: a leave
+	// belonging to a colleague who has since been deactivated read
+	// "Unknown", because the active list does not carry them.
+	allMembers, err := h.db.GetAllTeamMembers(ctx)
 	if err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}
-	data["Members"] = members
-	data["Leaves"] = h.enrichLeavesWithNames(ctx, leaves, members)
+	data["Members"] = activeMembers(allMembers)
+	data["Leaves"] = h.enrichLeavesWithNames(ctx, leaves, allMembers)
 
 	// The pending leave requests the caller may see: their own, or
 	// everyone's for an admin.
@@ -303,6 +308,17 @@ func (h *Handler) loadLeaveRowsForScope(ctx context.Context, scopeMemberID strin
 	// leave row in the table and dropped the ones that were not the
 	// caller's, so a member's own page read the whole history.
 	return h.db.GetLeaveRecordsByMember(ctx, scopeMemberID)
+}
+
+// activeMembers returns the members who are still in the team.
+func activeMembers(members []database.TeamMember) []database.TeamMember {
+	out := make([]database.TeamMember, 0, len(members))
+	for _, m := range members {
+		if m.IsActive {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // enrichLeavesWithNames joins the leave rows with their member

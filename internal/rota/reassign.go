@@ -134,7 +134,16 @@ func (sm *ScheduleMaintenance) ReassignCovers(ctx context.Context) (ReassignResu
 		// snapshots are two range queries per leave, and the pass
 		// walks every leave ever filed at every deploy.
 		if IsLeaveActive(l.Status) {
-			beforeCovers[l.ID] = snapshotCoversForLeaves(ctx, sm.db, []database.LeaveRecord{*l})[l.ID]
+			snapshot, snapErr := snapshotCoversForLeaves(ctx, sm.db, []database.LeaveRecord{*l})
+			if snapErr != nil {
+				// The leave is skipped: without its covers the pass
+				// cannot tell what changed, and guessing would tell
+				// the whole team their duty moved.
+				result.Failures = append(result.Failures, l.ID)
+				failed[l.ID] = true
+				continue
+			}
+			beforeCovers[l.ID] = snapshot[l.ID]
 		}
 		if err := sm.reassignHandleLeaveChange(ctx, l); err != nil {
 			// Continue past per-leave failures: one broken row must
@@ -176,7 +185,11 @@ func (sm *ScheduleMaintenance) reportCoverChanges(ctx context.Context, leaves []
 			// it did could have moved a cover.
 			continue
 		}
-		after := snapshotCoversForLeaves(ctx, sm.db, []database.LeaveRecord{*l})[l.ID]
+		snapshot, snapErr := snapshotCoversForLeaves(ctx, sm.db, []database.LeaveRecord{*l})
+		if snapErr != nil {
+			continue
+		}
+		after := snapshot[l.ID]
 		if sameCoverSet(before, after) {
 			continue
 		}
@@ -214,8 +227,15 @@ func (sm *ScheduleMaintenance) notifyCoverChanges(ctx context.Context, l *databa
 // ReassignCovers ran", but it is not consulted by the algorithm
 // itself.
 func (sm *ScheduleMaintenance) reassignHandleLeaveChange(ctx context.Context, l *database.LeaveRecord) error {
-	if err := sm.reconcileCoversForDateRange(ctx, l.StartDate, l.EndDate); err != nil {
-		return err
+	// A completed leave keeps its covers: the reconciler judges a
+	// cover stale when the leaver is no longer away, and a finished
+	// absence is still an absence. Reconciling it is two range
+	// queries and a delete scan for nothing, and the pass runs over
+	// every leave ever filed at every deploy.
+	if l.Status != database.LeaveStatusCompleted {
+		if err := sm.reconcileCoversForDateRange(ctx, l.StartDate, l.EndDate); err != nil {
+			return err
+		}
 	}
 	return sm.engine.AssignCoversForLeaveWithReassignAnchor(ctx, l.ID)
 }
@@ -237,10 +257,10 @@ func (sm *ScheduleMaintenance) reassignHandleLeaveChange(ctx context.Context, l 
 //
 // The map is keyed by leave id, and each leave's own dates hold its
 // own covers: a cover on a day two leaves share is counted for both.
-func snapshotCoversForLeaves(ctx context.Context, db *database.DB, leaves []database.LeaveRecord) map[string]map[string]string {
+func snapshotCoversForLeaves(ctx context.Context, db *database.DB, leaves []database.LeaveRecord) (map[string]map[string]string, error) {
 	out := make(map[string]map[string]string, len(leaves))
 	if len(leaves) == 0 {
-		return out
+		return out, nil
 	}
 
 	// The span of all the leaves: the earliest start to the latest
@@ -261,12 +281,12 @@ func snapshotCoversForLeaves(ctx context.Context, db *database.DB, leaves []data
 		to.Format("2006-01-02"),
 	)
 	if err != nil {
-		// The caller treats a failed snapshot as "everything changed",
-		// so the notifications are the safe answer.
-		for i := range leaves {
-			out[leaves[i].ID] = map[string]string{}
-		}
-		return out
+		// The error goes to the caller. A failed snapshot used to
+		// come back as an empty set, which the caller read as
+		// "everything changed": every leave looked changed and every
+		// cover member was told their duty had moved — for days they
+		// still hold.
+		return nil, fmt.Errorf("snapshot covers: %w", err)
 	}
 
 	// The cover of each date, once.
@@ -280,7 +300,7 @@ func snapshotCoversForLeaves(ctx context.Context, db *database.DB, leaves []data
 	for i := range leaves {
 		out[leaves[i].ID] = coversForLeave(leaves[i], coverByDate)
 	}
-	return out
+	return out, nil
 }
 
 // coversForLeave returns the cover of each day the leave covers.

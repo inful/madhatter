@@ -167,6 +167,7 @@ func CalendarDates(occurrences []Occurrence) []calendar.CalendarSignificantDate 
 	out := make([]calendar.CalendarSignificantDate, 0, len(occurrences))
 	for i := range occurrences {
 		out = append(out, calendar.CalendarSignificantDate{
+			ID:          occurrences[i].ID,
 			Title:       occurrences[i].Title,
 			Description: occurrences[i].Description,
 			Date:        occurrences[i].Date,

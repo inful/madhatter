@@ -20,7 +20,7 @@ func TestICalGenerator_AddSignificantDate(t *testing.T) {
 	generator := NewICalGenerator()
 
 	date := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, generator.AddSignificantDate("Leave deadline for January", "Ask before the 15th", date))
+	require.NoError(t, generator.AddSignificantDate("item-1", "Leave deadline for January", "Ask before the 15th", date))
 
 	icalStr, err := generator.Serialize()
 	require.NoError(t, err)
@@ -41,7 +41,7 @@ func TestICalGenerator_AddSignificantDate_SanitisesTitle(t *testing.T) {
 	generator := NewICalGenerator()
 
 	date := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, generator.AddSignificantDate("Deadline\r\nSUMMARY:forged", "Desc", date))
+	require.NoError(t, generator.AddSignificantDate("item-1", "Deadline\r\nSUMMARY:forged", "Desc", date))
 
 	icalStr, err := generator.Serialize()
 	require.NoError(t, err)

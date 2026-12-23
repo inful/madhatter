@@ -89,17 +89,16 @@ func (h *Handler) registerRoutes() {
 	// arrives from the proxy's address, so a per-IP limit would be one
 	// shared bucket that any single poller could drain for the whole
 	// team. Per-token bounds each subscriber to itself.
-	feedLimiter := ratelimit.New(calendarFeedRateBurst, calendarFeedRatePerSecond)
 	feedKey := func(r *http.Request) string {
 		return feedTokenFromPath(r.URL.Path)
 	}
-	h.router.With(ratelimit.MiddlewareFactoryWithKey(feedLimiter, feedKey)).
+	h.router.With(h.feedRateLimit(feedKey)).
 		HandleFunc("/calendar/{token}/ics", h.handleCalendarICS)
-	h.router.With(ratelimit.MiddlewareFactoryWithKey(feedLimiter, feedKey)).
+	h.router.With(h.feedRateLimit(feedKey)).
 		HandleFunc("/calendar/{token}/team.ics", h.handleTeamCalendarICS)
-	h.router.With(ratelimit.MiddlewareFactoryWithKey(feedLimiter, feedKey)).
+	h.router.With(h.feedRateLimit(feedKey)).
 		HandleFunc("/calendar/{token}/meetings.ics", h.handleMeetingsCalendarICS)
-	h.router.With(ratelimit.MiddlewareFactoryWithKey(feedLimiter, feedKey)).
+	h.router.With(h.feedRateLimit(feedKey)).
 		HandleFunc("/calendar/{token}/meetings/{date}.html", h.handleMeetingsDayHTML)
 	h.router.With(h.safeAuthMiddleware, pendingLeaveCountMiddleware(h.db)).HandleFunc("/help", h.handleHelp)
 
@@ -340,6 +339,21 @@ const (
 	browserErrorRateBurst     = 10
 	browserErrorRatePerSecond = 10.0 / 60.0
 )
+
+// feedRateLimit rate limits a calendar feed request on the handler's
+// bucket.
+//
+// The bucket is read per request: the routes are registered when the
+// handler is built, and the server installs its own bucket after
+// that — the web feeds and the API feed must share one allowance per
+// subscription token.
+func (h *Handler) feedRateLimit(keyFunc func(*http.Request) string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ratelimit.MiddlewareWithKey(h.feedLimiter, keyFunc, next).ServeHTTP(w, r)
+		})
+	}
+}
 
 // feedTokenFromPath returns the subscription token segment of a
 // calendar feed path ("/calendar/<token>/..."), or the whole path when

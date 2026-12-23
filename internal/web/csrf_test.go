@@ -61,7 +61,7 @@ func TestCSRF_PostWithoutToken_Rejected(t *testing.T) {
 	// in the rejection body.
 	assert.Equal(t, http.StatusForbidden, rec.Code,
 		"a POST without csrf_token must be rejected")
-	assert.Equal(t, "CSRF token missing.\n", rec.Body.String(),
+	assert.Equal(t, "CSRF token missing or mismatched.\n", rec.Body.String(),
 		"the body must be the generic CSRF rejection (not the handler's success body)")
 }
 

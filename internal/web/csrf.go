@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/inful/madhatter/internal/auth"
 )
@@ -237,6 +238,18 @@ func csrfMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
+		// The restore's body is read by its own handler, after the
+		// admin check. Reading it here would parse up to 50 MB for a
+		// request that is not even authenticated yet: the router's
+		// middleware runs before the route group's, so an anonymous
+		// POST could make the server hold 32 MB in memory and the rest
+		// in a temp file before it was refused. The handler checks the
+		// token itself.
+		if r.URL.Path == databaseRestorePath {
+			next.ServeHTTP(w, r)
+			return
+		}
+
 		// Read the token from the form body. r.FormValue
 		// parses application/x-www-form-urlencoded and
 		// multipart/form-data; JSON bodies are out of
@@ -244,18 +257,10 @@ func csrfMiddleware(next http.Handler) http.Handler {
 		//
 		// The size limit belongs here: this is where the body is
 		// read, so a handler's own MaxBytesReader comes too late —
-		// the body has already been consumed. Forms are small; the
-		// one multipart upload in the app (the database restore)
-		// has its own, larger limit.
+		// the body has already been consumed. Forms are small.
 		r.Body = http.MaxBytesReader(w, r.Body, requestBodyLimit(r))
-		formToken := r.FormValue(csrfFormField)
-		cookieToken, _ := r.Cookie(csrfCookieName)
-		if formToken == "" || cookieToken == nil || cookieToken.Value == "" {
-			httpError(w, r, http.StatusForbidden, "CSRF token missing.", nil)
-			return
-		}
-		if !csrfTokensMatch(cookieToken.Value, formToken) {
-			httpError(w, r, http.StatusForbidden, "CSRF token mismatch.", nil)
+		if !csrfTokenValid(r) {
+			httpError(w, r, http.StatusForbidden, "CSRF token missing or mismatched.", nil)
 			return
 		}
 
@@ -268,17 +273,27 @@ func csrfMiddleware(next http.Handler) http.Handler {
 // own, larger limit.
 const maxFormBytes = 1 << 20
 
+// csrfTokenValid reports whether the request carries the CSRF token
+// that matches its cookie.
+//
+// The middleware checks this for every mutating request it reads the
+// body of. The restore's body is read by its own handler, after the
+// admin check, so the handler checks the token itself.
+func csrfTokenValid(r *http.Request) bool {
+	formToken := strings.TrimSpace(r.FormValue(csrfFormField))
+	cookieToken, _ := r.Cookie(csrfCookieName)
+	if formToken == "" || cookieToken == nil || cookieToken.Value == "" {
+		return false
+	}
+	return csrfTokensMatch(cookieToken.Value, formToken)
+}
+
 // requestBodyLimit returns the largest body the request may carry.
 //
-// A form is small. The one upload — the database restore — has its
-// own, larger limit, and only on its own route: a multipart body on
-// any other route was parsed into memory and a temp file before the
-// CSRF token was even checked, so an anonymous request could make the
-// server allocate 32 MB.
-func requestBodyLimit(r *http.Request) int64 {
-	if r != nil && r.URL != nil && r.URL.Path == databaseRestorePath {
-		return maxRestoreUploadBytes
-	}
+// A form is small. The one upload — the database restore — has its own,
+// larger limit, and its body is read by its own handler after the
+// admin check, not here.
+func requestBodyLimit(_ *http.Request) int64 {
 	return maxFormBytes
 }
 

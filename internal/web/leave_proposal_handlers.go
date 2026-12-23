@@ -225,7 +225,22 @@ func (h *Handler) handleLeaveProposalQueue(w http.ResponseWriter, r *http.Reques
 	}
 	zoom := ganttZoomFor(r)
 	rememberGanttZoom(w, r, zoom)
-	gantt, err := h.buildLeaveGantt(ctx, allProposals, "proposal-", zoom)
+
+	// The presence is loaded once for the whole page: the board and
+	// the guidance walk the same team, the same leave and the same
+	// requests. The page read all four tables twice.
+	//
+	// The window covers the board's range and the queue's span: a
+	// request that reaches past the horizon is still in the queue.
+	from, horizonEnd := h.ganttRange()
+	loadStart, loadEnd := queueLoadRange(from, horizonEnd, proposals)
+	inputs, err := h.loadPlanningInputs(ctx, loadStart, loadEnd)
+	if err != nil {
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+		return
+	}
+
+	gantt, err := h.buildLeaveGanttFrom(inputs, from, horizonEnd, allProposals, "proposal-", zoom)
 	if err != nil {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
@@ -233,24 +248,26 @@ func (h *Handler) handleLeaveProposalQueue(w http.ResponseWriter, r *http.Reques
 	gantt.ZoomLevels = ganttZoomLinks("/admin/leave/queue", zoom, nil)
 	gantt.FillPeriodLinks("/admin/leave/queue", nil)
 
-	// The presence for the whole queue is loaded once and the days
-	// the requests share are built once: loading it per request meant
-	// a queue of ten requests cost ten times the work for the same
-	// days.
-	guidance, err := h.newQueueGuidance(ctx, proposals)
-	if err != nil {
-		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
-		return
-	}
+	// The days the requests share are built once: loading them per
+	// request meant a queue of ten requests cost ten times the work
+	// for the same days.
+	guidance := h.guidanceContextFrom(inputs)
 
 	rows := make([]proposalRow, 0, len(proposals))
 	for i := range proposals {
 		p := &proposals[i]
+		// The rules are asked here too, with the same call the
+		// approval makes: a request whose range they refuse cannot
+		// be approved, and the admin should not be offered a button
+		// that answers with a conflict.
+		rangeErr := ValidateLeaveRange(p.StartDate, p.EndDate, true, h.leavePlanningHorizonMonths())
 		rows = append(rows, proposalRow{
-			Proposal:   *p,
-			MemberName: names[p.MemberID],
-			Days:       h.guidanceForProposal(guidance, p),
-			StartsIn:   daysUntil(p.StartDate),
+			Proposal:      *p,
+			MemberName:    names[p.MemberID],
+			Days:          h.guidanceForProposal(guidance, p),
+			StartsIn:      daysUntil(p.StartDate),
+			Approvable:    rangeErr == nil,
+			BlockedReason: blockedReason(rangeErr),
 		})
 	}
 
@@ -267,6 +284,25 @@ func (h *Handler) handleLeaveProposalQueue(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// queueLoadRange returns the range the page's presence is loaded for:
+// the board's range and the span the queue's requests cover. A
+// request that reaches past the horizon is still in the queue, and
+// the days it covers are still walked.
+func queueLoadRange(from, horizonEnd time.Time, proposals []database.LeaveProposal) (time.Time, time.Time) {
+	loadStart, loadEnd := from, horizonEnd
+	spanStart, spanEnd, ok := queueGuidanceRange(proposals)
+	if !ok {
+		return loadStart, loadEnd
+	}
+	if spanStart.Before(loadStart) {
+		loadStart = spanStart
+	}
+	if spanEnd.After(loadEnd) {
+		loadEnd = spanEnd
+	}
+	return loadStart, loadEnd
+}
+
 // proposalRow is one request in the approval queue.
 type proposalRow struct {
 	Proposal   database.LeaveProposal
@@ -275,6 +311,20 @@ type proposalRow struct {
 	Days []DayGuidance
 	// StartsIn is how many days until the requested range starts.
 	StartsIn int
+	// Approvable is false when the range rules refuse the request:
+	// the approval answers with a conflict, so the button is off.
+	Approvable bool
+	// BlockedReason says why the rules refuse it.
+	BlockedReason string
+}
+
+// blockedReason returns the reason a refused range carries, or an
+// empty string when the range is fine.
+func blockedReason(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }
 
 // handleLeaveProposalApprove approves a request and materializes it as

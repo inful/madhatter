@@ -85,6 +85,16 @@ func (us *UserService) GetOrCreateUser(ctx context.Context, userInfo *UserInfo, 
 	return &newUser, nil
 }
 
+// ErrAccountAddressConflict says the person is on the team, but the
+// address on file belongs to another login account: the same person
+// signing in through a second provider, or the provider's user id
+// changing.
+//
+// The sign-in is refused. The account that already holds the member is
+// the one that works, and creating a second member row for the same
+// person would put them on the rota twice.
+var ErrAccountAddressConflict = errors.New("this person already has an account with another address")
+
 // EnsureTeamMember ensures a corresponding team member exists for an
 // authenticated user.
 //
@@ -166,7 +176,7 @@ func (us *UserService) resolveAdoption(ctx context.Context, account *sqlc.User, 
 		// login account — the same person signing in through a second
 		// provider, or the provider's user id changing. The account
 		// that already holds the member is the one that works.
-		return false, errors.New("this person already has an account with another address")
+		return false, ErrAccountAddressConflict
 	case adoptionNone:
 		// No member carries the name: the caller creates one.
 		return false, nil

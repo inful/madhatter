@@ -27,11 +27,12 @@ func migrateStatusCommand(ctx context.Context) {
 	// The same file the application opens. Before this it read the
 	// relative default, so on a deployment with DATABASE_PATH set it
 	// inspected a different file than the one in use.
-	dbFile, err := dbPath()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "migrate status: %v\n", err)
-		os.Exit(1)
-	}
+	//
+	// The path is resolved without the existence check dbPath() makes:
+	// the app must not create an empty database at a named path, but
+	// this command never writes, and the operator asks about a
+	// database that is not there yet on a fresh install.
+	dbFile := dbPathForInspection()
 	report, err := runMigrateStatus(ctx, dbFile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "migrate status: %v\n", err)

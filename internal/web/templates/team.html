@@ -281,7 +281,7 @@
                                         <button class="button is-small is-info is-light" data-edit-team data-id="{{.ID}}" data-name="{{.Name}}" data-email="{{.Email}}" data-birthdate="{{if .Birthdate}}{{.Birthdate.Format "2006-01-02"}}{{end}}" title="Edit {{.Name}}" aria-label="Edit {{.Name}}">
                                             <i class="fas fa-edit"></i>
                                         </button>
-                                        <form method="POST" action="/team/{{.ID}}/delete" data-confirm="Are you sure you want to delete {{.Name}}? This will also remove all associated assignments.">
+                                        <form method="POST" action="/team/{{.ID}}/delete" data-confirm="Delete {{.Name}}? Their duty days, leave records, WFH requests and calendar subscription go with them. This cannot be undone.">
                                         <input type="hidden" name="csrf_token" value="{{ csrfToken $ }}">
                                             <button type="submit" class="button is-small is-danger is-light" title="Delete {{.Name}}" aria-label="Delete {{.Name}}">
                                                 <i class="fas fa-trash"></i>

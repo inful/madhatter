@@ -591,7 +591,7 @@ The full route table is in [`internal/web/routes.go`](internal/web/routes.go) â€
 - `/team/users/{id}/{admin,approve,deny,deactivate,reactivate}` - user approval and role management (the first user becomes admin automatically; subsequent users need approval from an existing admin before they can sign in)
 - `/schedule/generate` - regenerate the schedule
 - `/admin/database/backup`, `/admin/database/restore` - database backup and restore
-- `/calendar/subscriptions`, `/calendar/subscriptions/cleanup` - manage all subscriptions
+- `/calendar/subscriptions`, `/calendar/subscriptions/cleanup` - manage all subscriptions. A subscription nobody polls for 90 days is reaped by the daily cleanup; the cleanup button does the same on demand
 - `/admin/wfh`, `/admin/wfh/{id}/reassign`, `/admin/wfh/{set,clear,settle,purge}` - WFH admin and lifecycle
 - `/admin/dates`, `/admin/dates/{id}`, `/admin/dates/{id}/delete` - the significant dates: the workplace dates people must not miss, added and edited at runtime
 - `/swaps/{id}/delete` - admin-delete a swap

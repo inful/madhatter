@@ -25,13 +25,19 @@ func (h *Handler) resolveMemberID(ctx context.Context, email string) string {
 	return member.ID
 }
 
-// memberNames returns the display name of every active member, keyed
+// memberNames returns the display name of every team member, keyed
 // by member id. A page that shows many members loads them once instead
 // of asking for each name.
+//
+// The names come from the WHOLE list, active or not: a leave, a
+// request or a WFH day of a colleague an admin deactivated stays on
+// file, and the row has to name the colleague it belongs to. The
+// active list alone left those rows nameless — on the requests page,
+// the approval queue and the leave page's pending list.
 func (h *Handler) memberNames(ctx context.Context) map[string]string {
 	names := map[string]string{}
 
-	members, err := h.db.GetActiveTeamMembers(ctx)
+	members, err := h.db.GetAllTeamMembers(ctx)
 	if err != nil {
 		return names
 	}

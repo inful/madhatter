@@ -31,6 +31,7 @@ import (
 	"github.com/inful/madhatter/internal/ratelimit"
 	"github.com/inful/madhatter/internal/rota"
 	"github.com/inful/madhatter/internal/significantdates"
+	"github.com/inful/madhatter/internal/web"
 	"github.com/inful/madhatter/internal/wfh"
 )
 
@@ -406,6 +407,17 @@ func (s *Server) runDailyCleanup() {
 	if err := s.db.CleanupExpiredTokens(s.cleanupCtx); err != nil {
 		slog.Error("api token cleanup error", "error", err)
 		errreport.Capture(s.cleanupCtx, fmt.Errorf("api token cleanup: %w", err))
+	}
+
+	// The calendar subscriptions nobody polls any more. Every row is
+	// a live public URL — the token is the only thing that
+	// authenticates the feed — and nothing removed them but the
+	// admin's cleanup button, so the table grew for the life of the
+	// deployment.
+	subCutoff := time.Now().UTC().AddDate(0, 0, -web.StaleSubscriptionDays)
+	if _, err := s.db.DeleteStaleSubscriptions(s.cleanupCtx, subCutoff); err != nil {
+		slog.Error("calendar subscription cleanup error", "error", err)
+		errreport.Capture(s.cleanupCtx, fmt.Errorf("calendar subscription cleanup: %w", err))
 	}
 }
 

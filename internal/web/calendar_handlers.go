@@ -95,9 +95,9 @@ func (h *Handler) handleCalendarAdminPost(w http.ResponseWriter, r *http.Request
 // subscription when the member has none.
 //
 // A subscription row is a live, publicly-readable URL whose token is
-// the only auth, and the rows are reaped 90 days later. The admin's
-// button therefore hands out the member's own subscription instead of
-// minting a new one on every click.
+// the only auth, and the daily cleanup reaps the rows nobody polls
+// after 90 days. The admin's button therefore hands out the member's
+// own subscription instead of minting a new one on every click.
 //
 // A read failure is an error, not a reason to mint a second feed: the
 // old token stays live and nothing ever revokes it.
@@ -554,9 +554,14 @@ func parseForwardedHeader(headerValue string) (proto string, host string) {
 	return proto, host
 }
 
-// defaultStaleSubscriptionDays is the default number of days of inactivity before a
-// subscription is considered stale. Admins can override via the cleanup form.
-const defaultStaleSubscriptionDays = 90
+// StaleSubscriptionDays is the number of days of inactivity before a
+// subscription is considered stale. Admins can override it via the
+// cleanup form; the daily cleanup uses it as it is.
+//
+// It is exported because the API's daily cleanup reaps the same rows:
+// the table holds a live public URL per row, and it has to stay
+// bounded without an admin pressing a button.
+const StaleSubscriptionDays = 90
 
 func (h *Handler) renderCalendarSubscriptionsPage(w http.ResponseWriter, r *http.Request, staleDays int, deleted int64) {
 	ctx := r.Context()
@@ -593,7 +598,7 @@ func (h *Handler) handleCalendarSubscriptions(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	h.renderCalendarSubscriptionsPage(w, r, defaultStaleSubscriptionDays, 0)
+	h.renderCalendarSubscriptionsPage(w, r, StaleSubscriptionDays, 0)
 }
 
 func (h *Handler) handleCalendarSubscriptionsCleanup(w http.ResponseWriter, r *http.Request) {
@@ -613,7 +618,7 @@ func (h *Handler) handleCalendarSubscriptionsCleanup(w http.ResponseWriter, r *h
 		return
 	}
 
-	days := defaultStaleSubscriptionDays
+	days := StaleSubscriptionDays
 	if v := strings.TrimSpace(r.PostForm.Get("days")); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			days = n

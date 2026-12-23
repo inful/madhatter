@@ -46,8 +46,8 @@ type leaveDayStates struct {
 func buildLeaveDayStates(members []database.TeamMember, leaves []database.LeaveRecord, wfhRows []database.WFHRequest, proposals []database.LeaveProposal, dateStr string) leaveDayStates {
 	states := initialDayStates(members)
 	markPermanentWFH(states, members)
-	markLeave(states, leaves, dateStr)
-	markWFH(states, wfhRows, dateStr)
+	onLeave := markLeave(states, leaves, dateStr)
+	markWFH(states, members, wfhRows, onLeave, dateStr)
 	pending := markPendingProposals(states, proposals, dateStr)
 
 	return leaveDayStates{
@@ -80,12 +80,17 @@ func markPermanentWFH(states map[string]PlanningCell, members []database.TeamMem
 //
 // Two overlapping rows for the same person are one absence, not two:
 // the second row does not change the state.
-func markLeave(states map[string]PlanningCell, leaves []database.LeaveRecord, dateStr string) {
+//
+// It returns the members the leave rows cover that day: the rule for
+// who is at home needs them.
+func markLeave(states map[string]PlanningCell, leaves []database.LeaveRecord, dateStr string) map[string]struct{} {
+	onLeave := make(map[string]struct{}, len(leaves))
 	for i := range leaves {
 		l := &leaves[i]
 		if !leaveCoversDate(l, dateStr) {
 			continue
 		}
+		onLeave[l.MemberID] = struct{}{}
 		current, known := states[l.MemberID]
 		if !known || current.State == PlanningStateLeave || current.State == PlanningStateConference {
 			continue
@@ -96,20 +101,24 @@ func markLeave(states map[string]PlanningCell, leaves []database.LeaveRecord, da
 		}
 		states[l.MemberID] = PlanningCell{State: state}
 	}
+	return onLeave
 }
 
 // markWFH marks the members who work from home that day.
-func markWFH(states map[string]PlanningCell, wfhRows []database.WFHRequest, dateStr string) {
-	for i := range wfhRows {
-		w := &wfhRows[i]
-		if w.Date != dateStr {
-			continue
-		}
-		current, known := states[w.MemberID]
+//
+// Who is at home is the shared rule (database.AtHomeMemberIDs): an
+// approved row, or a contractual recurring weekday — unless an
+// explicit decision for that day says otherwise. The guidance used to
+// count only the rows that exist, so a member whose contracted day the
+// materialiser had not reached yet was counted as being in the office,
+// and the day read "above floor" when it was not.
+func markWFH(states map[string]PlanningCell, members []database.TeamMember, wfhRows []database.WFHRequest, onLeave map[string]struct{}, dateStr string) {
+	for id := range database.AtHomeMemberIDs(members, dateStr, wfhRows, onLeave) {
+		current, known := states[id]
 		if !known || current.State != PlanningStateOnSite {
 			continue
 		}
-		states[w.MemberID] = PlanningCell{State: PlanningStateWFH}
+		states[id] = PlanningCell{State: PlanningStateWFH}
 	}
 }
 

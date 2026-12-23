@@ -488,6 +488,11 @@ func ganttBars(inputs planningInputs, requests []database.LeaveProposal, axis ga
 
 	for i := range inputs.wfh {
 		wfh := &inputs.wfh[i]
+		// Only the approved rows are drawn: a day the member withdrew
+		// or had denied is not a day they are at home.
+		if wfh.Status != database.WFHStatusApproved {
+			continue
+		}
 		day, err := time.Parse("2006-01-02", wfh.Date)
 		if err != nil {
 			continue

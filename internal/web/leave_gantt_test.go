@@ -648,7 +648,7 @@ func TestGanttBars_WFHBarIsTitledWFH(t *testing.T) {
 
 	inputs := planningInputs{
 		members: []database.TeamMember{{ID: "alice", Name: "Alice"}},
-		wfh:     []database.WFHRequest{{MemberID: "alice", Date: "2026-12-16"}},
+		wfh:     []database.WFHRequest{{MemberID: "alice", Date: "2026-12-16", Status: database.WFHStatusApproved}},
 	}
 
 	bars := ganttBars(inputs, nil, axis)

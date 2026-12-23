@@ -624,23 +624,7 @@ func (e *Engine) AssignCoversForActiveLeaves(ctx context.Context) error {
 		return fmt.Errorf("list leaves: %w", err)
 	}
 
-	active := make([]*database.LeaveRecord, 0, len(leaves))
-	for i := range leaves {
-		if IsLeaveActive(leaves[i].Status) {
-			active = append(active, &leaves[i])
-		}
-	}
-
-	// The defined order: start date, then member ID. The member
-	// breaks the tie so the order does not depend on the order the
-	// requests arrived in (the leave ID would do too, but the member
-	// is what the split is about).
-	sort.Slice(active, func(i, j int) bool {
-		if !active[i].StartDate.Equal(active[j].StartDate) {
-			return active[i].StartDate.Before(active[j].StartDate)
-		}
-		return active[i].MemberID < active[j].MemberID
-	})
+	active := activeLeavesInOrder(leaves)
 
 	// The covers as they are now, so the pass can tell which leaves
 	// changed and only those notify anybody. One query over the span
@@ -649,7 +633,10 @@ func (e *Engine) AssignCoversForActiveLeaves(ctx context.Context) error {
 	for _, l := range active {
 		activeRecords = append(activeRecords, *l)
 	}
-	before := snapshotCoversForLeaves(ctx, e.db, activeRecords)
+	before, snapshotErr := snapshotCoversForLeaves(ctx, e.db, activeRecords)
+	if snapshotErr != nil {
+		return snapshotErr
+	}
 
 	members, err := e.db.GetActiveTeamMembers(ctx)
 	if err != nil {
@@ -671,10 +658,68 @@ func (e *Engine) AssignCoversForActiveLeaves(ctx context.Context) error {
 	// be moved by a LATER leave's walk, so the per-leave result the
 	// walk returned does not show it — one query over the span of all
 	// the leaves, not one per leave.
-	after := snapshotCoversForLeaves(ctx, e.db, activeRecords)
+	after, snapshotErr := snapshotCoversForLeaves(ctx, e.db, activeRecords)
+	if snapshotErr != nil {
+		return snapshotErr
+	}
 
 	e.notifyCoverChanges(ctx, active, before, after, members)
 	return nil
+}
+
+// activeLeavesInOrder returns the leaves the rota still covers, in the
+// order the pass walks them: start date, then member ID.
+//
+// The member breaks the tie so the order does not depend on the order
+// the requests arrived in (the leave ID would do too, but the member
+// is what the split is about).
+func activeLeavesInOrder(leaves []database.LeaveRecord) []*database.LeaveRecord {
+	active := make([]*database.LeaveRecord, 0, len(leaves))
+	for i := range leaves {
+		if IsLeaveActive(leaves[i].Status) {
+			active = append(active, &leaves[i])
+		}
+	}
+	sort.Slice(active, func(i, j int) bool {
+		if !active[i].StartDate.Equal(active[j].StartDate) {
+			return active[i].StartDate.Before(active[j].StartDate)
+		}
+		return active[i].MemberID < active[j].MemberID
+	})
+	return active
+}
+
+// notifyCoverChanges tells the members whose cover changed.
+func (e *Engine) notifyCoverChanges(ctx context.Context, active []*database.LeaveRecord, before, after map[string]map[string]string, members []database.TeamMember) {
+	// A cover on a day two leaves share is in both leaves' maps, so
+	// the same member would be told twice about the same day. The
+	// notified days are remembered, and each one is told once.
+	notified := map[string]struct{}{}
+	for _, l := range active {
+		gained, lost := coverChanges(before[l.ID], after[l.ID])
+		if len(gained) == 0 && len(lost) == 0 {
+			continue
+		}
+		for memberID, dates := range gained {
+			dates = unseenDays(notified, memberID, dates)
+			if len(dates) == 0 {
+				continue
+			}
+			e.fireCover(ctx, l, members, map[string][]string{memberID: dates}, "")
+		}
+		for memberID, dates := range lost {
+			if _, still := gained[memberID]; still {
+				// Still on the rota for this leave: the ordinary
+				// "you are covering" event covers them.
+				continue
+			}
+			dates = unseenDays(notified, memberID, dates)
+			if len(dates) == 0 {
+				continue
+			}
+			e.fireCoverMoved(ctx, l, members, memberID, dates)
+		}
+	}
 }
 
 // notifyCoverChanges tells the members whose cover changed.
@@ -683,22 +728,19 @@ func (e *Engine) AssignCoversForActiveLeaves(ctx context.Context) error {
 // told: the pass used to notify only the one who gained it, so a
 // colleague whose duty moved was never told, and their own calendar
 // still showed them on duty.
-func (e *Engine) notifyCoverChanges(ctx context.Context, active []*database.LeaveRecord, before, after map[string]map[string]string, members []database.TeamMember) {
-	for _, l := range active {
-		gained, lost := coverChanges(before[l.ID], after[l.ID])
-		if len(gained) == 0 && len(lost) == 0 {
+// unseenDays drops the days already told about for a member and
+// remembers the rest.
+func unseenDays(notified map[string]struct{}, memberID string, dates []string) []string {
+	out := make([]string, 0, len(dates))
+	for _, date := range dates {
+		key := memberID + "\x00" + date
+		if _, ok := notified[key]; ok {
 			continue
 		}
-		e.fireCover(ctx, l, members, gained, "")
-		for memberID, dates := range lost {
-			if _, still := gained[memberID]; still {
-				// Still on the rota for this leave: the ordinary
-				// "you are covering" event covers them.
-				continue
-			}
-			e.fireCoverMoved(ctx, l, members, memberID, dates)
-		}
+		notified[key] = struct{}{}
+		out = append(out, date)
 	}
+	return out
 }
 
 // coverChanges returns the members who gained a cover day and the

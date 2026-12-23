@@ -382,7 +382,7 @@ func serveCommand(ctx context.Context, db *database.DB) {
 	}
 
 	if CLI.Serve.ReassignCovers {
-		runCoverReassignment(ctx, db, server.HolidayChecker())
+		runCoverReassignment(ctx, server)
 	}
 
 	log.Printf("Starting server on port %s\n", CLI.Serve.Port)
@@ -661,13 +661,14 @@ func reassignCoversCommand(ctx context.Context, db *database.DB) {
 // will self-heal into the new output before the server accepts its
 // first request. An error is logged and startup continues.
 //
-// The holiday checker comes from the live server: the hook must
-// resolve the same working days the server does, or it would
-// rewrite covers the server would not have.
-func runCoverReassignment(ctx context.Context, db *database.DB, holidayChecker func(time.Time) bool) {
-	maintenance := buildMaintenance(db, holidayChecker)
-
-	result, err := maintenance.ReassignCovers(ctx)
+// The pass runs on the server's own maintenance service: it owns the
+// holiday checker — the hook must resolve the same working days the
+// server does, or it would rewrite covers the server would not have
+// — and the notifier, so a colleague the pass puts on duty is told. A
+// service built outside the server has no notifier, and the pass
+// would put people on duty in silence.
+func runCoverReassignment(ctx context.Context, server *api.Server) {
+	result, err := server.ReassignCovers(ctx)
 	if err != nil {
 		log.Printf("Cover reassignment error (continuing with on-disk data): %v\n", err)
 		return

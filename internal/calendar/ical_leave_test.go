@@ -133,7 +133,10 @@ func TestGenerateOthersICalForTokenWithOptions_IncludesHolidayEvents(t *testing.
 	require.NoError(t, err)
 
 	// No rota assignment on this day — the holiday must still show.
-	holidayDate := time.Now().UTC().AddDate(0, 0, 3)
+	// The day must be a weekday: the feed's holiday events skip the
+	// weekend, so a fixed offset from today broke the test twice a
+	// week.
+	holidayDate := nextWeekday(time.Now().UTC().AddDate(0, 0, 3))
 	lookup := &stubHolidayLookup{holidays: map[string]string{
 		holidayDate.Format("2006-01-02"): "Constitution Day",
 	}}
@@ -163,7 +166,7 @@ func TestGenerateOthersICalForTokenWithOptions_HolidayTemplateOverrideApplies(t 
 	textPath := filepath.Join(t.TempDir(), "holiday.txt.tmpl")
 	require.NoError(t, writeFile(textPath, "CUSTOM HOLIDAY {{.Name}} on {{.Date}}"))
 
-	holidayDate := time.Now().UTC().AddDate(0, 0, 3)
+	holidayDate := nextWeekday(time.Now().UTC().AddDate(0, 0, 3))
 	lookup := &stubHolidayLookup{holidays: map[string]string{
 		holidayDate.Format("2006-01-02"): "Constitution Day",
 	}}

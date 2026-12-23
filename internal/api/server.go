@@ -620,6 +620,19 @@ func (s *Server) handleRefreshHolidays(ctx context.Context, input *struct{}) (*R
 
 // API Token Input/Output Types
 
+// ReassignCovers runs the cover reassignment over every leave.
+//
+// The startup hook calls this: the server's own maintenance service
+// owns the holiday checker and the notifier, so a colleague it puts
+// on duty is told. A service built outside the server has no
+// notifier, and the pass would put people on duty in silence.
+func (s *Server) ReassignCovers(ctx context.Context) (rota.ReassignResult, error) {
+	if s.maintenance == nil {
+		return rota.ReassignResult{}, errors.New("no maintenance service")
+	}
+	return s.maintenance.ReassignCovers(ctx)
+}
+
 type GenerateAPITokenInput struct {
 	Body struct {
 		Name       string `json:"name" minLength:"1"`

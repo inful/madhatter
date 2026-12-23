@@ -41,7 +41,9 @@ func TestSnapshotLeaveCovers(t *testing.T) {
 		// a backward range. Pin this so a future refactor that drops
 		// the guard doesn't silently query nonsense.
 		l := &database.LeaveRecord{StartDate: end, EndDate: start}
-		got := snapshotCoversForLeaves(ctx, db, []database.LeaveRecord{*l})[l.ID]
+		snapshot, snapshotErr := snapshotCoversForLeaves(ctx, db, []database.LeaveRecord{*l})
+		require.NoError(t, snapshotErr)
+		got := snapshot[l.ID]
 		assert.Empty(t, got, "inverted range must produce an empty snapshot")
 	})
 
@@ -55,7 +57,9 @@ func TestSnapshotLeaveCovers(t *testing.T) {
 		_ = aliceID // not needed for this case, but kept symmetric with the other cases
 
 		l := &database.LeaveRecord{StartDate: start, EndDate: end}
-		got := snapshotCoversForLeaves(ctx, db, []database.LeaveRecord{*l})[l.ID]
+		snapshot, snapshotErr := snapshotCoversForLeaves(ctx, db, []database.LeaveRecord{*l})
+		require.NoError(t, snapshotErr)
+		got := snapshot[l.ID]
 		assert.Empty(t, got, "no assignments means no covers")
 	})
 
@@ -81,7 +85,9 @@ func TestSnapshotLeaveCovers(t *testing.T) {
 		}
 
 		l := &database.LeaveRecord{StartDate: start, EndDate: end}
-		got := snapshotCoversForLeaves(ctx, db, []database.LeaveRecord{*l})[l.ID]
+		snapshot, snapshotErr := snapshotCoversForLeaves(ctx, db, []database.LeaveRecord{*l})
+		require.NoError(t, snapshotErr)
+		got := snapshot[l.ID]
 
 		// Every day in the window maps to Bob. The five original
 		// assignments (Alice) are excluded because IsCover=false.
@@ -124,7 +130,9 @@ func TestSnapshotLeaveCovers(t *testing.T) {
 		require.NoError(t, err)
 
 		l := &database.LeaveRecord{StartDate: start, EndDate: end}
-		got := snapshotCoversForLeaves(ctx, db, []database.LeaveRecord{*l})[l.ID]
+		snapshot, snapshotErr := snapshotCoversForLeaves(ctx, db, []database.LeaveRecord{*l})
+		require.NoError(t, snapshotErr)
+		got := snapshot[l.ID]
 
 		require.Len(t, got, 1, "only the cover inside the window must appear")
 		assert.Equal(t, bobID, got[start.Format("2006-01-02")])
@@ -153,7 +161,9 @@ func TestSnapshotLeaveCovers(t *testing.T) {
 		require.NoError(t, err)
 
 		l := &database.LeaveRecord{StartDate: start, EndDate: start}
-		got := snapshotCoversForLeaves(ctx, db, []database.LeaveRecord{*l})[l.ID]
+		snapshot, snapshotErr := snapshotCoversForLeaves(ctx, db, []database.LeaveRecord{*l})
+		require.NoError(t, snapshotErr)
+		got := snapshot[l.ID]
 		require.Len(t, got, 1)
 		assert.Equal(t, bobID, got[start.Format("2006-01-02")])
 	})

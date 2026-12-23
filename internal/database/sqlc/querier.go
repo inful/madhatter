@@ -472,6 +472,12 @@ type Querier interface {
 	// Moves the login account that holds the old address onto the new
 	// one. The account and the team member are linked by the address:
 	// the session carries the account, so the two must share it.
+	//
+	// The address the account held is kept as original_email: it is the
+	// one the identity provider reported, and the pending list shows it,
+	// so an admin can see that a sign-up is not the colleague it looks
+	// like. The FIRST address is kept -- a second move does not overwrite
+	// it.
 	MoveAccountToAddress(ctx context.Context, arg MoveAccountToAddressParams) error
 	PruneCoPresenceOlderThan(ctx context.Context, julianday interface{}) (sql.Result, error)
 	// Delivered rows and dead rows both go. A dead row is a delivery that

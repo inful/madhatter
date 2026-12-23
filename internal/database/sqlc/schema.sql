@@ -95,6 +95,9 @@ CREATE TABLE IF NOT EXISTS users (
     is_admin INTEGER DEFAULT 0,
     is_active INTEGER DEFAULT 1,
     deactivated_at DATETIME,
+    -- The address the account had before it was moved onto the member's
+    -- address (the adoption). The first one is kept.
+    original_email TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(provider, provider_id)

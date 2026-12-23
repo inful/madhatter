@@ -63,9 +63,9 @@ func (s *Server) handleSubscribeCalendar(ctx context.Context, input *SubscribeCa
 
 	// The member's existing feed is reused: every subscription row is
 	// a live, publicly-readable URL whose token is the only auth, and
-	// the rows are only reaped by the admin-triggered cleanup — 90
-	// days later. Minting a new one per call left a member with a
-	// feed URL per call. The web path reuses it too.
+	// the daily cleanup reaps the rows nobody polls after 90 days.
+	// Minting a new one per call left a member with a feed URL per
+	// call. The web path reuses it too.
 	token := ""
 	subs, err := s.db.GetSubscriptionsByMemberID(ctx, memberID)
 	if err != nil {

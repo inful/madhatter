@@ -440,6 +440,28 @@ func TestHandleWFHAdminPage_ShowsTheWindowAndHidesHealthyRecurringRows(t *testin
 		require.NoError(t, seedErr)
 	}
 
+	// The member's contract covers the weekday of the healthy row: a
+	// recurring row on a day the member IS contracted for is the
+	// member's contract and the team page owns it.
+	healthyDay, err := time.Parse("2006-01-02", healthyRecurring)
+	require.NoError(t, err)
+	contract := database.RecurringWFHDays{}
+	switch healthyDay.Weekday() {
+	case time.Monday:
+		contract.Monday = true
+	case time.Tuesday:
+		contract.Tuesday = true
+	case time.Wednesday:
+		contract.Wednesday = true
+	case time.Thursday:
+		contract.Thursday = true
+	case time.Friday:
+		contract.Friday = true
+	case time.Saturday, time.Sunday:
+		// The weekend is never a contractual WFH day.
+	}
+	require.NoError(t, db.SetTeamMemberRecurringWFHDays(ctx, memberID, contract))
+
 	seedRow("wfh-past", pastDate, database.WFHStatusPending, false)
 	seedRow("wfh-future", futureDate, database.WFHStatusApproved, false)
 	seedRow("rec-healthy", healthyRecurring, database.WFHStatusApproved, true)

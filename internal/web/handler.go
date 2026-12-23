@@ -58,6 +58,11 @@ type Handler struct {
 	// bucket in via SetRateLimiters to exercise the 429 path.
 	authRateLimiter *ratelimit.Limiter
 
+	// The bucket for the public calendar feeds, keyed on the
+	// subscription token. The server passes its own so the web
+	// feeds and the API feed share one bucket per token.
+	feedLimiter *ratelimit.Limiter
+
 	// Unsubscribe plumbing. The secret is shared with the renderer
 	// and the email channel via unsubscribeURLFn so URLs minted
 	// for the email body and the List-Unsubscribe header come from
@@ -230,6 +235,12 @@ type HandlerConfig struct {
 	// LeavePlanningMonths is how far ahead leave may be proposed.
 	// Zero means "read LEAVE_PLANNING_MONTHS (default 12)".
 	LeavePlanningMonths int
+
+	// FeedLimiter is the bucket for the public calendar feeds. The
+	// server passes its own, so the web feeds and the API feed share
+	// one bucket per subscription token: a subscriber that polls both
+	// gets one allowance, not two. nil = the handler builds its own.
+	FeedLimiter *ratelimit.Limiter
 }
 
 // NewHandlerConfig builds a Handler from a wired dependency bundle.
@@ -278,6 +289,9 @@ func NewHandlerConfig(cfg HandlerConfig) (*Handler, error) {
 	}
 	if cfg.SignificantDatesService != nil {
 		h.significantDates = cfg.SignificantDatesService
+	}
+	if cfg.FeedLimiter != nil {
+		h.feedLimiter = cfg.FeedLimiter
 	}
 	if cfg.LeavePlanningMonths > 0 {
 		h.leavePlanningMonths = cfg.LeavePlanningMonths
@@ -344,6 +358,7 @@ func NewHandler(db *database.DB, authManager *auth.AuthManager, authMiddleware *
 		holidayChecker:          holidayChecker,
 		development:             development,
 		authRateLimiter:         ratelimit.New(defaultAuthRateLimit, defaultAuthRateRefill),
+		feedLimiter:             ratelimit.New(calendarFeedRateBurst, calendarFeedRatePerSecond),
 		confettiEnabled:         envutil.Bool("CONFETTI_ENABLED", true),
 		snowEnabled:             envutil.Bool("SNOW_ENABLED", true),
 		leavesEnabled:           envutil.Bool("LEAVES_ENABLED", true),

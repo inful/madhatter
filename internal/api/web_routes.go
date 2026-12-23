@@ -20,6 +20,10 @@ func (s *Server) registerWebRoutes(development bool) error {
 		// share one cursor and one lock. Two engines would let a web
 		// approval and an API edit walk the same leave set at once.
 		Maintenance: s.maintenance,
+
+		// The server's own feed bucket, so the web feeds and the
+		// API feed share one allowance per subscription token.
+		FeedLimiter: s.feedLimiter,
 	}
 	// The significant dates: the workplace dates people must not
 	// miss. The service is built here — this is where the web handler

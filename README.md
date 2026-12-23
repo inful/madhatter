@@ -366,6 +366,17 @@ Excessive requests get a `429` with a `Retry-After` header. These
 values are hardcoded today — operator overrides via env vars are
 [planned but not wired](https://github.com/inful/madhatter/blob/main/API_AUTH_IMPLEMENTATION.md#roadmap).
 
+The public calendar feeds have their own bucket, keyed on the
+**subscription token** rather than the client: the app runs behind the
+ingress proxy, so every request arrives from the proxy's address and a
+per-client bucket would be one bucket the whole team shares. The
+bucket is **30 requests with a refill of 1 per second** (constants
+`apiFeedRateBurst` / `apiFeedRatePerSecond` in
+[`internal/api/rate_limit.go`](internal/api/rate_limit.go)), and the
+web feeds (`/calendar/{token}/…`) and the API feed
+(`/api/v1/calendar/{token}/ics`) share it — one subscription token has
+one allowance, whichever feed it polls.
+
 Example production setup:
 
 ```bash

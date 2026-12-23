@@ -363,6 +363,12 @@ func yearlyHolidays(start, end time.Time, name string) []Holiday {
 	for year := from.Year(); year <= to.Year(); year++ {
 		for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
 			candidate := time.Date(year, day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
+			if candidate.Month() != day.Month() || candidate.Day() != day.Day() {
+				// 29 February has no occurrence in a year that is
+				// not a leap year, and that year is skipped: Go's
+				// time.Date would have moved it to 1 March.
+				continue
+			}
 			if candidate.Before(from) || candidate.After(to) {
 				continue
 			}

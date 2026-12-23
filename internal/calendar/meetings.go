@@ -338,20 +338,9 @@ func addProjectMeetingEvent(ctx context.Context, db *database.DB, g *ICalGenerat
 	return nil
 }
 
-func buildMeetingDescriptionHTML(
-	ctx context.Context,
-	db *database.DB,
-	dateStr string,
-	meetingName string,
-	meetingSeedKey string,
-	includeJazzHands bool,
-	opts MeetingsOptions,
-) (string, error) {
-	data, err := buildMeetingDescriptionData(ctx, db, dateStr, meetingName, meetingSeedKey, includeJazzHands, opts)
-	if err != nil {
-		return "", err
-	}
-
+// buildMeetingDescriptionHTML renders the HTML template with the
+// day's data.
+func buildMeetingDescriptionHTML(data meetingDescriptionData, opts MeetingsOptions) (string, error) {
 	var b bytes.Buffer
 	tmpl, err := loadMeetingHTMLTemplate(opts.TemplateHTMLPath)
 	if err != nil {
@@ -419,20 +408,9 @@ func agendaLines(includeJazzHands bool) []string {
 	return agenda
 }
 
-func buildMeetingDescription(
-	ctx context.Context,
-	db *database.DB,
-	dateStr string,
-	meetingName string,
-	meetingSeedKey string,
-	includeJazzHands bool,
-	opts MeetingsOptions,
-) (string, error) {
-	data, err := buildMeetingDescriptionData(ctx, db, dateStr, meetingName, meetingSeedKey, includeJazzHands, opts)
-	if err != nil {
-		return "", err
-	}
-
+// buildMeetingDescription renders the text template with the day's
+// data.
+func buildMeetingDescription(data meetingDescriptionData, opts MeetingsOptions) (string, error) {
 	var b bytes.Buffer
 	tmpl, err := loadMeetingTextTemplate(opts.TemplateTextPath)
 	if err != nil {
@@ -666,11 +644,18 @@ func renderMorningMeeting(ctx context.Context, db *database.DB, day time.Time, l
 	startAt := time.Date(day.Year(), day.Month(), day.Day(), meetingStartHour, meetingStartMinute, 0, 0, loc)
 	endAt := startAt.Add(morningMeetingMinutes * time.Minute)
 
-	text, err := buildMeetingDescription(ctx, db, dateStr, morningMeetingSummary, morningMeetingSeedKey, true, opts)
+	// The day's data is built once: the text and the HTML render
+	// from the same snapshot, so the two never disagree about who is
+	// there — and the day's presence is read once, not twice.
+	data, err := buildMeetingDescriptionData(ctx, db, dateStr, morningMeetingSummary, morningMeetingSeedKey, true, opts)
 	if err != nil {
 		return MeetingRender{}, err
 	}
-	html, err := buildMeetingDescriptionHTML(ctx, db, dateStr, morningMeetingSummary, morningMeetingSeedKey, true, opts)
+	text, err := buildMeetingDescription(data, opts)
+	if err != nil {
+		return MeetingRender{}, err
+	}
+	html, err := buildMeetingDescriptionHTML(data, opts)
 	if err != nil {
 		return MeetingRender{}, err
 	}
@@ -692,11 +677,18 @@ func renderProjectMeeting(ctx context.Context, db *database.DB, day time.Time, l
 	startAt := time.Date(day.Year(), day.Month(), day.Day(), meetingStartHour, meetingStartMinute, 0, 0, loc)
 	endAt := startAt.Add(projectMeetingMinutes * time.Minute)
 
-	text, err := buildMeetingDescription(ctx, db, dateStr, projectMeetingSummary, projectMeetingSeedKey, false, opts)
+	// The day's data is built once: the text and the HTML render
+	// from the same snapshot, so the two never disagree about who is
+	// there — and the day's presence is read once, not twice.
+	data, err := buildMeetingDescriptionData(ctx, db, dateStr, projectMeetingSummary, projectMeetingSeedKey, false, opts)
 	if err != nil {
 		return MeetingRender{}, err
 	}
-	html, err := buildMeetingDescriptionHTML(ctx, db, dateStr, projectMeetingSummary, projectMeetingSeedKey, false, opts)
+	text, err := buildMeetingDescription(data, opts)
+	if err != nil {
+		return MeetingRender{}, err
+	}
+	html, err := buildMeetingDescriptionHTML(data, opts)
 	if err != nil {
 		return MeetingRender{}, err
 	}

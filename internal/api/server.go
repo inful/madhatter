@@ -79,6 +79,9 @@ type Server struct {
 	notifier         *notify.ChannelNotifier
 	notifyWorker     *notify.Worker
 	tokenRateLimit   *ratelimit.Limiter
+
+	// The calendar feeds' bucket, shared with the web handler.
+	feedLimiter *ratelimit.Limiter
 	//nolint:containedctx // Context is used for graceful shutdown
 	cleanupCtx    context.Context
 	cleanupCancel context.CancelFunc
@@ -204,6 +207,12 @@ func NewServer(db *database.DB, development bool) (*Server, error) {
 	// requests per minute per IP. Tests can swap or disable via
 	// SetTokenRateLimiter.
 	s.tokenRateLimit = ratelimit.New(defaultTokenRatePerIP, defaultTokenRateRefill)
+
+	// One bucket per subscription token for the public calendar
+	// feeds. The API feed and the web feeds share it: a subscriber
+	// that polls both used to have two allowances, so the work the
+	// limit exists to bound could be done twice as fast.
+	s.feedLimiter = ratelimit.New(apiFeedRateBurst, apiFeedRatePerSecond)
 
 	// Register all operations
 	s.registerOperations(development)

@@ -187,7 +187,7 @@ func (s *Server) registerOperations(development bool) {
 	// request walks ~90 days of presence data, and an unbounded
 	// poller would take the server's whole capacity.
 	s.router.With(ratelimit.MiddlewareFactoryWithKey(
-		ratelimit.New(apiFeedRateBurst, apiFeedRatePerSecond),
+		s.feedLimiter,
 		func(r *http.Request) string { return apiFeedTokenFromPath(r.URL.Path) },
 	)).Get("/api/v1/calendar/{token}/ics", s.handleCalendarICS)
 

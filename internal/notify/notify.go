@@ -25,6 +25,14 @@ type Notifier interface {
 	LeaveDenied(ctx context.Context, e LeaveEvent)
 }
 
+// CoverSink is the one method of the Notifier interface the rota
+// engine needs: the cover event. It is a narrow interface so the
+// engine can be wired to a handler that emits only that event — the
+// web layer's handler, for one.
+type CoverSink interface {
+	CoverAssigned(ctx context.Context, e CoverEvent)
+}
+
 // RecipientResolver turns a member_id into a recipient. The production
 // resolver looks up team_members.email; the test resolver can return
 // canned values.

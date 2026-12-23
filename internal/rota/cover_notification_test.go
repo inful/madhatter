@@ -6,56 +6,9 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
-	"github.com/inful/madhatter/internal/notify"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// recordingNotifySink records the production cover events the adapter
-// forwards. It stands in for notify.Notifier, which is the shape the
-// application wires.
-type recordingNotifySink struct {
-	events []notify.CoverEvent
-}
-
-func (r *recordingNotifySink) CoverAssigned(_ context.Context, e notify.CoverEvent) {
-	r.events = append(r.events, e)
-}
-
-// TestCoverNotifierAdapter_TranslatesTheEvent pins the translation
-// from the engine's local CoverEvent to the production notify.CoverEvent.
-// The two live in different packages to keep the import graph acyclic,
-// so the field-by-field mapping is the seam where a field could be
-// dropped.
-func TestCoverNotifierAdapter_TranslatesTheEvent(t *testing.T) {
-	t.Parallel()
-
-	sink := &recordingNotifySink{}
-	adapter := NewCoverNotifier(sink)
-
-	adapter.CoverAssigned(context.Background(), CoverEvent{
-		LeaveID:         "leave-1",
-		LeaveMemberID:   "member-1",
-		LeaveMemberName: "Alice",
-		CoverMemberID:   "member-2",
-		CoverMemberName: "Bob",
-		StartDate:       "2026-03-02",
-		EndDate:         "2026-03-04",
-		ResolvedBy:      "leave",
-	})
-
-	require.Len(t, sink.events, 1)
-	assert.Equal(t, notify.CoverEvent{
-		LeaveID:         "leave-1",
-		LeaveMemberID:   "member-1",
-		LeaveMemberName: "Alice",
-		CoverMemberID:   "member-2",
-		CoverMemberName: "Bob",
-		StartDate:       "2026-03-02",
-		EndDate:         "2026-03-04",
-		ResolvedBy:      "leave",
-	}, sink.events[0])
-}
 
 // TestScheduleMaintenance_HandleLeaveChange_FiresCoverAssigned pins the
 // cover notification on the path that matters: the admin approves a

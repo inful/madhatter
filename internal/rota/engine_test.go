@@ -8,6 +8,7 @@ import (
 
 	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/holiday"
+	"github.com/inful/madhatter/internal/notify"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -929,14 +930,14 @@ func TestEngine_CoverRotationDeterministic(t *testing.T) {
 	require.Equal(t, charlieID, cover2, "Second cover (Jan 19) should be Charlie (state wrapped after 4 working days)")
 }
 
-// recordingCoverNotifier is an Engine.CoverNotifier that captures
+// recordingCoverNotifier is a notify.CoverSink that captures
 // every CoverAssigned call. Safe for concurrent use.
 type recordingCoverNotifier struct {
 	mu     sync.Mutex
-	events []CoverEvent
+	events []notify.CoverEvent
 }
 
-func (r *recordingCoverNotifier) CoverAssigned(_ context.Context, e CoverEvent) {
+func (r *recordingCoverNotifier) CoverAssigned(_ context.Context, e notify.CoverEvent) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.events = append(r.events, e)

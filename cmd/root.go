@@ -890,22 +890,7 @@ func formatDriftList(drifts []database.FieldChange) string {
 	for _, d := range drifts {
 		parts = append(parts, fmt.Sprintf("%s: %s → %s", d.Field, d.OldValue, d.NewValue))
 	}
-	return joinComma(parts)
-}
-
-// joinComma renders a slice as "a, b, c". Uses strings.Builder to
-// avoid quadratic concatenation.
-func joinComma(s []string) string {
-	if len(s) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString(s[0])
-	for _, p := range s[1:] {
-		b.WriteString(", ")
-		b.WriteString(p)
-	}
-	return b.String()
+	return strings.Join(parts, ", ")
 }
 
 // previous quota period. Dry-run by default; pass --apply to commit.

@@ -9,6 +9,7 @@ import (
 	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/database/sqlc"
 	"github.com/inful/madhatter/internal/dates"
+	"github.com/inful/madhatter/internal/notify"
 )
 
 const scheduleDaysAhead = 14
@@ -38,7 +39,7 @@ func (sm *ScheduleMaintenance) SetHolidayChecker(checker HolidayChecker) {
 // The engine that fires the cover event is the one inside this
 // service, so the notifier has to be wired here: wiring it on some
 // other engine leaves the notification silent.
-func (sm *ScheduleMaintenance) SetNotifier(n CoverNotifier) {
+func (sm *ScheduleMaintenance) SetNotifier(n notify.CoverSink) {
 	sm.engine.SetNotifier(n)
 }
 

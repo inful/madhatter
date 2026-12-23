@@ -68,7 +68,7 @@ const (
 
 	// FlashKindReportScheduleGenerated surfaces the success of
 	// /schedule/generate POST on the schedule page. Count carries
-	// the number of days generated (display only).
+	// the number of working days in the range (display only).
 	FlashKindReportScheduleGenerated FlashKind = "schedule_generated"
 
 	// FlashKindReportSwapRequested surfaces the success of

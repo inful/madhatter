@@ -55,35 +55,34 @@ func (h *Handler) handleScheduleGeneratePost(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Count the days the user asked to generate, for the success
-	// banner. The maintenance call doesn't return this count; we
-	// compute it client-side from the start/end dates and the same
-	// weekday math the picker uses. Inclusive of start, exclusive
-	// of end would be the convention but we count both endpoints as
-	// days the admin explicitly chose to fill.
-	days := inclusiveWeekdayCount(start, end)
+	// Count the working days the user asked to generate, for the
+	// success banner. The maintenance call doesn't return this count;
+	// we compute it from the start/end dates and the same rule the
+	// generator uses: the weekdays, minus the public holidays the
+	// generator skips. A count that included the holidays overstated
+	// what was written — "Schedule generated (23 weekdays)" for a
+	// January with a public holiday in it, and the rota carried 22.
+	days := h.inclusiveWorkingDayCount(start, end)
 	SetFlash(w, r, "/", Flash{
 		Kind:  FlashKindReportScheduleGenerated,
 		Count: int64(days),
 	})
 }
 
-// inclusiveWeekdayCount returns the number of weekdays (Mon–Fri)
-// in the inclusive range [from, to]. The picker uses the same
-// math so the success banner's count matches what the admin
-// asked for.
-func inclusiveWeekdayCount(from, to time.Time) int {
+// inclusiveWorkingDayCount returns the number of working days
+// (Mon–Fri, minus the public holidays) in the inclusive range
+// [from, to]. The generator uses the same rule, so the success
+// banner's count matches what it wrote.
+func (h *Handler) inclusiveWorkingDayCount(from, to time.Time) int {
 	if to.Before(from) {
 		return 0
 	}
 	count := 0
 	for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
-		switch d.Weekday() {
-		case time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday:
-			count++
-		case time.Saturday, time.Sunday:
-			// Weekends don't count toward WFH quota usage.
+		if h.isNonBusinessDay(d) {
+			continue
 		}
+		count++
 	}
 	return count
 }

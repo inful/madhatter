@@ -1,0 +1,15 @@
+-- The address a login account had before it was moved onto the member's
+-- address.
+--
+-- The adoption links an account to the member whose display name
+-- matches the identity provider's, and moves the account onto that
+-- member's address. The address the provider reported is then gone --
+-- and it was the one thing that told the admin the sign-up was not
+-- the colleague it looked like: the pending list showed the same name
+-- AND the same address as the active member above it, and the approval
+-- was the only barrier.
+--
+-- The first address is kept, so the pending list can show the
+-- mismatch: "Priya / priya@corp.example (signed in as
+-- ann.smith@corp.example)".
+ALTER TABLE users ADD COLUMN original_email TEXT;

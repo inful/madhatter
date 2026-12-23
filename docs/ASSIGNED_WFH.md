@@ -93,7 +93,9 @@ is in [`plans/assigned-wfh-plan.md`](../plans/assigned-wfh-plan.md).
     dead rows are what an admin needs to find: a recurring row that was
     withdrawn by an older version takes the member's contractual day
     away, and re-toggling their recurring weekday does not bring it
-    back.
+    back. A recurring row whose day the member is **no longer contracted
+    for** is shown too: it is the row that keeps them off the rota, and
+    the admin has to be able to see it to clear it.
 
 ## How the picker decides
 

@@ -140,6 +140,14 @@ ORDER BY name;
 -- Moves the login account that holds the old address onto the new
 -- one. The account and the team member are linked by the address:
 -- the session carries the account, so the two must share it.
+--
+-- The address the account held is kept as original_email: it is the
+-- one the identity provider reported, and the pending list shows it,
+-- so an admin can see that a sign-up is not the colleague it looks
+-- like. The FIRST address is kept -- a second move does not overwrite
+-- it.
 UPDATE users
-SET email = sqlc.arg(new_email), updated_at = CURRENT_TIMESTAMP
+SET email = sqlc.arg(new_email),
+    original_email = COALESCE(original_email, email),
+    updated_at = CURRENT_TIMESTAMP
 WHERE email = sqlc.arg(old_email);

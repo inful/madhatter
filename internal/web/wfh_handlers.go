@@ -548,7 +548,7 @@ func (h *Handler) handleWFHAdminPage(w http.ResponseWriter, r *http.Request) {
 		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
 		return
 	}
-	data["Requests"] = h.loadAdminWFHWindow(ctx, memberNameMap(members))
+	data["Requests"] = h.loadAdminWFHWindow(ctx, members)
 	data["Members"] = wfhMemberOptions(activeMembers(members))
 	data["Today"] = time.Now().UTC().Format("2006-01-02")
 
@@ -590,7 +590,7 @@ const adminWFHWindowDays = 90
 // enriches them with the member names. Extracted from
 // handleWFHAdminPage so that single function doesn't carry the full
 // complexity budget.
-func (h *Handler) loadAdminWFHWindow(ctx context.Context, names map[string]string) []enrichedWFHRequest {
+func (h *Handler) loadAdminWFHWindow(ctx context.Context, members []database.TeamMember) []enrichedWFHRequest {
 	today := time.Now().UTC()
 	start := today.AddDate(0, 0, -adminWFHWindowDays).Format("2006-01-02")
 	end := today.AddDate(0, 0, adminWFHWindowDays).Format("2006-01-02")
@@ -602,7 +602,8 @@ func (h *Handler) loadAdminWFHWindow(ctx context.Context, names map[string]strin
 		return nil
 	}
 
-	enriched := enrichWFHRequests(filterAdminWindow(rows), h.wfhService)
+	names := memberNameMap(members)
+	enriched := enrichWFHRequests(filterAdminWindow(rows, members), h.wfhService)
 	for i := range enriched {
 		enriched[i].MemberName = names[enriched[i].MemberID]
 	}
@@ -622,18 +623,53 @@ func memberNameMap(members []database.TeamMember) map[string]string {
 // filterAdminWindow drops the healthy recurring rows: the member's
 // contractual days, which the team page owns. Every other row in the
 // window is shown whatever its state — the dead rows (withdrawn,
-// denied, pending) are exactly what the admin needs to find, and a
-// dead recurring row is the most likely one of them.
-func filterAdminWindow(requests []database.WFHRequest) []database.WFHRequest {
+// denied, pending) are exactly what the admin needs to find.
+//
+// A recurring row whose day the member is NO LONGER contracted for is
+// shown too: it is the row that keeps them off the rota, and the
+// admin has to be able to see it to clear it.
+func filterAdminWindow(requests []database.WFHRequest, members []database.TeamMember) []database.WFHRequest {
+	byID := make(map[string]database.TeamMember, len(members))
+	for i := range members {
+		byID[members[i].ID] = members[i]
+	}
 	out := requests[:0:0]
 	for i := range requests {
 		r := &requests[i]
-		if r.IsRecurring && r.Status == database.WFHStatusApproved {
+		if r.IsRecurring && r.Status == database.WFHStatusApproved && stillContractual(r, byID) {
 			continue
 		}
 		out = append(out, *r)
 	}
 	return out
+}
+
+// stillContractual reports whether the row's day is still one of the
+// member's contractual WFH days.
+func stillContractual(r *database.WFHRequest, members map[string]database.TeamMember) bool {
+	member, known := members[r.MemberID]
+	if !known {
+		return false
+	}
+	date, err := time.Parse("2006-01-02", r.Date)
+	if err != nil {
+		return false
+	}
+	switch date.Weekday() {
+	case time.Monday:
+		return member.RecurringWFHMonday
+	case time.Tuesday:
+		return member.RecurringWFHTuesday
+	case time.Wednesday:
+		return member.RecurringWFHWednesday
+	case time.Thursday:
+		return member.RecurringWFHThursday
+	case time.Friday:
+		return member.RecurringWFHFriday
+	case time.Saturday, time.Sunday:
+		// The weekend is never a contractual WFH day.
+	}
+	return false
 }
 
 // handleWFHAdminSettle triggers a manual settlement run.

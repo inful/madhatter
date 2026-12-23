@@ -391,6 +391,7 @@
                         <div class="column">
                             <strong class="is-size-5">{{.Name}}</strong><br>
                             <span class="has-text-grey">{{.Email}}</span><br>
+                            {{if .OriginalEmail}}<span class="has-text-grey is-size-7">Signed in as {{.OriginalEmail}}</span><br>{{end}}
                             {{if .CreatedAt}}<span class="has-text-grey is-size-7">Signed in {{.CreatedAt}}</span>{{end}}
                         </div>
                         <div class="column is-narrow">

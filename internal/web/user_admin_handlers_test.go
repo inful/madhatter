@@ -129,7 +129,7 @@ func TestHandleUserDeny_RefusesDeactivatedUser(t *testing.T) {
 	deactivated, err := db.GetQueries().CreateActiveUser(ctx,
 		activeUserParams("deactivated-deny", "deactivated-deny@example.com", "Deactivated", 0))
 	require.NoError(t, err)
-	_, err = db.GetQueries().DeactivateUser(ctx, deactivated.ID)
+	_, err = db.GetQueries().DeactivateUserUnlessLastAdmin(ctx, deactivated.ID)
 	require.NoError(t, err)
 
 	req := buildDenyRequest(deactivated.ID)
@@ -161,7 +161,7 @@ func TestHandleUserReactivate_RefusesPendingUser(t *testing.T) {
 	admin, err := db.GetQueries().CreateActiveUser(ctx,
 		activeUserParams("admin-reactivate-pending", "admin-reactivate-pending@example.com", "Admin", 1))
 	require.NoError(t, err)
-	pending, err := db.GetQueries().CreateUser(ctx,
+	pending, err := db.GetQueries().CreateUserAsFirstAdmin(ctx,
 		pendingUserParams("pending-reactivate", "pending-reactivate@example.com", "Pending"))
 	require.NoError(t, err)
 
@@ -193,7 +193,7 @@ func TestHandleUserReactivate_ReactivatesDeactivatedUser(t *testing.T) {
 	deactivated, err := db.GetQueries().CreateActiveUser(ctx,
 		activeUserParams("deactivated-reactivate", "deactivated-reactivate@example.com", "Deactivated", 0))
 	require.NoError(t, err)
-	_, err = db.GetQueries().DeactivateUser(ctx, deactivated.ID)
+	_, err = db.GetQueries().DeactivateUserUnlessLastAdmin(ctx, deactivated.ID)
 	require.NoError(t, err)
 
 	req := buildReactivateRequest(deactivated.ID)

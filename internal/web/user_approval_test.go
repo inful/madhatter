@@ -72,8 +72,9 @@ func TestUserApprovalFlow_PendingUserCannotLogin(t *testing.T) {
 	require.NoError(t, err)
 
 	// Create the pending user via the production path: a row from
-	// CreateUser (the SQL the OAuth flow calls). Active = 0.
-	pendingUser, err := db.GetQueries().CreateUser(ctx, pendingUserParams("pending-1", "alice@example.com", "Alice"))
+	// CreateUserAsFirstAdmin (the SQL the OAuth flow calls). The
+	// admin above exists, so the query makes this one pending.
+	pendingUser, err := db.GetQueries().CreateUserAsFirstAdmin(ctx, pendingUserParams("pending-1", "alice@example.com", "Alice"))
 	require.NoError(t, err)
 	require.True(t, pendingUser.IsActive.Valid)
 	require.Equal(t, int64(0), pendingUser.IsActive.Int64,
@@ -127,7 +128,7 @@ func TestUserApprovalFlow_DenyRemovesUserAndInvalidatesSession(t *testing.T) {
 
 	adminUser, err := db.GetQueries().CreateActiveUser(ctx, activeUserParams("admin-2", "admin@example.com", "Admin", 1))
 	require.NoError(t, err)
-	pendingUser, err := db.GetQueries().CreateUser(ctx, pendingUserParams("pending-2", "bob@example.com", "Bob"))
+	pendingUser, err := db.GetQueries().CreateUserAsFirstAdmin(ctx, pendingUserParams("pending-2", "bob@example.com", "Bob"))
 	require.NoError(t, err)
 
 	// Issue a session for the pending user.
@@ -176,12 +177,12 @@ func TestUserApprovalFlow_TeamPage_ApproveEndpoint(t *testing.T) {
 
 	adminUser, err := db.GetQueries().CreateActiveUser(ctx, activeUserParams("admin-3", "admin@example.com", "Admin", 1))
 	require.NoError(t, err)
-	_, err = db.GetQueries().CreateUser(ctx, pendingUserParams("pending-3", "carol@example.com", "Carol"))
+	_, err = db.GetQueries().CreateUserAsFirstAdmin(ctx, pendingUserParams("pending-3", "carol@example.com", "Carol"))
 	require.NoError(t, err)
 
-	before, err := db.GetQueries().CountPendingUsers(ctx)
+	before, err := db.GetQueries().ListPendingUsers(ctx)
 	require.NoError(t, err)
-	require.Equal(t, int64(1), before)
+	require.Len(t, before, 1)
 
 	// The handler is admin-gated; the admin must be in the request
 	// context. We hand-build a session cookie and a request.
@@ -221,9 +222,9 @@ func TestUserApprovalFlow_TeamPage_ApproveEndpoint(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(1), carol.IsActive.Int64)
 
-	after, err := db.GetQueries().CountPendingUsers(ctx)
+	after, err := db.GetQueries().ListPendingUsers(ctx)
 	require.NoError(t, err)
-	require.Equal(t, int64(0), after)
+	require.Empty(t, after)
 }
 
 // TestUserApprovalFlow_TeamPage_DeactivateReactivate covers the
@@ -251,7 +252,7 @@ func TestUserApprovalFlow_TeamPage_DeactivateReactivate(t *testing.T) {
 
 	// Deactivate via the SQL path (the handler composes a session
 	// and team-member deactivation; the SQL is the source of truth).
-	post, err := db.GetQueries().DeactivateUser(ctx, activeUser.ID)
+	post, err := db.GetQueries().DeactivateUserUnlessLastAdmin(ctx, activeUser.ID)
 	require.NoError(t, err)
 	require.Equal(t, int64(0), post.IsActive.Int64)
 	require.True(t, post.DeactivatedAt.Valid, "deactivation sets deactivated_at")
@@ -278,9 +279,13 @@ func TestUserApprovalFlow_NonAdminCannotApprove(t *testing.T) {
 	h, sessionManager := newApprovalHandler(t, db)
 	ctx := context.Background()
 
+	// An admin exists, so the pending user below is pending: the
+	// production query makes the first user an active admin.
+	_, err := db.GetQueries().CreateActiveUser(ctx, activeUserParams("admin-5", "admin-5@example.com", "Admin", 1))
+	require.NoError(t, err)
 	regular, err := db.GetQueries().CreateActiveUser(ctx, activeUserParams("regular-5", "eve@example.com", "Eve", 0))
 	require.NoError(t, err)
-	pending, err := db.GetQueries().CreateUser(ctx, pendingUserParams("pending-5", "frank@example.com", "Frank"))
+	pending, err := db.GetQueries().CreateUserAsFirstAdmin(ctx, pendingUserParams("pending-5", "frank@example.com", "Frank"))
 	require.NoError(t, err)
 
 	regularSession, err := sessionManager.CreateSession(ctx, regular.ID)
@@ -311,7 +316,11 @@ func TestUserApprovalFlow_MissingSessionIsUnauthorized(t *testing.T) {
 	h, _ := newApprovalHandler(t, db)
 	ctx := context.Background()
 
-	pending, err := db.GetQueries().CreateUser(ctx, pendingUserParams("pending-noauth", "noauth@example.com", "NoAuth"))
+	// An admin exists, so the pending user below is pending: the
+	// production query makes the first user an active admin.
+	_, err := db.GetQueries().CreateActiveUser(ctx, activeUserParams("admin-noauth", "admin-noauth@example.com", "Admin", 1))
+	require.NoError(t, err)
+	pending, err := db.GetQueries().CreateUserAsFirstAdmin(ctx, pendingUserParams("pending-noauth", "noauth@example.com", "NoAuth"))
 	require.NoError(t, err)
 
 	rec := httptest.NewRecorder()
@@ -343,12 +352,12 @@ func TestHandleUserDeny_DoesNotDeactivateAnActiveMember(t *testing.T) {
 	_, err := db.AddTeamMember(ctx, "Ann", "ann@corp.example", nil)
 	require.NoError(t, err)
 
-	// A pending sign-up that was adopted onto that member: its
-	// account carries the member's address.
-	pending, err := db.GetQueries().CreateUser(ctx, pendingUserParams("pending-ann", "ann@corp.example", "Ann"))
+	admin, err := db.GetQueries().CreateActiveUser(ctx, activeUserParams("admin-deny-active", "admin-deny-active@example.com", "Admin", 1))
 	require.NoError(t, err)
 
-	admin, err := db.GetQueries().CreateActiveUser(ctx, activeUserParams("admin-deny-active", "admin-deny-active@example.com", "Admin", 1))
+	// A pending sign-up that was adopted onto that member: its
+	// account carries the member's address.
+	pending, err := db.GetQueries().CreateUserAsFirstAdmin(ctx, pendingUserParams("pending-ann", "ann@corp.example", "Ann"))
 	require.NoError(t, err)
 
 	req := buildDenyRequest(pending.ID)
@@ -377,7 +386,7 @@ func TestHandleUserApprove_RefusesDeactivatedUser(t *testing.T) {
 	require.NoError(t, err)
 	deactivated, err := db.GetQueries().CreateActiveUser(ctx, activeUserParams("deactivated-approve", "deactivated-approve@example.com", "Deactivated", 0))
 	require.NoError(t, err)
-	_, err = db.GetQueries().DeactivateUser(ctx, deactivated.ID)
+	_, err = db.GetQueries().DeactivateUserUnlessLastAdmin(ctx, deactivated.ID)
 	require.NoError(t, err)
 
 	rec := httptest.NewRecorder()
@@ -500,7 +509,7 @@ func TestHandleUserDeny_DeletesPendingUser(t *testing.T) {
 
 	admin, err := db.GetQueries().CreateActiveUser(ctx, activeUserParams("admin-deny-2", "admin-deny-2@example.com", "Admin", 1))
 	require.NoError(t, err)
-	pending, err := db.GetQueries().CreateUser(ctx, pendingUserParams("pending-deny-2", "pending-deny-2@example.com", "Pending"))
+	pending, err := db.GetQueries().CreateUserAsFirstAdmin(ctx, pendingUserParams("pending-deny-2", "pending-deny-2@example.com", "Pending"))
 	require.NoError(t, err)
 
 	req := buildDenyRequest(pending.ID)
@@ -613,7 +622,7 @@ func TestUserApprovalFlow_ApproveActivatesTheTeamMember(t *testing.T) {
 
 	adminUser, err := db.GetQueries().CreateActiveUser(ctx, activeUserParams("admin-m-1", "admin-m-1@example.com", "Admin", 1))
 	require.NoError(t, err)
-	pendingUser, err := db.GetQueries().CreateUser(ctx, pendingUserParams("pending-m-1", "gina@example.com", "Gina"))
+	pendingUser, err := db.GetQueries().CreateUserAsFirstAdmin(ctx, pendingUserParams("pending-m-1", "gina@example.com", "Gina"))
 	require.NoError(t, err)
 
 	// The pending sign-up's team member row: present, but not active.
@@ -675,10 +684,15 @@ func activeUserParams(id, email, name string, isAdmin int) sqlc.CreateActiveUser
 	}
 }
 
-// pendingUserParams builds the sqlc.CreateUserParams for a
-// pending user (is_active is hard-coded to 0 by the query).
-func pendingUserParams(id, email, name string) sqlc.CreateUserParams {
-	return sqlc.CreateUserParams{
+// pendingUserParams builds the sqlc.CreateUserAsFirstAdminParams for
+// a pending user.
+//
+// The query is the production one: it makes the FIRST user an active
+// admin and everybody else pending, so the fixture needs an admin to
+// exist before the pending user is created — that is the state
+// production is in after the first sign-in.
+func pendingUserParams(id, email, name string) sqlc.CreateUserAsFirstAdminParams {
+	return sqlc.CreateUserAsFirstAdminParams{
 		ID:         id,
 		Email:      email,
 		Name:       name,

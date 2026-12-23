@@ -50,7 +50,7 @@ A comprehensive support duty management system with automatic scheduling, leave 
 ## Quick Start
 
 ### Prerequisites
-- Go 1.25 or later
+- Go 1.26 or later
 - SQLite3 (included via github.com/ncruces/go-sqlite3)
 
 ### Installation
@@ -123,7 +123,7 @@ form. The end date is inclusive.
 ## Architecture Overview
 
 ### Technology Stack
-- **Language**: Go 1.25
+- **Language**: Go 1.26
 - **API Framework**: HUMA v2 with go-chi/chi router
 - **Web Framework**: HTMX (server-side rendering)
 - **Database**: SQLite (github.com/ncruces/go-sqlite3)
@@ -941,27 +941,15 @@ docker run -d --name madhatter \
   ghcr.io/inful/madhatter:latest
 ```
 
-Building an image from source:
+Building an image from source: use the `Dockerfile` in this repository —
+it is the one the release pipeline builds, and it is kept in step with
+it. Copy it rather than writing your own: the base image is pinned by
+digest on purpose ("latest" silently changes the libc and the CA store
+under the binary), and the entry point is the name GoReleaser gives
+the binary.
 
-```dockerfile
-FROM golang:1.26-alpine AS builder
-WORKDIR /app
-COPY . .
-RUN go build -o support-rota
-
-FROM alpine:latest
-# The CA store is what makes the HTTPS calls work at all: the OAuth
-# code exchange, the holiday iCal fetch and SMTP-over-TLS all fail with
-# "certificate signed by unknown authority" without it.
-RUN apk --no-cache add ca-certificates
-COPY --from=builder /app/support-rota /usr/local/bin/
-# The published image runs unprivileged (uid 100, gid 101).
-RUN addgroup -S madhatter && adduser -S madhatter -G madhatter
-USER madhatter
-WORKDIR /home/madhatter
-EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/support-rota", "serve"]
-CMD ["8080"]
+```bash
+docker build -t madhatter:local .
 ```
 
 ### Systemd Service

@@ -136,7 +136,17 @@ func TestDevelopmentUserStore_Resolve_DeactivatedDefaultIsNotReactivated(t *test
 		IsAdmin:    sql.NullInt64{Int64: 1, Valid: true},
 	})
 	require.NoError(t, err)
-	_, err = db.GetQueries().DeactivateUser(ctx, created.ID)
+	// Another admin, so the deactivation is not the last one.
+	_, err = db.GetQueries().CreateActiveUser(ctx, sqlc.CreateActiveUserParams{
+		ID:         "second-admin",
+		Email:      "second-admin@example.com",
+		Name:       "Second Admin",
+		Provider:   FakeProviderName,
+		ProviderID: "second-admin",
+		IsAdmin:    sql.NullInt64{Int64: 1, Valid: true},
+	})
+	require.NoError(t, err)
+	_, err = db.GetQueries().DeactivateUserUnlessLastAdmin(ctx, created.ID)
 	require.NoError(t, err)
 
 	info, err := store.Resolve(ctx, " "+DefaultDevelopmentUserEmail+" ")

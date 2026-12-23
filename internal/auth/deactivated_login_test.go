@@ -90,17 +90,28 @@ func TestAuthManager_HandleCallback_DeactivatedAccountIsNotAwaitingApproval(t *t
 	queries := db.GetQueries()
 	ctx := context.Background()
 
+	// An admin exists, so the account below is a pending one: the
+	// production query makes the first user an active admin.
+	_, err := queries.CreateActiveUser(ctx, sqlc.CreateActiveUserParams{
+		ID:         "admin-1",
+		Email:      "admin@example.com",
+		Name:       "Admin",
+		Provider:   "fake",
+		ProviderID: "admin-1",
+		IsAdmin:    sql.NullInt64{Int64: 1, Valid: true},
+	})
+	require.NoError(t, err)
+
 	// The account exists and an admin switched it off.
-	_, err := queries.CreateUser(ctx, sqlc.CreateUserParams{
+	_, err = queries.CreateUserAsFirstAdmin(ctx, sqlc.CreateUserAsFirstAdminParams{
 		ID:         "user-1",
 		Email:      DefaultDevelopmentUserEmail,
 		Name:       DefaultDevelopmentUserName,
 		Provider:   "fake",
 		ProviderID: "dev-user-1",
-		IsAdmin:    sql.NullInt64{},
 	})
 	require.NoError(t, err)
-	_, err = queries.DeactivateUser(ctx, "user-1")
+	_, err = queries.DeactivateUserUnlessLastAdmin(ctx, "user-1")
 	require.NoError(t, err)
 
 	providerFactory := NewProviderFactory(map[string]ProviderConfig{

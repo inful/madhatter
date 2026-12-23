@@ -13,17 +13,6 @@ SELECT * FROM users
 WHERE provider = ? AND provider_id = ? 
 LIMIT 1;
 
--- name: CreateUser :one
--- Inserts a user as pending (is_active = 0). The first-ever
--- user is bootstrapped via CreateUserAsFirstAdmin instead, which
--- sets is_active = 1 atomically.
-INSERT INTO users (
-    id, email, name, provider, provider_id, is_admin, is_active
-) VALUES (
-    ?, ?, ?, ?, ?, ?, 0
-)
-RETURNING *;
-
 -- name: CreateActiveUser :one
 -- Inserts an already-active user. Used by test fixtures and the
 -- dev-mode seeder; the production OAuth flow goes through
@@ -83,24 +72,11 @@ ORDER BY name;
 SELECT COUNT(*) FROM users
 WHERE is_admin = 1 AND is_active = 1;
 
--- name: CountPendingUsers :one
-SELECT COUNT(*) FROM users
-WHERE is_active = 0 AND deactivated_at IS NULL;
-
 -- name: ApproveUser :one
 -- Activates a pending user. The deactivated_at column stays NULL
 -- (it was NULL while pending and is cleared on approve).
 UPDATE users
 SET is_active = 1, deactivated_at = NULL, updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-RETURNING *;
-
--- name: DeactivateUser :one
--- Admin-initiated deactivation of an active user. Sets
--- deactivated_at; the team page can offer reactivate from this
--- state.
-UPDATE users
-SET is_active = 0, deactivated_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
 RETURNING *;
 

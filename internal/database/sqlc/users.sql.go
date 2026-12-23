@@ -49,18 +49,6 @@ func (q *Queries) CountAdmins(ctx context.Context) (int64, error) {
 	return count, err
 }
 
-const countPendingUsers = `-- name: CountPendingUsers :one
-SELECT COUNT(*) FROM users
-WHERE is_active = 0 AND deactivated_at IS NULL
-`
-
-func (q *Queries) CountPendingUsers(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countPendingUsers)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createActiveUser = `-- name: CreateActiveUser :one
 INSERT INTO users (
     id, email, name, provider, provider_id, is_admin, is_active
@@ -84,52 +72,6 @@ type CreateActiveUserParams struct {
 // CreateUser (pending) and is approved by an admin.
 func (q *Queries) CreateActiveUser(ctx context.Context, arg CreateActiveUserParams) (User, error) {
 	row := q.db.QueryRowContext(ctx, createActiveUser,
-		arg.ID,
-		arg.Email,
-		arg.Name,
-		arg.Provider,
-		arg.ProviderID,
-		arg.IsAdmin,
-	)
-	var i User
-	err := row.Scan(
-		&i.ID,
-		&i.Email,
-		&i.Name,
-		&i.Provider,
-		&i.ProviderID,
-		&i.IsAdmin,
-		&i.IsActive,
-		&i.DeactivatedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const createUser = `-- name: CreateUser :one
-INSERT INTO users (
-    id, email, name, provider, provider_id, is_admin, is_active
-) VALUES (
-    ?, ?, ?, ?, ?, ?, 0
-)
-RETURNING id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, created_at, updated_at
-`
-
-type CreateUserParams struct {
-	ID         string        `json:"id"`
-	Email      string        `json:"email"`
-	Name       string        `json:"name"`
-	Provider   string        `json:"provider"`
-	ProviderID string        `json:"provider_id"`
-	IsAdmin    sql.NullInt64 `json:"is_admin"`
-}
-
-// Inserts a user as pending (is_active = 0). The first-ever
-// user is bootstrapped via CreateUserAsFirstAdmin instead, which
-// sets is_active = 1 atomically.
-func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
-	row := q.db.QueryRowContext(ctx, createUser,
 		arg.ID,
 		arg.Email,
 		arg.Name,
@@ -183,34 +125,6 @@ func (q *Queries) CreateUserAsFirstAdmin(ctx context.Context, arg CreateUserAsFi
 		arg.Provider,
 		arg.ProviderID,
 	)
-	var i User
-	err := row.Scan(
-		&i.ID,
-		&i.Email,
-		&i.Name,
-		&i.Provider,
-		&i.ProviderID,
-		&i.IsAdmin,
-		&i.IsActive,
-		&i.DeactivatedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const deactivateUser = `-- name: DeactivateUser :one
-UPDATE users
-SET is_active = 0, deactivated_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-RETURNING id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, created_at, updated_at
-`
-
-// Admin-initiated deactivation of an active user. Sets
-// deactivated_at; the team page can offer reactivate from this
-// state.
-func (q *Queries) DeactivateUser(ctx context.Context, id string) (User, error) {
-	row := q.db.QueryRowContext(ctx, deactivateUser, id)
 	var i User
 	err := row.Scan(
 		&i.ID,

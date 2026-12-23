@@ -105,7 +105,7 @@ func TestUserAdminHandlers_LogTheMemberDeactivationFailure(t *testing.T) {
 		target, err := db.GetQueries().CreateActiveUser(ctx,
 			activeUserParams("user-reactivate", "user-reactivate@example.com", "Target", 0))
 		require.NoError(t, err)
-		_, err = db.GetQueries().DeactivateUser(ctx, target.ID)
+		_, err = db.GetQueries().DeactivateUserUnlessLastAdmin(ctx, target.ID)
 		require.NoError(t, err)
 		memberID, err := db.AddTeamMember(ctx, "Target", "user-reactivate@example.com", nil)
 		require.NoError(t, err)
@@ -134,7 +134,7 @@ func TestUserAdminHandlers_LogTheMemberDeactivationFailure(t *testing.T) {
 	})
 
 	t.Run("deny", func(t *testing.T) {
-		pending, err := db.GetQueries().CreateUser(ctx,
+		pending, err := db.GetQueries().CreateUserAsFirstAdmin(ctx,
 			pendingUserParams("user-deny-log", "user-deny-log@example.com", "Pending"))
 		require.NoError(t, err)
 		// The member row of a sign-up is pending. An ACTIVE row is a

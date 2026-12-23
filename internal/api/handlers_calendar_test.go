@@ -136,6 +136,9 @@ func TestSubscribeCalendar_CalendarURLHonoursForwardedHeaders(t *testing.T) {
 	req.Header.Set("Cookie", "session_token="+token)
 	req.Header.Set("X-Forwarded-Proto", "https")
 	req.Header.Set("X-Forwarded-Host", "public.example.com")
+	// The proxy marker: a header only a proxy in front of the server
+	// would add. Without it the host is not read.
+	req.Header.Set("X-Forwarded-For", "203.0.113.7")
 	req.Host = "rota.internal:8080"
 
 	w := httptest.NewRecorder()

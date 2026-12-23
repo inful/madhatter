@@ -33,10 +33,23 @@ func TestAPIBaseURL_PinsTheForwardedHeaderRules(t *testing.T) {
 			want: "http://rota.example.com",
 		},
 		{
+			// A proxy sends a marker with the host: the claim is only
+			// worth reading when something in front of the server
+			// wrote it.
 			name:    "forwarded host",
 			host:    "internal:8080",
-			headers: map[string]string{"X-Forwarded-Host": "rota.example.com"},
+			headers: map[string]string{"X-Forwarded-Host": "rota.example.com", "X-Forwarded-For": "203.0.113.9"},
 			want:    "http://rota.example.com",
+		},
+		{
+			// Without a marker there is nothing in front of the server
+			// that wrote the host, so the request's own host stands.
+			// The URLs built from it carry the member's feed token:
+			// the host decides where that token goes.
+			name:    "forwarded host without a proxy marker",
+			host:    "internal:8080",
+			headers: map[string]string{"X-Forwarded-Host": "rota.example.com"},
+			want:    "http://internal:8080",
 		},
 		{
 			name:    "forwarded proto",

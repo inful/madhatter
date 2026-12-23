@@ -29,7 +29,9 @@ func TestMeetingDescription_TextAndHTMLShareOneSnapshot(t *testing.T) {
 	dateStr := day.Format(meetingDateLayout)
 
 	opts := MeetingsOptions{}
-	data, err := buildMeetingDescriptionData(ctx, db, dateStr, morningMeetingSummary, morningMeetingSeedKey, true, opts)
+	src, err := newMeetingsSource(ctx, db)
+	require.NoError(t, err)
+	data, err := buildMeetingDescriptionData(ctx, src, dateStr, morningMeetingSummary, morningMeetingSeedKey, true, opts)
 	require.NoError(t, err)
 
 	// The snapshot is taken; the database goes away.

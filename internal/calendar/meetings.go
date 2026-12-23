@@ -56,6 +56,27 @@ type MeetingsOptions struct {
 	SeedSalt string
 }
 
+// meetingsSource is what the meetings generator reads from: the
+// database and the roster.
+//
+// The roster is the same for every day of a feed, so it is loaded
+// once and carried here. It was loaded once per day before, and a
+// feed covers ninety days: the public feed asked the database for
+// the team once for every day it rendered.
+type meetingsSource struct {
+	db      *database.DB
+	members []database.TeamMember
+}
+
+// newMeetingsSource loads the roster the feed is rendered against.
+func newMeetingsSource(ctx context.Context, db *database.DB) (*meetingsSource, error) {
+	members, err := db.GetActiveTeamMembers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &meetingsSource{db: db, members: members}, nil
+}
+
 // MeetingLink represents an extra resource link to attach to meeting events.
 // If HTML is set, it will be rendered as-is in HTML descriptions.
 // If Label+URL are set, the HTML renderer will generate an <a> tag.
@@ -238,6 +259,11 @@ func GenerateMeetingsICalForTokenFrom(
 		loc = time.UTC
 	}
 
+	src, err := newMeetingsSource(ctx, db)
+	if err != nil {
+		return "", err
+	}
+
 	generator := NewICalGeneratorWithMetadata(
 		"Support Meetings Calendar",
 		"Daily morning meeting (Tue-Fri) and project meeting (Mon)",
@@ -261,7 +287,7 @@ func GenerateMeetingsICalForTokenFrom(
 			continue
 		}
 
-		if err := addMeetingForDay(ctx, db, generator, d, loc, opts); err != nil {
+		if err := addMeetingForDay(ctx, src, generator, d, loc, opts); err != nil {
 			return "", err
 		}
 	}
@@ -269,12 +295,12 @@ func GenerateMeetingsICalForTokenFrom(
 	return generator.Serialize()
 }
 
-func addMeetingForDay(ctx context.Context, db *database.DB, g *ICalGenerator, day time.Time, loc *time.Location, opts MeetingsOptions) error {
+func addMeetingForDay(ctx context.Context, src *meetingsSource, g *ICalGenerator, day time.Time, loc *time.Location, opts MeetingsOptions) error {
 	switch day.Weekday() {
 	case time.Monday:
-		return addProjectMeetingEvent(ctx, db, g, day, loc, opts)
+		return addProjectMeetingEvent(ctx, src, g, day, loc, opts)
 	case time.Tuesday, time.Wednesday, time.Thursday, time.Friday:
-		return addMorningMeetingEvent(ctx, db, g, day, loc, opts)
+		return addMorningMeetingEvent(ctx, src, g, day, loc, opts)
 	case time.Saturday, time.Sunday:
 		return nil
 	}
@@ -282,7 +308,7 @@ func addMeetingForDay(ctx context.Context, db *database.DB, g *ICalGenerator, da
 	return nil
 }
 
-func addMorningMeetingEvent(ctx context.Context, db *database.DB, g *ICalGenerator, day time.Time, loc *time.Location, opts MeetingsOptions) error {
+func addMorningMeetingEvent(ctx context.Context, src *meetingsSource, g *ICalGenerator, day time.Time, loc *time.Location, opts MeetingsOptions) error {
 	dateStr := day.In(loc).Format(meetingDateLayout)
 	uid := fmt.Sprintf("meeting-morning-%s@supportrota", strings.ReplaceAll(dateStr, "-", ""))
 
@@ -301,7 +327,7 @@ func addMorningMeetingEvent(ctx context.Context, db *database.DB, g *ICalGenerat
 		event.SetURL(opts.TeamsURL)
 	}
 
-	rendered, err := renderMorningMeeting(ctx, db, day, loc, opts)
+	rendered, err := renderMorningMeeting(ctx, src, day, loc, opts)
 	if err != nil {
 		return err
 	}
@@ -310,7 +336,7 @@ func addMorningMeetingEvent(ctx context.Context, db *database.DB, g *ICalGenerat
 	return nil
 }
 
-func addProjectMeetingEvent(ctx context.Context, db *database.DB, g *ICalGenerator, day time.Time, loc *time.Location, opts MeetingsOptions) error {
+func addProjectMeetingEvent(ctx context.Context, src *meetingsSource, g *ICalGenerator, day time.Time, loc *time.Location, opts MeetingsOptions) error {
 	dateStr := day.In(loc).Format(meetingDateLayout)
 	uid := fmt.Sprintf("meeting-project-%s@supportrota", strings.ReplaceAll(dateStr, "-", ""))
 
@@ -329,7 +355,7 @@ func addProjectMeetingEvent(ctx context.Context, db *database.DB, g *ICalGenerat
 		event.SetURL(opts.TeamsURL)
 	}
 
-	rendered, err := renderProjectMeeting(ctx, db, day, loc, opts)
+	rendered, err := renderProjectMeeting(ctx, src, day, loc, opts)
 	if err != nil {
 		return err
 	}
@@ -424,19 +450,19 @@ func buildMeetingDescription(data meetingDescriptionData, opts MeetingsOptions) 
 
 func buildMeetingDescriptionData(
 	ctx context.Context,
-	db *database.DB,
+	src *meetingsSource,
 	dateStr string,
 	meetingName string,
 	meetingSeedKey string,
 	includeJazzHands bool,
 	opts MeetingsOptions,
 ) (meetingDescriptionData, error) {
-	present, away, err := getPresenceForDate(ctx, db, dateStr)
+	present, away, err := getPresenceForDate(ctx, src, dateStr)
 	if err != nil {
 		return meetingDescriptionData{}, err
 	}
 
-	supportName, _, supportIsCover, err := getSupportForDate(ctx, db, dateStr)
+	supportName, _, supportIsCover, err := getSupportForDate(ctx, src.db, dateStr)
 	if err != nil {
 		return meetingDescriptionData{}, err
 	}
@@ -520,23 +546,18 @@ func setTimedEventWithTZID(event *ics.VEvent, startAt, endAt time.Time, timezone
 // working from home. A colleague working from home is at the meeting
 // — the meeting is a call — so they are with the people who are
 // there, and only the people on leave are away.
-func getPresenceForDate(ctx context.Context, db *database.DB, dateStr string) ([]database.TeamMember, []database.TeamMember, error) {
-	members, err := db.GetActiveTeamMembers(ctx)
+func getPresenceForDate(ctx context.Context, src *meetingsSource, dateStr string) ([]database.TeamMember, []database.TeamMember, error) {
+	leaveRecords, err := src.db.GetLeaveByDate(ctx, dateStr)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	leaveRecords, err := db.GetLeaveByDate(ctx, dateStr)
+	wfhRequests, err := src.db.GetWFHRequestsByDateAndStatus(ctx, dateStr, database.WFHStatusApproved)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	wfhRequests, err := db.GetWFHRequestsByDateAndStatus(ctx, dateStr, database.WFHStatusApproved)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	onSite, onLeave, wfh := splitActiveByFlags(members, leaveRecords, wfhRequests)
+	onSite, onLeave, wfh := splitActiveByFlags(src.members, leaveRecords, wfhRequests)
 
 	present := make([]database.TeamMember, 0, len(onSite)+len(wfh))
 	away := make([]database.TeamMember, 0, len(onLeave))
@@ -615,31 +636,46 @@ func GenerateMeetingsForDate(
 		return &DayMeetings{Date: dateStr, Meetings: nil}, nil
 	}
 
-	result := &DayMeetings{Date: dateStr}
+	src, err := newMeetingsSource(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+
+	meetings, err := renderWeekdayMeetings(ctx, src, day, loc, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	return &DayMeetings{Date: dateStr, Meetings: meetings}, nil
+}
+
+// renderWeekdayMeetings renders the meeting the weekday carries, and
+// nothing for a day that carries none.
+func renderWeekdayMeetings(ctx context.Context, src *meetingsSource, day time.Time, loc *time.Location, opts MeetingsOptions) ([]MeetingRender, error) {
 	switch day.Weekday() {
 	case time.Monday:
-		m, err := renderProjectMeeting(ctx, db, day, loc, opts)
+		m, err := renderProjectMeeting(ctx, src, day, loc, opts)
 		if err != nil {
 			return nil, err
 		}
-		result.Meetings = []MeetingRender{m}
+		return []MeetingRender{m}, nil
 	case time.Tuesday, time.Wednesday, time.Thursday, time.Friday:
-		m, err := renderMorningMeeting(ctx, db, day, loc, opts)
+		m, err := renderMorningMeeting(ctx, src, day, loc, opts)
 		if err != nil {
 			return nil, err
 		}
-		result.Meetings = []MeetingRender{m}
+		return []MeetingRender{m}, nil
 	case time.Saturday, time.Sunday:
 		// No meetings on weekends. The isBusinessDay check above
 		// already returns an empty result for non-business days, so
 		// this branch is mostly defensive.
 	}
-	return result, nil
+	return nil, nil
 }
 
 // renderMorningMeeting produces the rendered text and HTML for a
 // morning-shuffle meeting on the given day.
-func renderMorningMeeting(ctx context.Context, db *database.DB, day time.Time, loc *time.Location, opts MeetingsOptions) (MeetingRender, error) {
+func renderMorningMeeting(ctx context.Context, src *meetingsSource, day time.Time, loc *time.Location, opts MeetingsOptions) (MeetingRender, error) {
 	dateStr := day.In(loc).Format(meetingDateLayout)
 	startAt := time.Date(day.Year(), day.Month(), day.Day(), meetingStartHour, meetingStartMinute, 0, 0, loc)
 	endAt := startAt.Add(morningMeetingMinutes * time.Minute)
@@ -647,7 +683,7 @@ func renderMorningMeeting(ctx context.Context, db *database.DB, day time.Time, l
 	// The day's data is built once: the text and the HTML render
 	// from the same snapshot, so the two never disagree about who is
 	// there — and the day's presence is read once, not twice.
-	data, err := buildMeetingDescriptionData(ctx, db, dateStr, morningMeetingSummary, morningMeetingSeedKey, true, opts)
+	data, err := buildMeetingDescriptionData(ctx, src, dateStr, morningMeetingSummary, morningMeetingSeedKey, true, opts)
 	if err != nil {
 		return MeetingRender{}, err
 	}
@@ -672,7 +708,7 @@ func renderMorningMeeting(ctx context.Context, db *database.DB, day time.Time, l
 
 // renderProjectMeeting produces the rendered text and HTML for a
 // project-shuffle meeting on the given day.
-func renderProjectMeeting(ctx context.Context, db *database.DB, day time.Time, loc *time.Location, opts MeetingsOptions) (MeetingRender, error) {
+func renderProjectMeeting(ctx context.Context, src *meetingsSource, day time.Time, loc *time.Location, opts MeetingsOptions) (MeetingRender, error) {
 	dateStr := day.In(loc).Format(meetingDateLayout)
 	startAt := time.Date(day.Year(), day.Month(), day.Day(), meetingStartHour, meetingStartMinute, 0, 0, loc)
 	endAt := startAt.Add(projectMeetingMinutes * time.Minute)
@@ -680,7 +716,7 @@ func renderProjectMeeting(ctx context.Context, db *database.DB, day time.Time, l
 	// The day's data is built once: the text and the HTML render
 	// from the same snapshot, so the two never disagree about who is
 	// there — and the day's presence is read once, not twice.
-	data, err := buildMeetingDescriptionData(ctx, db, dateStr, projectMeetingSummary, projectMeetingSeedKey, false, opts)
+	data, err := buildMeetingDescriptionData(ctx, src, dateStr, projectMeetingSummary, projectMeetingSeedKey, false, opts)
 	if err != nil {
 		return MeetingRender{}, err
 	}

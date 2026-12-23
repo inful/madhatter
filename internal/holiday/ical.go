@@ -403,6 +403,20 @@ func parseICalDate(dateStr string) (string, error) {
 		return dateStr, nil
 	}
 
+	// A value with a time and a zone: the app's day is the UTC day,
+	// so the value is converted before the date is taken. A holiday
+	// at 00:30 in UTC+1 is 23:30 on the day before in UTC, and the
+	// rota schedules on UTC dates — the office was treated as open on
+	// the day it was closed.
+	//
+	// The two layouts are the two ways a zone is written: "Z07:00"
+	// takes "Z" and "+01:00", "-0700" takes "+0100" and "-0500".
+	for _, layout := range []string{"20060102T150405Z07:00", "20060102T150405-0700"} {
+		if t, err := time.Parse(layout, dateStr); err == nil {
+			return t.UTC().Format("2006-01-02"), nil
+		}
+	}
+
 	// Parse YYYYMMDD format
 	if len(dateStr) >= minDateLength {
 		yearStr := dateStr[0:4]

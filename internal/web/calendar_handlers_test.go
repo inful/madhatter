@@ -70,8 +70,28 @@ func TestBaseURLFromRequest_XForwardedProtoAndHost(t *testing.T) {
 	req := &http.Request{Host: "internal:8080", Header: make(http.Header)}
 	req.Header.Set("X-Forwarded-Proto", "https")
 	req.Header.Set("X-Forwarded-Host", "public.example.com")
+	// The proxy marker: a header only a proxy in front of the server
+	// would add.
+	req.Header.Set("X-Forwarded-For", "203.0.113.7")
 
 	assert.Equal(t, "https://public.example.com", BaseURLFromRequest(req))
+}
+
+// TestBaseURLFromRequest_IgnoresAForwardedHostWithoutAProxyMarker
+// pins that a client cannot choose the host of the URLs the app hands
+// out.
+//
+// The subscription URLs carry the member's feed token, and the host
+// decides where that token goes. A client that reaches the app
+// directly can send X-Forwarded-Host itself; without a proxy marker
+// there is nothing in front of the server that wrote it, so the
+// claim is not read.
+func TestBaseURLFromRequest_IgnoresAForwardedHostWithoutAProxyMarker(t *testing.T) {
+	req := &http.Request{Host: "example.com", Header: make(http.Header)}
+	req.Header.Set("X-Forwarded-Host", "elsewhere.example.com")
+
+	assert.Equal(t, "http://example.com", BaseURLFromRequest(req),
+		"the host must come from the request the client actually made")
 }
 
 func TestBaseURLFromRequest_Forwarded(t *testing.T) {

@@ -174,6 +174,11 @@ func (sm *ScheduleMaintenance) ReassignCovers(ctx context.Context) (ReassignResu
 // was down, or a day added to the rota after the leave — left a
 // colleague on the rota who never heard about it.
 func (sm *ScheduleMaintenance) reportCoverChanges(ctx context.Context, leaves []database.LeaveRecord, failed map[string]bool, beforeCovers map[string]map[string]string, members []database.TeamMember, result *ReassignResult) {
+	// A cover on a day two leaves share is in both leaves' maps, so
+	// the same member would be told twice about the same day. The
+	// notified days are remembered, and each one is told once — the
+	// batch pass has the same guard (see unseenDays).
+	notified := map[string]struct{}{}
 	for i := range leaves {
 		l := &leaves[i]
 		if failed[l.ID] {
@@ -194,20 +199,7 @@ func (sm *ScheduleMaintenance) reportCoverChanges(ctx context.Context, leaves []
 			continue
 		}
 		result.CoversChanged++
-		sm.notifyCoverChanges(ctx, l, members, before, after)
-	}
-}
-
-// notifyCoverChanges tells the members whose cover changed in one
-// leave.
-func (sm *ScheduleMaintenance) notifyCoverChanges(ctx context.Context, l *database.LeaveRecord, members []database.TeamMember, before, after map[string]string) {
-	gained, lost := coverChanges(before, after)
-	sm.engine.fireCover(ctx, l, members, gained, "")
-	for memberID, dates := range lost {
-		if _, still := gained[memberID]; still {
-			continue
-		}
-		sm.engine.fireCoverMoved(ctx, l, members, memberID, dates)
+		notifyCoverChangesForLeave(ctx, sm.engine, l, members, before, after, notified)
 	}
 }
 

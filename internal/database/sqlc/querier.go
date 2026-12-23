@@ -213,6 +213,7 @@ type Querier interface {
 	GetActiveMembersWithBirthdates(ctx context.Context) ([]GetActiveMembersWithBirthdatesRow, error)
 	GetActiveTeamMembers(ctx context.Context) ([]TeamMember, error)
 	GetAllSubscriptions(ctx context.Context) ([]CalendarSubscription, error)
+	GetAllTeamMembers(ctx context.Context) ([]TeamMember, error)
 	// The column order matches the table, so sqlc returns the shared
 	// WfhRequest model instead of a row type per query.
 	GetAllWFHRequests(ctx context.Context) ([]WfhRequest, error)

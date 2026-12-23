@@ -539,8 +539,17 @@ func (h *Handler) handleWFHAdminPage(w http.ResponseWriter, r *http.Request) {
 	// reassigned, or the request to reassign one was refused.
 	applyOutcomeFlash(r, data)
 	applyPurgeFlash(data, r)
-	data["Requests"] = h.loadAdminWFHWindow(ctx)
-	data["Members"] = h.adminWFHMemberOptions(ctx)
+	// One member load for the page: the names on the rows and the
+	// drop-down both come from it. The rows used to ask the database
+	// for each member one at a time — a page of twenty rows was
+	// twenty queries — and the drop-down asked again.
+	members, err := h.db.GetAllTeamMembers(ctx)
+	if err != nil {
+		httpError(w, r, http.StatusInternalServerError, "Internal server error.", err)
+		return
+	}
+	data["Requests"] = h.loadAdminWFHWindow(ctx, memberNameMap(members))
+	data["Members"] = wfhMemberOptions(activeMembers(members))
 	data["Today"] = time.Now().UTC().Format("2006-01-02")
 
 	if h.wfhService != nil {
@@ -581,7 +590,7 @@ const adminWFHWindowDays = 90
 // enriches them with the member names. Extracted from
 // handleWFHAdminPage so that single function doesn't carry the full
 // complexity budget.
-func (h *Handler) loadAdminWFHWindow(ctx context.Context) []enrichedWFHRequest {
+func (h *Handler) loadAdminWFHWindow(ctx context.Context, names map[string]string) []enrichedWFHRequest {
 	today := time.Now().UTC()
 	start := today.AddDate(0, 0, -adminWFHWindowDays).Format("2006-01-02")
 	end := today.AddDate(0, 0, adminWFHWindowDays).Format("2006-01-02")
@@ -595,9 +604,19 @@ func (h *Handler) loadAdminWFHWindow(ctx context.Context) []enrichedWFHRequest {
 
 	enriched := enrichWFHRequests(filterAdminWindow(rows), h.wfhService)
 	for i := range enriched {
-		enrichWithMemberName(ctx, h.db, &enriched[i].WFHRequest)
+		enriched[i].MemberName = names[enriched[i].MemberID]
 	}
 	return enriched
+}
+
+// memberNameMap indexes the members by id, so a page that names them
+// looks them up once.
+func memberNameMap(members []database.TeamMember) map[string]string {
+	names := make(map[string]string, len(members))
+	for _, m := range members {
+		names[m.ID] = m.Name
+	}
+	return names
 }
 
 // filterAdminWindow drops the healthy recurring rows: the member's
@@ -615,25 +634,6 @@ func filterAdminWindow(requests []database.WFHRequest) []database.WFHRequest {
 		out = append(out, *r)
 	}
 	return out
-}
-
-// enrichWithMemberName sets the MemberName field on a single
-// request by looking up the member ID. Used by the admin page
-// after enrichWFHRequests wraps each row in enrichedWFHRequest
-// (which doesn't carry MemberName on its own). The pointer arg
-// avoids the rangeValCopy lint when the WFHRequest struct grows.
-//
-// Uses GetMemberByID (O(log n) via the primary key) rather than
-// scanning the active-member set (O(n) per call, O(n*m) when
-// called in a loop). The admin page renders many rows, so the
-// previous scan was the dominant cost on large teams. Silently
-// no-ops on a missing member, same as before.
-func enrichWithMemberName(ctx context.Context, db *database.DB, req *database.WFHRequest) {
-	m, err := db.GetMemberByID(ctx, req.MemberID)
-	if err != nil {
-		return
-	}
-	req.MemberName = m.Name
 }
 
 // handleWFHAdminSettle triggers a manual settlement run.
@@ -663,14 +663,10 @@ type wfhMemberOption struct {
 	Name string
 }
 
-// adminWFHMemberOptions lists the active team members the set form
-// offers. A member who has left is not in the list, but their dead
-// rows stay reachable through the per-row clear action.
-func (h *Handler) adminWFHMemberOptions(ctx context.Context) []wfhMemberOption {
-	members, err := h.db.GetActiveTeamMembers(ctx)
-	if err != nil {
-		return nil
-	}
+// wfhMemberOptions lists the members the set form offers. A member
+// who has left is not in the list, but their dead rows stay
+// reachable through the per-row clear action.
+func wfhMemberOptions(members []database.TeamMember) []wfhMemberOption {
 	options := make([]wfhMemberOption, 0, len(members))
 	for _, m := range members {
 		options = append(options, wfhMemberOption{ID: m.ID, Name: m.Name})

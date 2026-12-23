@@ -391,6 +391,24 @@ func teamMemberFromSQLC(m sqlc.TeamMember) TeamMember {
 	return tm
 }
 
+// GetAllTeamMembers returns every member, active or not.
+//
+// The pages that name a member — the leave rows, for one — need the
+// name of a colleague who has since been deactivated: the active list
+// does not carry them, and the row read "Unknown".
+func (db *DB) GetAllTeamMembers(ctx context.Context) ([]TeamMember, error) {
+	members, err := db.queries.GetAllTeamMembers(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]TeamMember, len(members))
+	for i := range members {
+		result[i] = teamMemberFromSQLC(members[i])
+	}
+	return result, nil
+}
+
 func (db *DB) GetActiveTeamMembers(ctx context.Context) ([]TeamMember, error) {
 	members, err := db.queries.GetActiveTeamMembers(ctx)
 	if err != nil {

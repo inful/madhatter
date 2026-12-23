@@ -67,10 +67,16 @@
             <form method="POST" action="/leave/proposals/{{.Proposal.ID}}/approve">
                 <input type="hidden" name="csrf_token" value="{{ csrfToken $ }}">
                 <input type="hidden" name="zoom" value="{{$.Gantt.Zoom}}">
-                <button type="submit" class="button is-primary">
+                <button type="submit" class="button is-primary" {{if not .Approvable}}disabled title="{{.BlockedReason}}"{{end}}>
                     <i class="fas fa-check mr-2"></i> Approve
                 </button>
             </form>
+            {{if not .Approvable}}
+            <p class="help is-danger mt-2">
+                <i class="fas fa-ban mr-2"></i>
+                This request cannot be approved: {{.BlockedReason}}
+            </p>
+            {{end}}
             <form method="POST" action="/leave/proposals/{{.Proposal.ID}}/deny" class="is-inline-block">
                 <input type="hidden" name="csrf_token" value="{{ csrfToken $ }}">
                 <input type="hidden" name="zoom" value="{{$.Gantt.Zoom}}">

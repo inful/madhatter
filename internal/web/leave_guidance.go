@@ -118,44 +118,32 @@ func (h *Handler) buildGuidance(ctx context.Context, in GuidanceInput) ([]DayGui
 // cost ten times the work for the same days. The days are the same
 // days, so they are built once and shared.
 type guidanceContext struct {
-	members   []database.TeamMember
-	leaves    []database.LeaveRecord
-	wfh       []database.WFHRequest
-	proposals []database.LeaveProposal
-	floor     int
-	states    map[string]leaveDayStates
+	// The presence the guidance and the board are both built from.
+	// The board (the leave chart) walks the same team, the same leave
+	// and the same requests, so the queue loads them once and hands
+	// them to both: the page read the team, the leave, the WFH days
+	// and the requests twice.
+	planningInputs
+	floor  int
+	states map[string]leaveDayStates
 }
 
 // newGuidanceContext loads the team's presence for a range of days.
 func (h *Handler) newGuidanceContext(ctx context.Context, start, end time.Time) (*guidanceContext, error) {
-	startStr := start.Format("2006-01-02")
-	endStr := end.Format("2006-01-02")
+	inputs, err := h.loadPlanningInputs(ctx, start, end)
+	if err != nil {
+		return nil, err
+	}
+	return h.guidanceContextFrom(inputs), nil
+}
 
-	members, err := h.db.GetActiveTeamMembers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	leaves, err := h.db.GetLeaveRecordsInRange(ctx, startStr, endStr)
-	if err != nil {
-		return nil, err
-	}
-	wfhRows, err := h.db.GetApprovedWFHRequestsInRange(ctx, startStr, endStr)
-	if err != nil {
-		return nil, err
-	}
-	proposals, err := h.db.ListLeaveProposalsInRange(ctx, database.LeaveProposalStatusProposed, startStr, endStr)
-	if err != nil {
-		return nil, err
-	}
-
+// guidanceContextFrom wraps loaded presence in a guidance context.
+func (h *Handler) guidanceContextFrom(inputs planningInputs) *guidanceContext {
 	return &guidanceContext{
-		members:   members,
-		leaves:    leaves,
-		wfh:       wfhRows,
-		proposals: proposals,
-		floor:     h.minOnsiteCount(members),
-		states:    make(map[string]leaveDayStates),
-	}, nil
+		planningInputs: inputs,
+		floor:          h.minOnsiteCount(inputs.members),
+		states:         make(map[string]leaveDayStates),
+	}
 }
 
 // dayStates returns the states of one day, building them the first
@@ -167,19 +155,6 @@ func (g *guidanceContext) dayStates(dateStr string) leaveDayStates {
 	s := buildLeaveDayStates(g.members, g.leaves, g.wfh, g.proposals, dateStr)
 	g.states[dateStr] = s
 	return s
-}
-
-// newQueueGuidance loads the presence for the span the queue's
-// requests cover.
-//
-// The span is the earliest start and the latest end among them: the
-// requests share their days, so one load answers for all of them.
-func (h *Handler) newQueueGuidance(ctx context.Context, proposals []database.LeaveProposal) (*guidanceContext, error) {
-	start, end, ok := queueGuidanceRange(proposals)
-	if !ok {
-		return &guidanceContext{states: make(map[string]leaveDayStates)}, nil
-	}
-	return h.newGuidanceContext(ctx, start, end)
 }
 
 // queueGuidanceRange returns the span the queue's requests cover: the

@@ -382,10 +382,8 @@ type leaveGantt struct {
 // The coverage band counts reality. A request is not an absence until
 // an admin approves it, so the band shows what the team looks like
 // today and flags the columns the requests would thin out.
-func (h *Handler) buildLeaveGantt(ctx context.Context, requests []database.LeaveProposal, linkPrefix string, zoom ganttZoom) (*leaveGantt, error) {
-	today := time.Now().UTC()
-	from := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
-	horizonEnd := from.AddDate(0, h.leavePlanningHorizonMonths(), 0)
+func (h *Handler) buildLeaveGantt(ctx context.Context, requests []database.LeaveProposal, zoom ganttZoom) (*leaveGantt, error) {
+	from, horizonEnd := h.ganttRange()
 
 	// The board's own inputs: the team, the approved leave, the
 	// approved WFH days and the requests waiting for an answer.
@@ -394,6 +392,24 @@ func (h *Handler) buildLeaveGantt(ctx context.Context, requests []database.Leave
 		return nil, err
 	}
 
+	return h.buildLeaveGanttFrom(inputs, from, horizonEnd, requests, "request-", zoom)
+}
+
+// ganttRange returns the board's range: today to the planning
+// horizon.
+func (h *Handler) ganttRange() (time.Time, time.Time) {
+	today := time.Now().UTC()
+	from := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
+	return from, from.AddDate(0, h.leavePlanningHorizonMonths(), 0)
+}
+
+// buildLeaveGanttFrom draws the board from presence the caller has
+// already loaded.
+//
+// The queue loads the presence once: the board and the guidance walk
+// the same team, the same leave and the same requests, and the page
+// read all four tables twice.
+func (h *Handler) buildLeaveGanttFrom(inputs planningInputs, from, horizonEnd time.Time, requests []database.LeaveProposal, linkPrefix string, zoom ganttZoom) (*leaveGantt, error) {
 	axis := h.ganttBuildAxis(zoom, from, horizonEnd)
 	floor := h.minOnsiteCount(inputs.members)
 	columns := ganttCoverageBand(inputs, axis, floor)

@@ -107,12 +107,22 @@ func prepareRestoreTransaction(ctx context.Context, tx *sql.Tx, restorePath stri
 		return nil, err
 	}
 
-	tableNames, err := getRestoreTableNames(ctx, tx)
+	// The LIVE tables, not the backup's: the copy has to fill every
+	// table the live database has. A backup that does not carry one
+	// used to leave it with its rows — half a restored database, and
+	// the operator was told the validation had succeeded.
+	tableNames, err := getLiveTableNames(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
 
-	if len(tableNames) == 0 {
+	// The backup must carry tables: the copy reads from it.
+	var backupTables int
+	if err := tx.QueryRowContext(ctx,
+		"SELECT count(*) FROM restore_db.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").Scan(&backupTables); err != nil {
+		return nil, err
+	}
+	if backupTables == 0 {
 		return nil, errors.New("uploaded backup contains no tables")
 	}
 
@@ -149,8 +159,10 @@ func detachRestoreDatabase(ctx context.Context, conn *sql.Conn) error {
 	return err
 }
 
-func getRestoreTableNames(ctx context.Context, tx *sql.Tx) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT name FROM restore_db.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+// getLiveTableNames returns the tables of the live database, the ones
+// the copy fills.
+func getLiveTableNames(ctx context.Context, tx *sql.Tx) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
 	if err != nil {
 		return nil, err
 	}

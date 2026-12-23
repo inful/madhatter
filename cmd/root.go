@@ -49,6 +49,20 @@ const (
 // honoring it, and the application then opened an empty database
 // under that name. The team looked gone; the data was in
 // support_rota.db all along, one filename away.
+// dbPathForInspection resolves the database path for a command that
+// only reads it.
+//
+// dbPath() refuses a DATABASE_PATH that names a file that is not
+// there: the app must not create an empty database at a named path,
+// because an empty rota looks exactly like data loss. A command that
+// never writes can report on a database that is not there yet.
+func dbPathForInspection() string {
+	if p := strings.TrimSpace(os.Getenv("DATABASE_PATH")); p != "" {
+		return p
+	}
+	return supportRotaDBPath
+}
+
 func dbPath() (string, error) {
 	p := strings.TrimSpace(os.Getenv("DATABASE_PATH"))
 	if p == "" {

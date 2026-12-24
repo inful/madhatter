@@ -83,7 +83,7 @@ func (p *GitLabProvider) GetUserInfo(ctx context.Context, token *oauth2.Token) (
 		return nil, fmt.Errorf("%w: status %d", ErrUserInfo, resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxProviderResponseSize))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUserInfo, err)
 	}
@@ -158,7 +158,7 @@ func (p *GitLabProvider) checkGroupMembership(ctx context.Context, client *http.
 		return false, fmt.Errorf("API returned status %d", resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxProviderResponseSize))
 	if err != nil {
 		return false, fmt.Errorf("failed to read response: %w", err)
 	}

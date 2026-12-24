@@ -10,16 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// futureWeekday returns the next occurrence of weekday strictly after from.
-// If from is already weekday, returns from + 7 days.
-func futureWeekday(from time.Time, weekday time.Weekday) time.Time {
-	d := from.AddDate(0, 0, 1)
-	for d.Weekday() != weekday {
-		d = d.AddDate(0, 0, 1)
-	}
-	return d
-}
-
 // nextWeekdayInRange returns the next occurrence of weekday in the
 // inclusive [start, end] range. Used by tests that need a future
 // date (any date from today onward works, since withdrawal is now

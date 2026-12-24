@@ -68,7 +68,14 @@ func TestWithdrawRecurringDayFreesQuotaForDifferentDay(t *testing.T) {
 	db, cleanup := setupWFHTestDB(t)
 	defer cleanup()
 
-	svc := NewService(db, testConfig())
+	// The period is anchored on today (quotaTestConfig): with the
+	// production anchor the withdrawn Thursday can land in the NEXT
+	// period, so the withdrawal frees no quota day in the Friday's
+	// period and the assertion below fails on a schedule that
+	// depends on the calendar — and on the sub-second resolution of
+	// the clock, since the materialiser's window decides whether a
+	// second Thursday row is written.
+	svc := NewService(db, quotaTestConfig())
 	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 	require.NoError(t, db.SetTeamMemberRecurringWFHDays(ctx, memberID, database.RecurringWFHDays{Thursday: true}))
@@ -80,25 +87,48 @@ func TestWithdrawRecurringDayFreesQuotaForDifferentDay(t *testing.T) {
 	_, err = svc.EnsureRecurringMaterializedForMember(ctx, memberID, time.Now().UTC(), materializeEnd)
 	require.NoError(t, err)
 
-	// Find a Thursday at least 2 days out so the date is comfortably
-	// in the future regardless of when the test runs. Withdrawal is
-	// allowed as long as the date has not passed.
+	// The Thursday to withdraw is the later of the two Thursdays
+	// inside the period, and the day the quota is checked for is a
+	// Friday inside the same period.
+	//
+	// The test used to take the latest Thursday of the whole
+	// materialization window. That Thursday can sit in the NEXT
+	// period, and withdrawing it frees no quota day in the Friday's
+	// period — so the assertion failed whenever the two time.Now()
+	// calls that size the window landed in the same clock tick (and a
+	// third Thursday was materialized). The period is anchored on
+	// today, so "the two Thursdays inside the period" is exact.
+	periodStart, periodEnd, err := svc.ComputePeriodBounds(time.Now().UTC())
+	require.NoError(t, err)
+	thursdays := weekdaysInRange(periodStart, periodEnd, time.Thursday)
+	require.Len(t, thursdays, 2, "a 14-day period holds exactly two Thursdays")
 	rows, err := db.GetWFHRequestsByMember(ctx, memberID)
 	require.NoError(t, err)
 	require.NotEmpty(t, rows)
-	minDate := time.Now().UTC().AddDate(0, 0, 2).Format("2006-01-02")
 	var thursdayRow database.WFHRequest
 	for _, r := range rows {
-		if r.Date >= minDate && r.Date > thursdayRow.Date {
+		if r.Date == thursdays[1].Format("2006-01-02") {
 			thursdayRow = r
 		}
 	}
-	require.NotEmpty(t, thursdayRow.ID, "no Thursday with date >= %s found", minDate)
+	require.NotEmpty(t, thursdayRow.ID, "no recurring row for %s", thursdays[1].Format("2006-01-02"))
 	require.NoError(t, db.WithdrawOwnWFHRequest(ctx, thursdayRow.ID, memberID))
 
 	// A request for a different day in the period now has quota.
-	otherDay := futureWeekday(time.Now().UTC(), time.Friday).Format("2006-01-02")
+	otherDay := weekdaysInRange(periodStart, periodEnd, time.Friday)[0].Format("2006-01-02")
 	hasQuota, err := svc.CheckQuota(ctx, memberID, otherDay)
 	require.NoError(t, err)
 	assert.True(t, hasQuota, "after withdrawing the recurring Thursday, Friday should have quota")
+}
+
+// weekdaysInRange returns every date in [start, end] that falls on the
+// given weekday, in order. The range is inclusive.
+func weekdaysInRange(start, end time.Time, weekday time.Weekday) []time.Time {
+	var out []time.Time
+	for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
+		if d.Weekday() == weekday {
+			out = append(out, d)
+		}
+	}
+	return out
 }

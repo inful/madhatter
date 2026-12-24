@@ -21,6 +21,12 @@ type countingFetcher struct {
 	// begins, so a test can wait for it instead of guessing.
 	started   chan struct{}
 	startOnce sync.Once
+	// fetchErr is the error the fetch's context carried while the
+	// fetch ran. The context itself is cancelled by the caller the
+	// moment the fetch is over, so reading ctx.Err() afterwards
+	// reads the cancellation that came after the fetch, not the one
+	// the fetch lived with — and the test raced it.
+	fetchErr error
 }
 
 func (f *countingFetcher) FetchFeeds(ctx context.Context, urls []string) []FeedResult {
@@ -36,11 +42,23 @@ func (f *countingFetcher) FetchFeeds(ctx context.Context, urls []string) []FeedR
 	if f.releaseCh != nil {
 		select {
 		case <-f.releaseCh:
+			f.recordFetchErr(ctx.Err())
 		case <-ctx.Done():
+			f.recordFetchErr(ctx.Err())
 			return []FeedResult{{URL: urls[0], Err: ctx.Err()}}
 		}
 	}
+	f.recordFetchErr(ctx.Err())
 	return []FeedResult{{URL: urls[0], Holidays: []Holiday{{Name: "Test Day", Date: "2026-12-25"}}}}
+}
+
+// recordFetchErr remembers the error the fetch's context carried while
+// the fetch ran. It is read inside the fetch, before the caller
+// cancels the context when the fetch is over.
+func (f *countingFetcher) recordFetchErr(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fetchErr = err
 }
 
 func (f *countingFetcher) lastContext() context.Context {
@@ -50,6 +68,14 @@ func (f *countingFetcher) lastContext() context.Context {
 		return nil
 	}
 	return f.contexts[len(f.contexts)-1]
+}
+
+// fetchError returns the error the fetch's context carried while the
+// fetch ran.
+func (f *countingFetcher) fetchError() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.fetchErr
 }
 
 // TestForceFetch_SurvivesTheRequestThatAskedForIt pins that a manual
@@ -97,7 +123,11 @@ func TestForceFetch_SurvivesTheRequestThatAskedForIt(t *testing.T) {
 
 	// The fetch's context must not be the request's: a cancelled
 	// request context would abort it.
-	ctx := fetcher.lastContext()
-	require.NotNil(t, ctx, "the fetch must have run")
-	assert.NoError(t, ctx.Err(), "the fetch's context must not be cancelled with the request")
+	//
+	// The error is read from inside the fetch, not from the context
+	// afterwards: the caller cancels the context the moment the fetch
+	// is over, so reading ctx.Err() after the fetch reads the
+	// cancellation that came after it, and the test raced it.
+	require.NotNil(t, fetcher.lastContext(), "the fetch must have run")
+	assert.NoError(t, fetcher.fetchError(), "the fetch's context must not be cancelled with the request")
 }

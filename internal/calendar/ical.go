@@ -723,18 +723,6 @@ func (g *ICalGenerator) AddWFHEventWithSnapshot(memberName string, date time.Tim
 // the name cannot forge a new ICS line. The control-character
 // check at the form layer catches the obvious cases; this is
 // the defense-in-depth at the calendar layer.
-// isLeapYear reports whether the year is a leap year: every fourth
-// year, except the centuries, unless they are divisible by 400.
-func isLeapYear(year int) bool {
-	if year%400 == 0 {
-		return true
-	}
-	if year%100 == 0 {
-		return false
-	}
-	return year%4 == 0
-}
-
 func (g *ICalGenerator) AddBirthday(memberName string, birthDate time.Time) error {
 	// Build the canonical MM-DD anchor in the subscription
 	// window's year. Today (or the feed's "now") is the right
@@ -749,7 +737,7 @@ func (g *ICalGenerator) AddBirthday(memberName string, birthDate time.Time) erro
 	// four, and Go's time.Date would move it to 1 March. The database
 	// collapses it to 28 February, so the dashboard and the feed
 	// agreed; now they do again.
-	if birthDate.Month() == time.February && birthDate.Day() == 29 && !isLeapYear(now.Year()) {
+	if birthDate.Month() == time.February && birthDate.Day() == 29 && !dates.IsLeapYear(now.Year()) {
 		anchor = time.Date(now.Year(), time.February, 28, 0, 0, 0, 0, time.UTC)
 	}
 

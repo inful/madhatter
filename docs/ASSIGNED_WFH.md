@@ -99,6 +99,16 @@ is in [`plans/assigned-wfh-plan.md`](../plans/assigned-wfh-plan.md).
 
 ## How the picker decides
 
+**Who counts as on-site.** The picker's headcount is the app's one
+rule for "who is at home on this day": an approved WFH row, or a
+contractual recurring weekday — unless an explicit decision for that
+day (a withdrawal, a denial) says otherwise. A member whose contracted
+weekday the materialiser has not written yet is already at home, so
+the picker counts them away, not in the office. The dashboard, the API,
+the calendar feed and the leave guidance answer the same question the
+same way, so the picker and the pages can never disagree about the
+same day.
+
 When the on-site headcount would exceed the cap, the picker picks the
 **excess** members to assign WFH. The priority is:
 

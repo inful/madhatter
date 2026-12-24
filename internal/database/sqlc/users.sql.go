@@ -14,7 +14,7 @@ const approveUser = `-- name: ApproveUser :one
 UPDATE users
 SET is_active = 1, deactivated_at = NULL, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, created_at, updated_at
+RETURNING id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, original_email, created_at, updated_at
 `
 
 // Activates a pending user. The deactivated_at column stays NULL
@@ -31,6 +31,7 @@ func (q *Queries) ApproveUser(ctx context.Context, id string) (User, error) {
 		&i.IsAdmin,
 		&i.IsActive,
 		&i.DeactivatedAt,
+		&i.OriginalEmail,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -55,7 +56,7 @@ INSERT INTO users (
 ) VALUES (
     ?, ?, ?, ?, ?, ?, 1
 )
-RETURNING id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, created_at, updated_at
+RETURNING id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, original_email, created_at, updated_at
 `
 
 type CreateActiveUserParams struct {
@@ -89,6 +90,7 @@ func (q *Queries) CreateActiveUser(ctx context.Context, arg CreateActiveUserPara
 		&i.IsAdmin,
 		&i.IsActive,
 		&i.DeactivatedAt,
+		&i.OriginalEmail,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -102,7 +104,7 @@ INSERT INTO users (
 SELECT ?, ?, ?, ?, ?,
     CASE WHEN (SELECT COUNT(*) FROM users WHERE is_admin = 1 AND is_active = 1) = 0 THEN 1 ELSE 0 END,
     CASE WHEN (SELECT COUNT(*) FROM users WHERE is_admin = 1 AND is_active = 1) = 0 THEN 1 ELSE 0 END
-RETURNING id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, created_at, updated_at
+RETURNING id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, original_email, created_at, updated_at
 `
 
 type CreateUserAsFirstAdminParams struct {
@@ -135,6 +137,7 @@ func (q *Queries) CreateUserAsFirstAdmin(ctx context.Context, arg CreateUserAsFi
 		&i.IsAdmin,
 		&i.IsActive,
 		&i.DeactivatedAt,
+		&i.OriginalEmail,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -149,7 +152,7 @@ WHERE users.id = ?
       COALESCE(users.is_admin, 0) = 0
       OR (SELECT COUNT(*) FROM users AS admins WHERE admins.is_admin = 1 AND admins.is_active = 1) > 1
   )
-RETURNING id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, created_at, updated_at
+RETURNING id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, original_email, created_at, updated_at
 `
 
 // Admin-initiated deactivation that keeps the installation
@@ -174,6 +177,7 @@ func (q *Queries) DeactivateUserUnlessLastAdmin(ctx context.Context, id string) 
 		&i.IsAdmin,
 		&i.IsActive,
 		&i.DeactivatedAt,
+		&i.OriginalEmail,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -197,7 +201,7 @@ WHERE users.id = ?
       COALESCE(users.is_admin, 0) = 0
       OR (SELECT COUNT(*) FROM users AS admins WHERE admins.is_admin = 1 AND admins.is_active = 1) > 1
   )
-RETURNING id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, created_at, updated_at
+RETURNING id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, original_email, created_at, updated_at
 `
 
 // Admin-initiated demotion that keeps the installation administrable.
@@ -222,6 +226,7 @@ func (q *Queries) DemoteUserUnlessLastAdmin(ctx context.Context, id string) (Use
 		&i.IsAdmin,
 		&i.IsActive,
 		&i.DeactivatedAt,
+		&i.OriginalEmail,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -229,7 +234,7 @@ func (q *Queries) DemoteUserUnlessLastAdmin(ctx context.Context, id string) (Use
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, created_at, updated_at FROM users 
+SELECT id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, original_email, created_at, updated_at FROM users 
 WHERE email = ? 
 LIMIT 1
 `
@@ -246,6 +251,7 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.IsAdmin,
 		&i.IsActive,
 		&i.DeactivatedAt,
+		&i.OriginalEmail,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -253,7 +259,7 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, created_at, updated_at FROM users 
+SELECT id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, original_email, created_at, updated_at FROM users 
 WHERE id = ? 
 LIMIT 1
 `
@@ -270,6 +276,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 		&i.IsAdmin,
 		&i.IsActive,
 		&i.DeactivatedAt,
+		&i.OriginalEmail,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -277,7 +284,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 }
 
 const getUserByProvider = `-- name: GetUserByProvider :one
-SELECT id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, created_at, updated_at FROM users 
+SELECT id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, original_email, created_at, updated_at FROM users 
 WHERE provider = ? AND provider_id = ? 
 LIMIT 1
 `
@@ -299,6 +306,7 @@ func (q *Queries) GetUserByProvider(ctx context.Context, arg GetUserByProviderPa
 		&i.IsAdmin,
 		&i.IsActive,
 		&i.DeactivatedAt,
+		&i.OriginalEmail,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -306,7 +314,7 @@ func (q *Queries) GetUserByProvider(ctx context.Context, arg GetUserByProviderPa
 }
 
 const listActiveUsers = `-- name: ListActiveUsers :many
-SELECT id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, created_at, updated_at FROM users
+SELECT id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, original_email, created_at, updated_at FROM users
 WHERE is_active = 1
 ORDER BY name
 `
@@ -329,6 +337,7 @@ func (q *Queries) ListActiveUsers(ctx context.Context) ([]User, error) {
 			&i.IsAdmin,
 			&i.IsActive,
 			&i.DeactivatedAt,
+			&i.OriginalEmail,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -346,7 +355,7 @@ func (q *Queries) ListActiveUsers(ctx context.Context) ([]User, error) {
 }
 
 const listAdminUsers = `-- name: ListAdminUsers :many
-SELECT id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, created_at, updated_at FROM users
+SELECT id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, original_email, created_at, updated_at FROM users
 WHERE is_admin = 1 AND is_active = 1
 ORDER BY name
 `
@@ -369,6 +378,7 @@ func (q *Queries) ListAdminUsers(ctx context.Context) ([]User, error) {
 			&i.IsAdmin,
 			&i.IsActive,
 			&i.DeactivatedAt,
+			&i.OriginalEmail,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -386,7 +396,7 @@ func (q *Queries) ListAdminUsers(ctx context.Context) ([]User, error) {
 }
 
 const listDeactivatedUsers = `-- name: ListDeactivatedUsers :many
-SELECT id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, created_at, updated_at FROM users
+SELECT id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, original_email, created_at, updated_at FROM users
 WHERE is_active = 0 AND deactivated_at IS NOT NULL
 ORDER BY deactivated_at DESC
 `
@@ -409,6 +419,7 @@ func (q *Queries) ListDeactivatedUsers(ctx context.Context) ([]User, error) {
 			&i.IsAdmin,
 			&i.IsActive,
 			&i.DeactivatedAt,
+			&i.OriginalEmail,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -426,7 +437,7 @@ func (q *Queries) ListDeactivatedUsers(ctx context.Context) ([]User, error) {
 }
 
 const listPendingUsers = `-- name: ListPendingUsers :many
-SELECT id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, created_at, updated_at FROM users
+SELECT id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, original_email, created_at, updated_at FROM users
 WHERE is_active = 0 AND deactivated_at IS NULL
 ORDER BY created_at
 `
@@ -451,6 +462,7 @@ func (q *Queries) ListPendingUsers(ctx context.Context) ([]User, error) {
 			&i.IsAdmin,
 			&i.IsActive,
 			&i.DeactivatedAt,
+			&i.OriginalEmail,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -468,7 +480,7 @@ func (q *Queries) ListPendingUsers(ctx context.Context) ([]User, error) {
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, created_at, updated_at
+SELECT id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, original_email, created_at, updated_at
 FROM users
 ORDER BY name
 `
@@ -493,6 +505,7 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 			&i.IsAdmin,
 			&i.IsActive,
 			&i.DeactivatedAt,
+			&i.OriginalEmail,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -511,7 +524,9 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 
 const moveAccountToAddress = `-- name: MoveAccountToAddress :exec
 UPDATE users
-SET email = ?1, updated_at = CURRENT_TIMESTAMP
+SET email = ?1,
+    original_email = COALESCE(original_email, email),
+    updated_at = CURRENT_TIMESTAMP
 WHERE email = ?2
 `
 
@@ -523,6 +538,12 @@ type MoveAccountToAddressParams struct {
 // Moves the login account that holds the old address onto the new
 // one. The account and the team member are linked by the address:
 // the session carries the account, so the two must share it.
+//
+// The address the account held is kept as original_email: it is the
+// one the identity provider reported, and the pending list shows it,
+// so an admin can see that a sign-up is not the colleague it looks
+// like. The FIRST address is kept -- a second move does not overwrite
+// it.
 func (q *Queries) MoveAccountToAddress(ctx context.Context, arg MoveAccountToAddressParams) error {
 	_, err := q.db.ExecContext(ctx, moveAccountToAddress, arg.NewEmail, arg.OldEmail)
 	return err
@@ -532,7 +553,7 @@ const reactivateUser = `-- name: ReactivateUser :one
 UPDATE users
 SET is_active = 1, deactivated_at = NULL, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, created_at, updated_at
+RETURNING id, email, name, provider, provider_id, is_admin, is_active, deactivated_at, original_email, created_at, updated_at
 `
 
 func (q *Queries) ReactivateUser(ctx context.Context, id string) (User, error) {
@@ -547,6 +568,7 @@ func (q *Queries) ReactivateUser(ctx context.Context, id string) (User, error) {
 		&i.IsAdmin,
 		&i.IsActive,
 		&i.DeactivatedAt,
+		&i.OriginalEmail,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

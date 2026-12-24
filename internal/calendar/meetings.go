@@ -557,7 +557,7 @@ func getPresenceForDate(ctx context.Context, src *meetingsSource, dateStr string
 		return nil, nil, err
 	}
 
-	onSite, onLeave, wfh := splitActiveByFlags(src.members, leaveRecords, wfhRequests)
+	onSite, onLeave, wfh := splitActiveByFlags(src.members, leaveRecords, wfhRequests, dateStr)
 
 	present := make([]database.TeamMember, 0, len(onSite)+len(wfh))
 	away := make([]database.TeamMember, 0, len(onLeave))

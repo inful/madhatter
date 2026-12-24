@@ -14,6 +14,26 @@ type RecurringWFHDays struct {
 	Friday    bool
 }
 
+// Covers reports whether the weekday is one of the member's
+// contractual WFH days.
+func (d RecurringWFHDays) Covers(weekday time.Weekday) bool {
+	switch weekday {
+	case time.Monday:
+		return d.Monday
+	case time.Tuesday:
+		return d.Tuesday
+	case time.Wednesday:
+		return d.Wednesday
+	case time.Thursday:
+		return d.Thursday
+	case time.Friday:
+		return d.Friday
+	case time.Saturday, time.Sunday:
+		// The weekend is never a working day.
+	}
+	return false
+}
+
 // TeamMember is the application-level team member shape. The
 // sqlc-generated TeamMember (internal/database/sqlc) is translated
 // into this shape by teamMemberFromSQLC; the conversion unpacks the

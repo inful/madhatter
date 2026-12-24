@@ -697,6 +697,55 @@ func (db *DB) WithdrawOwnWFHRequest(ctx context.Context, id, memberID string) er
 	return db.withdrawWFH(ctx, id, memberID, "")
 }
 
+// WithdrawRecurringWFHNoLongerContractual withdraws the recurring rows
+// whose weekday the member is no longer contracted for.
+//
+// The materialiser only ever inserts: a day that already has a row is
+// left alone, so the member's own decision survives. That is right for
+// the row the member decided and wrong for the row the ADMIN's
+// contract change made obsolete: the member keeps a WFH day they no
+// longer have, the office counts them as away, and their quota day is
+// burned.
+//
+// The rows withdrawn are the approved recurring rows from tomorrow
+// onward whose weekday the new contract does not cover. Today is left
+// alone: the day is in progress.
+//
+// It must run BEFORE the new days are written: the days it compares
+// against are the ones on file.
+func (db *DB) WithdrawRecurringWFHNoLongerContractual(ctx context.Context, memberID string, days RecurringWFHDays, actorUserID string) (int64, error) {
+	rows, err := db.GetWFHRequestsByMember(ctx, memberID)
+	if err != nil {
+		return 0, err
+	}
+
+	nowUTC := time.Now().UTC()
+	today := time.Date(nowUTC.Year(), nowUTC.Month(), nowUTC.Day(), 0, 0, 0, 0, time.UTC)
+
+	withdrawn := int64(0)
+	for i := range rows {
+		r := &rows[i]
+		if r.Status != WFHStatusApproved || !r.IsRecurring {
+			continue
+		}
+		date, err := time.Parse("2006-01-02", r.Date)
+		if err != nil || !date.After(today) {
+			continue
+		}
+		if days.Covers(date.Weekday()) {
+			continue
+		}
+		if _, err := db.queries.UpdateWFHRequestWithdrawn(ctx, sqlc.UpdateWFHRequestWithdrawnParams{
+			WithdrawnBy: sql.NullString{String: actorUserID, Valid: actorUserID != ""},
+			ID:          r.ID,
+		}); err != nil {
+			return withdrawn, err
+		}
+		withdrawn++
+	}
+	return withdrawn, nil
+}
+
 // withdrawWFH is the shared implementation for admin and self-withdrawal. The
 // memberID, when non-empty, is enforced as the owning member. The actorUserID
 // is recorded as withdrawn_by.

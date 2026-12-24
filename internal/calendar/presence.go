@@ -147,11 +147,12 @@ func (b *presenceBuilder) Preload(ctx context.Context, from, to string) error {
 	if err != nil {
 		return err
 	}
+	// Every row, not only the approved ones: the rule for who is at
+	// home needs to see the rows that are NOT approved, because an
+	// explicit decision (a withdrawal, a denial) is what tells it that
+	// a member is coming in.
 	for i := range wfhRequests {
 		request := &wfhRequests[i]
-		if request.Status != database.WFHStatusApproved {
-			continue
-		}
 		key, keyErr := time.Parse("2006-01-02", request.Date)
 		if keyErr != nil {
 			continue
@@ -183,7 +184,7 @@ func (b *presenceBuilder) SnapshotFor(ctx context.Context, dateStr string) (*pre
 		return nil, err
 	}
 
-	onSite, onLeave, wfh := splitActiveByFlags(active, leaveRecords, wfhRequests)
+	onSite, onLeave, wfh := splitActiveByFlags(active, leaveRecords, wfhRequests, dateStr)
 
 	hatName, hatID, hatIsCover, err := getHATForDate(ctx, b.db, dateStr)
 	if err != nil {
@@ -223,7 +224,7 @@ func (b *presenceBuilder) loadActiveAndFlags(ctx context.Context, dateStr string
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("get leave by date: %w", err)
 	}
-	wfhRequests, err := b.db.GetWFHRequestsByDateAndStatus(ctx, dateStr, database.WFHStatusApproved)
+	wfhRequests, err := b.db.GetWFHRequestsByDate(ctx, dateStr)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("get WFH requests by date: %w", err)
 	}
@@ -248,15 +249,19 @@ func (b *presenceBuilder) activeMembers(ctx context.Context) ([]database.TeamMem
 
 // splitActiveByFlags partitions active members into on-site, on-leave,
 // and WFH slices based on the leave and WFH flag records.
-func splitActiveByFlags(active []database.TeamMember, leaveRecords []database.LeaveRecord, wfhRequests []database.WFHRequest) ([]presenceMember, []presenceMember, []presenceMember) {
+//
+// Who is at home is the shared rule (database.AtHomeMemberIDs): an
+// approved row, or a contractual recurring weekday — unless an explicit
+// decision for that day says otherwise. The feed used to count only the
+// rows that existed, so a member whose contracted day the materialiser
+// had not reached yet was in the office in the feed and at home on the
+// dashboard.
+func splitActiveByFlags(active []database.TeamMember, leaveRecords []database.LeaveRecord, wfhRequests []database.WFHRequest, dateStr string) ([]presenceMember, []presenceMember, []presenceMember) {
 	onLeaveSet := make(map[string]struct{}, len(leaveRecords))
 	for i := range leaveRecords {
 		onLeaveSet[leaveRecords[i].MemberID] = struct{}{}
 	}
-	wfhSet := make(map[string]struct{}, len(wfhRequests))
-	for i := range wfhRequests {
-		wfhSet[wfhRequests[i].MemberID] = struct{}{}
-	}
+	wfhSet := database.AtHomeMemberIDs(active, dateStr, wfhRequests, onLeaveSet)
 
 	onSite := make([]presenceMember, 0, len(active))
 	onLeave := make([]presenceMember, 0, len(leaveRecords))

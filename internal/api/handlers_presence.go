@@ -51,12 +51,19 @@ func (s *Server) handleGetPresenceToday(ctx context.Context, input *struct{}) (*
 		return nil, internalError(ctx, "Failed to get leave records", err)
 	}
 
-	wfhRequests, err := s.db.GetWFHRequestsByDateAndStatus(ctx, dateStr, database.WFHStatusApproved)
+	// Every row for the date, not only the approved ones: the shared
+	// rule needs to see the rows that are NOT approved, because an
+	// explicit decision (a withdrawal, a denial) is what tells the
+	// rule that a member who withdrew their recurring day is coming
+	// in. The API used to fetch the approved rows only, so a withdrawn
+	// recurring day was invisible here and the member was reported as
+	// working from home while the dashboard reported them on site.
+	wfhRequests, err := s.db.GetWFHRequestsByDate(ctx, dateStr)
 	if err != nil {
 		return nil, internalError(ctx, "Failed to get WFH requests", err)
 	}
 
-	present, away, wfhMembers := buildPresenceListsWithWFH(memberMap, leaveRecords, wfhRequests, todayDate)
+	present, away, wfhMembers := buildPresenceListsWithWFH(members, leaveRecords, wfhRequests, dateStr)
 
 	assignments, err := s.db.GetAssignmentsByDate(ctx, dateStr)
 	if err != nil {
@@ -83,7 +90,7 @@ func mapMembersByID(members []database.TeamMember) map[string]database.TeamMembe
 }
 
 // buildPresenceListsWithWFH partitions active members into present (on-site), away (on leave),
-// and WFH (approved work-from-home) lists for a given day.
+// and WFH (working from home) lists for a given day.
 //
 // A member is in exactly ONE list: leave wins over WFH. The API used
 // to list a member per RECORD, so someone who was on leave and also
@@ -91,33 +98,25 @@ func mapMembersByID(members []database.TeamMember) map[string]database.TeamMembe
 // list AND in the "WFH" list -- and out of "present", so the
 // headcount did not add up. The calendar feed puts the same member in
 // the leave list only.
+//
+// Who is at home is the shared rule (database.AtHomeMemberIDs): an
+// approved row, or a contractual weekday -- unless an explicit
+// decision for that day says otherwise. The API keeps its own copy of
+// no part of it.
 func buildPresenceListsWithWFH(
-	memberMap map[string]database.TeamMember,
+	members []database.TeamMember,
 	leaveRecords []database.LeaveRecord,
 	wfhRequests []database.WFHRequest,
-	date time.Time,
+	date string,
 ) (present, away, wfhList []database.TeamMember) {
+	memberMap := mapMembersByID(members)
+
 	onLeave := make(map[string]struct{}, len(leaveRecords))
 	for i := range leaveRecords {
 		onLeave[leaveRecords[i].MemberID] = struct{}{}
 	}
 
-	onWFH := make(map[string]struct{}, len(wfhRequests))
-	for i := range wfhRequests {
-		onWFH[wfhRequests[i].MemberID] = struct{}{}
-	}
-
-	// The contractual days: a member who never comes on site is at
-	// home even before the materializer has written the row.
-	for id, member := range memberMap {
-		if !member.IsRecurringWFHOn(date) {
-			continue
-		}
-		if _, awayToday := onLeave[id]; awayToday {
-			continue
-		}
-		onWFH[id] = struct{}{}
-	}
+	onWFH := database.AtHomeMemberIDs(members, date, wfhRequests, onLeave)
 
 	present = make([]database.TeamMember, 0, len(memberMap))
 	away = make([]database.TeamMember, 0, len(memberMap))

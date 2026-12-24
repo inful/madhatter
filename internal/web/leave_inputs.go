@@ -30,7 +30,12 @@ func (h *Handler) loadPlanningInputs(ctx context.Context, start, end time.Time) 
 	if err != nil {
 		return planningInputs{}, err
 	}
-	wfhRows, err := h.db.GetApprovedWFHRequestsInRange(ctx, rangeStart, rangeEnd)
+	// Every WFH row in the range, not only the approved ones: the rule
+	// for who is at home needs to see the rows that are NOT approved,
+	// because an explicit decision (a withdrawal, a denial) is what
+	// tells it that a member is coming in. The bars drawn on the board
+	// take the approved rows only.
+	wfhRows, err := h.db.GetWFHRequestsByDateRange(ctx, rangeStart, rangeEnd)
 	if err != nil {
 		return planningInputs{}, err
 	}

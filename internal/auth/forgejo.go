@@ -43,6 +43,14 @@ const (
 	ProviderNameForgejo = "forgejo"
 )
 
+// maxProviderResponseSize bounds how much of a provider's answer is
+// read into memory. The provider's user-info and group endpoints
+// answer with a small JSON document; a misconfigured provider URL or
+// a provider under attack must not be able to make the server buffer
+// an unbounded body in the middle of a sign-in. The holiday fetcher
+// uses the same ceiling.
+const maxProviderResponseSize = 10 * 1024 * 1024 // 10MB
+
 // Name returns the provider name.
 func (p *ForgejoProvider) Name() string {
 	return ProviderNameForgejo
@@ -83,7 +91,7 @@ func (p *ForgejoProvider) GetUserInfo(ctx context.Context, token *oauth2.Token) 
 		return nil, fmt.Errorf("%w: status %d", ErrUserInfo, resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxProviderResponseSize))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUserInfo, err)
 	}

@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/inful/madhatter/internal/auth"
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/notify"
 )
 
 // -- Input/Output types -------------------------------------------------------
@@ -70,6 +71,43 @@ func (s *Server) validateSwapAssignmentsAPI(
 // swapDomainToHumaError converts a domain validation error into the appropriate huma error.
 // The context is carried so the unexpected-error branch can log the cause against
 // the request that hit it.
+// swapEventFor builds the notification payload for a swap.
+//
+// The web layer fires the same four events; the API fired none of
+// them, so a swap created or accepted through the REST API was
+// silent: the colleague whose day it was never heard that a swap was
+// waiting for them, and the requester never heard that it was
+// accepted.
+//
+// The names and the dates come from the same enrichment the swaps
+// page uses, so both surfaces name the same people and the same days.
+func (s *Server) swapEventFor(ctx context.Context, swap *database.HatSwap, actorName string) notify.SwapEvent {
+	event := notify.SwapEvent{
+		SwapID:            swap.ID,
+		RequesterMemberID: swap.RequesterMemberID,
+		TargetMemberID:    swap.TargetMemberID,
+		ActorName:         actorName,
+	}
+	enriched, err := s.db.GetEnrichedSwaps(ctx, []database.HatSwap{*swap})
+	if err == nil && len(enriched) == 1 {
+		event.RequesterName = enriched[0].RequesterName
+		event.TargetName = enriched[0].TargetName
+		event.RequesterDate = enriched[0].RequesterDate
+		event.TargetDate = enriched[0].TargetDate
+	}
+	return event
+}
+
+// actorName returns the display name of the caller, for the
+// notification.
+func actorName(ctx context.Context) string {
+	session, _ := auth.GetUserFromContext(ctx)
+	if session == nil {
+		return ""
+	}
+	return session.Name
+}
+
 func swapDomainToHumaError(ctx context.Context, err error) error {
 	switch {
 	case errors.Is(err, database.ErrSwapSameAssignment):
@@ -84,7 +122,9 @@ func swapDomainToHumaError(ctx context.Context, err error) error {
 	case errors.Is(err, database.ErrSwapRequesterDatePassed),
 		errors.Is(err, database.ErrSwapTargetDatePassed):
 		return huma.Error422UnprocessableEntity(err.Error(), nil)
-	case errors.Is(err, database.ErrSwapSameDate):
+	case errors.Is(err, database.ErrSwapSameDate),
+		errors.Is(err, database.ErrSwapRequesterAway),
+		errors.Is(err, database.ErrSwapTargetAway):
 		return huma.Error422UnprocessableEntity(err.Error(), nil)
 	default:
 		return internalError(ctx, "An unexpected error occurred", err)
@@ -147,6 +187,10 @@ func (s *Server) handleCreateSwap(ctx context.Context, input *CreateSwapInput) (
 	if err != nil || swap == nil {
 		return nil, internalError(ctx, "Failed to retrieve created swap", err)
 	}
+
+	// The colleague whose day it is must hear about the request: the
+	// swap waits for their answer.
+	s.notifier.SwapRequested(ctx, s.swapEventFor(ctx, swap, actorName(ctx)))
 
 	resp := &SwapOutput{}
 	resp.Body.ID = swap.ID
@@ -241,6 +285,9 @@ func (s *Server) handleAcceptSwap(ctx context.Context, input *SwapIDInput) (*Swa
 		return nil, internalError(ctx, "Failed to execute swap", err)
 	}
 
+	// The requester must hear that the day is theirs now.
+	s.notifier.SwapAccepted(ctx, s.swapEventFor(ctx, swap, actorName(ctx)))
+
 	resp := &SwapMessageOutput{}
 	resp.Body.Message = "Swap accepted successfully"
 
@@ -278,6 +325,9 @@ func (s *Server) handleRejectSwap(ctx context.Context, input *SwapIDInput) (*Swa
 		return nil, internalError(ctx, "Failed to reject swap", err)
 	}
 
+	// The requester must hear that the swap was declined.
+	s.notifier.SwapRejected(ctx, s.swapEventFor(ctx, swap, actorName(ctx)))
+
 	resp := &SwapMessageOutput{}
 	resp.Body.Message = "Swap rejected"
 
@@ -314,6 +364,9 @@ func (s *Server) handleCancelSwap(ctx context.Context, input *SwapIDInput) (*Swa
 
 		return nil, internalError(ctx, "Failed to cancel swap", err)
 	}
+
+	// The colleague whose day it was must hear that the swap is off.
+	s.notifier.SwapCancelled(ctx, s.swapEventFor(ctx, swap, actorName(ctx)))
 
 	resp := &SwapMessageOutput{}
 	resp.Body.Message = "Swap cancelled"

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -183,6 +184,8 @@ func swapValidationErrorMessage(err error) string {
 		{database.ErrSwapRequesterDateInvalid, "Your assignment date is invalid."},
 		{database.ErrSwapTargetDateInvalid, "The target assignment date is invalid."},
 		{database.ErrSwapSameDate, "A swap trades one HAT day for another: pick a target on a different day."},
+		{database.ErrSwapRequesterAway, "You are away that day — a swap cannot hand you a duty you cannot work."},
+		{database.ErrSwapTargetAway, "The target is away that day — a swap cannot hand them a duty they cannot work."},
 	}
 
 	for _, em := range errorMessages {
@@ -417,14 +420,38 @@ func (h *Handler) renderSwapsErrorPage(w http.ResponseWriter, r *http.Request, u
 	h.renderSwapsPage(w, r, data, memberID, errMsg)
 }
 
+// cancelExpiredPendingSwaps marks the pending swaps whose day has
+// passed as cancelled, in the loaded list and on disk.
+//
+// The write runs only when there is something to cancel: the cleanup
+// used to run on every visit to the swaps page, so a page read took
+// the database's single write lock for an UPDATE that almost always
+// matched nothing.
+func (h *Handler) cancelExpiredPendingSwaps(ctx context.Context, swaps []database.HatSwap) {
+	today := time.Now().UTC().Format("2006-01-02")
+	expired := false
+	for i := range swaps {
+		s := &swaps[i]
+		if s.Status != database.SwapStatusPending {
+			continue
+		}
+		if s.RequesterDate < today || s.TargetDate < today {
+			expired = true
+			s.Status = database.SwapStatusCancelled
+		}
+	}
+	if !expired {
+		return
+	}
+	if _, err := h.db.CleanupExpiredPendingSwaps(ctx); err != nil {
+		slog.ErrorContext(ctx, "could not cancel the expired swaps", "error", err)
+	}
+}
+
 // loadSwapsData populates data with swaps and assignment lists for a member.
 //
 //nolint:cyclop // Swaps page assembly merges several independent query results.
 func (h *Handler) loadSwapsData(ctx context.Context, data map[string]any, memberID, from string) error {
-	if _, err := h.db.CleanupExpiredPendingSwaps(ctx); err != nil {
-		return err
-	}
-
 	swaps, err := h.db.GetSwapsForMemberSince(ctx, memberID, from)
 	if err != nil {
 		return err
@@ -434,6 +461,13 @@ func (h *Handler) loadSwapsData(ctx context.Context, data map[string]any, member
 	if err != nil {
 		return err
 	}
+
+	// The swaps whose day has passed are shown as cancelled. The
+	// write that makes it so runs only when there is one to cancel:
+	// the page used to run the cleanup before it read anything, so
+	// every visit took the database's single write lock for an UPDATE
+	// that almost always matched nothing.
+	h.cancelExpiredPendingSwaps(ctx, swaps)
 
 	var incoming, others []database.HatSwap
 

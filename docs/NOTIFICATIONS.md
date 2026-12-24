@@ -11,10 +11,10 @@ to `internal/notify/channels/`.
 
 | Event | Source | Recipient | When it fires |
 |---|---|---|---|
-| HAT swap requested | swap handler | target member | After a swap is created |
-| HAT swap accepted | swap handler | requester + target | After a swap is accepted |
-| HAT swap rejected | swap handler | requester | After a swap is rejected |
-| HAT swap cancelled | swap handler | target | After a swap is cancelled by the requester |
+| HAT swap requested | swap handler (web **and** API) | target member | After a swap is created |
+| HAT swap accepted | swap handler (web **and** API) | requester + target | After a swap is accepted |
+| HAT swap rejected | swap handler (web **and** API) | requester | After a swap is rejected |
+| HAT swap cancelled | swap handler (web **and** API) | target | After a swap is cancelled by the requester |
 | WFH swap requested | wfh swap handler | target member | After a WFH-swap is created (assigned / swap-origin rows only) |
 | WFH swap accepted | wfh swap handler | requester + target | After the target accepts a WFH-swap. Both sides also get a WFH state-change email, so an accepted swap sends four emails, not one. |
 | WFH swap rejected | wfh swap handler | requester | After the target rejects a WFH-swap |
@@ -27,6 +27,12 @@ to `internal/notify/channels/`.
 | Leave request approved | leave proposal handler | proposer | After an admin approves a leave request |
 | Leave request denied | leave proposal handler | proposer | After an admin denies a leave request (the reason is included) |
 | New user pending approval | auth handler | every active admin who is a team member | After a new user signs in and waits for approval. The recipient is resolved through `team_members`, so an admin account with no team_members row is never told. |
+
+The HAT-swap events fire from **both** surfaces: the web page and
+the REST API (`POST /api/v1/swaps` and its accept / reject / cancel
+verbs). A swap made through the API emails the same people a swap
+made through the web page does — the API used to be silent, so a
+colleague never learned a swap was waiting for them.
 
 WFH self-cancel and self-withdraw are **not** notified — the user took
 the action themselves.

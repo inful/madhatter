@@ -27,6 +27,16 @@ func IsWeekend(t time.Time) bool {
 	return day == time.Saturday || day == time.Sunday
 }
 
+// IsLeapYear reports whether year is a leap year: every fourth year,
+// except the centuries, unless they are divisible by 400.
+//
+// The rule lives here so the database's birthday anchor and the
+// calendar feed's birthday anchor cannot disagree about the 29th of
+// February.
+func IsLeapYear(year int) bool {
+	return year%4 == 0 && (year%100 != 0 || year%400 == 0)
+}
+
 // Today returns the app's day: midnight UTC of the current UTC day.
 //
 // The app's day is the UTC day, so the helper lives with the other

@@ -50,6 +50,19 @@ type Cohort struct {
 	// exempt from picker assignment. They stay in OnSite but
 	// are excluded from Candidates and EligibleSwapTargets.
 	Exempt map[string]struct{}
+	// AtHome is the set of member IDs who are working from home on
+	// this date, by the shared rule (database.AtHomeMemberIDs):
+	// an approved row, or a contractual recurring weekday — unless an
+	// explicit decision for the date says otherwise.
+	//
+	// The cohort used to count only the rows that exist, so a
+	// contractual day whose recurring row the materialiser had not
+	// written yet put the member in the office. The seat cap and
+	// the leave-conflict floor then counted a person who was at home
+	// as present, and the two surfaces disagreed about the same day.
+	// Every surface that answers "who is at home on this day" goes
+	// through the one rule, so they cannot disagree.
+	AtHome map[string]struct{}
 
 	// Pre-computed projections. The constructor builds these
 	// once so every public method is O(1) over the snapshot.
@@ -103,12 +116,18 @@ func (s *Service) NewCohort(ctx context.Context, date string) (*Cohort, error) {
 		}
 	}
 
+	// Who is at home is the shared rule (database.AtHomeMemberIDs):
+	// the dashboard, the API, the leave guidance, the calendar feed
+	// and the cohort all answer it the same way.
+	atHome := database.AtHomeMemberIDs(members, date, approvedWFH, onLeave)
+
 	c := &Cohort{
 		Date:        date,
 		All:         members,
 		OnLeave:     onLeave,
 		ApprovedWFH: approvedIDs,
 		RequestedOn: requestedIDs,
+		AtHome:      atHome,
 	}
 	c.precomputeOnSite()
 	return c, nil
@@ -134,8 +153,8 @@ func (c *Cohort) precomputeOnSite() {
 		}
 		c.poolSize++
 		_, onLeave := c.OnLeave[m.ID]
-		_, approved := c.ApprovedWFH[m.ID]
-		if onLeave || approved {
+		_, home := c.AtHome[m.ID]
+		if onLeave || home {
 			c.poolAway++
 			continue
 		}
@@ -158,17 +177,19 @@ func (c *Cohort) PoolSize() int {
 }
 
 // PoolAway returns the number of pool members who are away for the
-// date: on leave or approved for WFH. The members who never come on
-// site are not in the pool, so their rows do not count here.
+// date: on leave or at home (by the shared rule). The members who
+// never come on site are not in the pool, so their rows do not
+// count here.
 func (c *Cohort) PoolAway() int {
 	return c.poolAway
 }
 
 // OnSite returns the active members who are NOT on leave, NOT
-// permanent WFH, and NOT approved WFH for this date — i.e. the
-// people who would be in the office today. Order matches the
-// underlying GetActiveTeamMembers order so pickers that rely on
-// alphabetical tiebreaking get the same result.
+// permanent WFH, and NOT at home for this date (by the shared
+// rule) — i.e. the people who would be in the office today.
+// Order matches the underlying GetActiveTeamMembers order so
+// pickers that rely on alphabetical tiebreaking get the same
+// result.
 func (c *Cohort) OnSite() []database.TeamMember {
 	return c.onSite
 }
@@ -208,11 +229,12 @@ func (c *Cohort) PickerCohortIDs(n int) []string {
 }
 
 // Candidates returns the active members who could be assigned WFH:
-// NOT permanent WFH, NOT exempt from assignment, NOT on leave, and
-// NOT already carrying a row for that date (whatever its status —
-// approved, pending, denied or withdrawn: a row exists, so the
-// picker cannot insert one). This is the picker's candidate pool.
-// Order matches the underlying GetActiveTeamMembers order.
+// NOT permanent WFH, NOT exempt from assignment, NOT on leave, NOT
+// at home for that date (by the shared rule), and NOT already
+// carrying a row for that date (whatever its status — approved,
+// pending, denied or withdrawn: a row exists, so the picker cannot
+// insert one). This is the picker's candidate pool. Order matches
+// the underlying GetActiveTeamMembers order.
 func (c *Cohort) Candidates() []database.TeamMember {
 	out := make([]database.TeamMember, 0, len(c.All))
 	for i := range c.All {
@@ -229,16 +251,23 @@ func (c *Cohort) Candidates() []database.TeamMember {
 		if _, requested := c.RequestedOn[m.ID]; requested {
 			continue
 		}
+		// A member who is at home that day is not in the office, so
+		// sending them home frees no seat: the pick would not move
+		// the on-site count and would cost them a quota day.
+		if _, home := c.AtHome[m.ID]; home {
+			continue
+		}
 		out = append(out, *m)
 	}
 	return out
 }
 
 // EligibleSwapTargets returns the active members who could swap
-// onto this date: NOT the requester, NOT on leave, NOT WFH today,
-// NOT exempt, and NOT permanent WFH. Mirrors the picker's
-// candidate filter plus the requester exclusion. Order matches
-// the underlying GetActiveTeamMembers order.
+// onto this date: NOT the requester, NOT on leave, NOT at home
+// today (by the shared rule), NOT exempt, and NOT permanent WFH.
+// Mirrors the picker's candidate filter plus the requester
+// exclusion. Order matches the underlying GetActiveTeamMembers
+// order.
 func (c *Cohort) EligibleSwapTargets(requesterID string) []database.TeamMember {
 	out := make([]database.TeamMember, 0, len(c.All))
 	for i := range c.All {
@@ -255,7 +284,7 @@ func (c *Cohort) EligibleSwapTargets(requesterID string) []database.TeamMember {
 		if _, onLeave := c.OnLeave[m.ID]; onLeave {
 			continue
 		}
-		if _, wfh := c.ApprovedWFH[m.ID]; wfh {
+		if _, home := c.AtHome[m.ID]; home {
 			continue
 		}
 		out = append(out, *m)

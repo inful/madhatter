@@ -37,6 +37,8 @@ var (
 	ErrSwapRequesterDateInvalid    = errors.New("requester assignment date is invalid")
 	ErrSwapTargetDateInvalid       = errors.New("target assignment date is invalid")
 	ErrSwapSameDate                = errors.New("both HAT days are on the same date")
+	ErrSwapRequesterAway           = errors.New("you are away that day — a swap cannot hand you a duty you cannot work")
+	ErrSwapTargetAway              = errors.New("the target is away that day — a swap cannot hand them a duty they cannot work")
 )
 
 // ValidateSwapAssignments checks that both assignments exist, the requester owns their
@@ -66,12 +68,8 @@ func (db *DB) ValidateSwapAssignments(ctx context.Context, requesterAssignmentID
 		return nil, nil, err
 	}
 
-	if reqAssignment.MemberID != requesterMemberID {
-		return nil, nil, ErrSwapNotOwner
-	}
-
-	if tgtAssignment.MemberID == reqAssignment.MemberID {
-		return nil, nil, ErrSwapTargetSelf
+	if err = validateSwapParties(reqAssignment, tgtAssignment, requesterMemberID); err != nil {
+		return nil, nil, err
 	}
 
 	// A swap trades one day for another. Two rows on the same day
@@ -86,7 +84,67 @@ func (db *DB) ValidateSwapAssignments(ctx context.Context, requesterAssignmentID
 		return nil, nil, err
 	}
 
+	// Neither party may be handed a day they are away for. The
+	// requester takes the target's day; the target takes the
+	// requester's.
+	if err = db.checkSwapPartiesAway(ctx, requesterMemberID, reqAssignment, tgtAssignment); err != nil {
+		return nil, nil, err
+	}
+
 	return reqAssignment, tgtAssignment, nil
+}
+
+// validateSwapParties checks the swap's parties: the requester must
+// own the day they give up, and the day they take must belong to
+// somebody else.
+func validateSwapParties(reqAssignment, tgtAssignment *RotaAssignment, requesterMemberID string) error {
+	if reqAssignment.MemberID != requesterMemberID {
+		return ErrSwapNotOwner
+	}
+
+	if tgtAssignment.MemberID == reqAssignment.MemberID {
+		return ErrSwapTargetSelf
+	}
+	return nil
+}
+
+// checkSwapPartiesAway refuses a swap that would hand either party a
+// duty day they are away for. The error says which side of the swap
+// it was.
+//
+// The requester takes the target's day; the target takes the
+// requester's.
+func (db *DB) checkSwapPartiesAway(ctx context.Context, requesterMemberID string, reqAssignment, tgtAssignment *RotaAssignment) error {
+	if err := db.checkSwapLeave(ctx, requesterMemberID, tgtAssignment.Date, ErrSwapRequesterAway); err != nil {
+		return err
+	}
+	return db.checkSwapLeave(ctx, tgtAssignment.MemberID, reqAssignment.Date, ErrSwapTargetAway)
+}
+
+// checkSwapLeave refuses a swap that would hand a member a duty day
+// they are away for. The error says which side of the swap it was.
+//
+// The swap moves the target's day onto the requester and the
+// requester's day onto the target. If either of them is on leave for
+// the day they receive, that day ends up with nobody on it: the
+// leave's covers were assigned for the days the member held when the
+// leave was approved, and the swap hands them a day they do not
+// hold.
+//
+// The WFH swap refuses the same thing (the cohort's target list skips
+// the members who are away); the HAT swap did not, and the two
+// flows answered the same question differently.
+func (db *DB) checkSwapLeave(ctx context.Context, memberID, date string, awayErr error) error {
+	rows, err := db.GetLeaveByDate(ctx, date)
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		if rows[i].MemberID == memberID {
+			return awayErr
+		}
+	}
+	return nil
 }
 
 // validateSwapAssignmentDates checks that both assignment dates are in the future.
@@ -492,6 +550,17 @@ func (db *DB) loadSwapAssignmentsForExecution(ctx context.Context, swap *HatSwap
 	}
 	if reqAssignment.MemberID == tgtAssignment.MemberID {
 		return sqlc.GetAssignmentByIDRow{}, sqlc.GetAssignmentByIDRow{}, ErrSwapTargetSelf
+	}
+
+	// Neither party may be handed a day they are away for. The
+	// leave may have been approved after the swap was asked for, so
+	// the check runs again here: the acceptance is the last gate.
+	if err := db.checkSwapLeave(ctx, swap.RequesterMemberID, tgtAssignment.Date.Format("2006-01-02"), ErrSwapRequesterAway); err != nil {
+		return sqlc.GetAssignmentByIDRow{}, sqlc.GetAssignmentByIDRow{}, err
+	}
+
+	if err := db.checkSwapLeave(ctx, swap.TargetMemberID, reqAssignment.Date.Format("2006-01-02"), ErrSwapTargetAway); err != nil {
+		return sqlc.GetAssignmentByIDRow{}, sqlc.GetAssignmentByIDRow{}, err
 	}
 
 	nowUTC := time.Now().UTC()

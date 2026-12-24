@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/inful/madhatter/internal/database/sqlc"
+	"github.com/inful/madhatter/internal/dates"
 	_ "github.com/ncruces/go-sqlite3/driver"
 	_ "github.com/ncruces/go-sqlite3/embed"
 )
@@ -569,16 +570,10 @@ func (db *DB) GetActiveMembersWithBirthdates(ctx context.Context) ([]CalendarBir
 //
 // year is the year of the window the birthday is looked for in.
 func leapDayMMDD(birthdate time.Time, year int) string {
-	if birthdate.Month() == time.February && birthdate.Day() == 29 && !isLeapYear(year) {
+	if birthdate.Month() == time.February && birthdate.Day() == 29 && !dates.IsLeapYear(year) {
 		return "02-28"
 	}
 	return birthdate.Format("01-02")
-}
-
-// isLeapYear reports whether year is a leap year: every fourth year,
-// except the centuries, unless they are divisible by 400.
-func isLeapYear(year int) bool {
-	return year%4 == 0 && (year%100 != 0 || year%400 == 0)
 }
 
 func (db *DB) GetMemberByEmail(ctx context.Context, email string) (*TeamMember, error) {

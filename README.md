@@ -538,7 +538,7 @@ The table below summarises the route groups; the OpenAPI doc has the exact reque
 | Schedule | `/api/v1/schedule/generate` | bearer, admin | Regenerate the schedule for a date range. |
 | Calendar | `/api/v1/calendar/subscribe` | session or bearer | Create a personal ICS subscription. |
 | WFH | `/api/v1/wfh` | session or bearer | Full WFH lifecycle (ad-hoc, recurring, assigned, swap). |
-| Swaps | `/api/v1/swaps` | session or bearer | HAT-day swap requests (create / list / accept / reject / cancel / admin-delete). |
+| Swaps | `/api/v1/swaps` | session or bearer | HAT-day swap requests (create / list / accept / reject / cancel / admin-delete). Sends the same notifications the web page does. |
 | API tokens | `/api/v1/tokens` | session or bearer | Generate / list / revoke bearer tokens. |
 | Holidays | `/api/v1/holidays` | **public** | The only public `/api/v1/*` endpoints. |
 | Presence | `/api/v1/presence/today` | session or bearer | Today's on-site / leave / WFH roster. |

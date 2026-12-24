@@ -61,7 +61,7 @@ func (h *Handler) handleTeamPost(w http.ResponseWriter, r *http.Request) {
 
 	name := strings.TrimSpace(r.PostForm.Get("name"))
 	email := strings.TrimSpace(r.PostForm.Get("email"))
-	birthdate, birthErr := parseOptionalBirthdate(r.PostForm.Get("birthdate"))
+	birthdate, birthErr := ParseOptionalBirthdate(r.PostForm.Get("birthdate"))
 	if birthErr != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid birthdate.", birthErr)
 		return
@@ -336,8 +336,8 @@ func ValidateTeamMemberInput(name, email string) error {
 	return nil
 }
 
-// parseOptionalBirthdate parses the optional `birthdate` form
-// field for #60. Returns:
+// ParseOptionalBirthdate parses the optional `birthdate` field for
+// #60. Returns:
 //   - (nil, nil) when the field is empty (admin didn't enter one
 //     or admin explicitly cleared it via the edit form).
 //   - (*time.Time, nil) when the field parses as "YYYY-MM-DD".
@@ -347,7 +347,7 @@ func ValidateTeamMemberInput(name, email string) error {
 // Future-dated birthdates are rejected because they have no
 // celebratory meaning. Pre-1900 birthdates are also rejected
 // as a sanity check — admin likely mistyped a year.
-func parseOptionalBirthdate(raw string) (*time.Time, error) {
+func ParseOptionalBirthdate(raw string) (*time.Time, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil, nil //nolint:nilnil // empty input is a valid "no birthdate" signal.
@@ -398,7 +398,7 @@ func (h *Handler) handleTeamMemberEdit(w http.ResponseWriter, r *http.Request) {
 
 	name := strings.TrimSpace(r.PostForm.Get("name"))
 	email := strings.TrimSpace(r.PostForm.Get("email"))
-	birthdate, err := parseOptionalBirthdate(r.PostForm.Get("birthdate"))
+	birthdate, err := ParseOptionalBirthdate(r.PostForm.Get("birthdate"))
 	if err != nil {
 		httpError(w, r, http.StatusBadRequest, "Invalid birthdate.", err)
 		return

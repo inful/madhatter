@@ -8,6 +8,8 @@ on:
 permissions:
   contents: write
   packages: write
+  # To read the verdict of the CI run on the tagged commit.
+  actions: read
 
 jobs:
   release:
@@ -43,6 +45,36 @@ jobs:
             echo "::error::the tag is not on main — nothing is published"
             exit 1
           fi
+
+      # The commit the tag points at must have passed CI.
+      #
+      # The release re-runs the tests, but its own run is weaker than
+      # CI's — no race detector, no browser suite — and it did not
+      # wait for CI's verdict at all. v0.55.8 was published from a
+      # commit whose CI on main was red: the failure was a race-only
+      # one, so the release's plain `go test` passed and the binaries
+      # and the :latest image went out from a commit nobody's race
+      # detector had blessed.
+      - name: Wait for CI on the tagged commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 90); do
+            conclusions=$(gh run list --commit "$GITHUB_SHA" --workflow ci.yml --json conclusion --jq '.[].conclusion' || true)
+            if [ -n "$conclusions" ] && printf '%s\n' "$conclusions" | grep -qx success; then
+              echo "CI passed on $GITHUB_SHA"
+              exit 0
+            fi
+            if printf '%s\n' "$conclusions" | grep -qxE 'failure|cancelled|timed_out'; then
+              echo "::error::CI did not pass on the tagged commit — nothing is published"
+              exit 1
+            fi
+            echo "waiting for CI on $GITHUB_SHA (attempt $attempt)"
+            sleep 10
+          done
+          echo "::error::CI has not finished on the tagged commit — nothing is published"
+          exit 1
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3

@@ -317,6 +317,22 @@ func TestDevelopmentLoginHTML_UsesFontAwesome(t *testing.T) {
 	assert.Contains(t, html, "fa-")
 }
 
+// TestDevelopmentLoginHTML_UsesTheAppsPalette pins the development
+// login page's colors. The page is standalone — it does not load
+// the app's stylesheet — so it carries its own copy of the palette.
+// Bulma's turquoise primary is 1.95:1 under white text, and its
+// title sat at the same figure.
+func TestDevelopmentLoginHTML_UsesTheAppsPalette(t *testing.T) {
+	html := GetDevelopmentLoginHTMLWithUsers(nil)
+
+	assert.Contains(t, html, "linear-gradient(135deg, #485fc7 0%, #764ba2 100%)",
+		"the page background must use the app's gradient")
+	assert.Contains(t, html, ".has-text-primary { color: #485fc7 !important; }",
+		"the title must be painted in the app's indigo, not Bulma's turquoise")
+	assert.Contains(t, html, "background-color: #485fc7",
+		"the primary button must be painted in the app's indigo")
+}
+
 // TestDevelopmentLoginHTML_FormAction tests the form action is correct.
 func TestDevelopmentLoginHTML_FormAction(t *testing.T) {
 	html := GetDevelopmentLoginHTMLWithUsers(nil)

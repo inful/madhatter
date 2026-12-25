@@ -7,13 +7,23 @@
    from base.html, after matrix.css, so the cascade order matches the
    old inline block.
 
-   The festive (December) theme is NOT here: it lives in the base
-   template and is rendered inline only while the festive window is
-   open, so the other 335 days of the year do not pay for it. */
+   The festive (December) theme is here too: it hangs off the
+   .is-christmas class the base template adds while the seasonal
+   window is open, so the other 335 days of the year do not pay
+   for it. */
 :root {
-    --gradient-start: #667eea;
+    /* The card-header gradient doubles as the page background, so
+       white text sits on it — the card titles, the HAT banner. The
+       light end has to clear 4.5:1 against white: #667eea gave
+       3.66:1, the brand indigo #485fc7 gives 5.62:1 and matches
+       the navigation's active item. */
+    --gradient-start: #485fc7;
     --gradient-end: #764ba2;
-    --hero-width: 900px;
+    /* The content column. The schedule matrix needs every pixel it
+       can get — at 900px it showed three and a half of its ten
+       days — so the column is wider now. The pages that read
+       better narrow (the user guide) cap themselves. */
+    --hero-width: 1200px;
 }
 
 body {
@@ -51,6 +61,72 @@ body.is-login {
 
 .card-header-title {
     color: white !important;
+}
+
+/* ============================================================
+   The palette the app paints with.
+
+   Bulma's defaults are not legible on white. Its primary
+   turquoise (#00d1b2) under white text is 1.95:1 — the call to
+   action on every page was the hardest thing on it to read —
+   and its grey (#7a7a7a) is 4.29:1 at best and less on the
+   tinted panels it lands on. Both are repainted here with the
+   app's own indigo and slate, which clear WCAG AA.
+
+   The festive theme repaints the same rules further down the
+   file, under body.is-christmas.
+   ============================================================ */
+
+/* The primary action. Indigo is the navigation's active colour,
+   so the button and the nav agree. */
+.button.is-primary {
+    background-color: #485fc7;
+    border-color: #485fc7;
+    color: #fff;
+}
+
+.button.is-primary:hover,
+.button.is-primary:focus {
+    background-color: #3d51b0;
+    border-color: #3d51b0;
+    color: #fff;
+}
+
+.button.is-primary.is-light {
+    background-color: #eef2ff;
+    color: #3d51b0;
+}
+
+/* The page title. Bulma's has-text-* helpers carry !important,
+   so this one has to as well. */
+.has-text-primary {
+    color: #485fc7 !important;
+}
+
+/* Secondary text: empty states, helper copy, the email addresses
+   on the team page. */
+.has-text-grey {
+    color: #4a5568 !important;
+}
+
+/* The static pill next to a control ("I'll be in on"). */
+.button.is-static {
+    color: #4a5568;
+}
+
+/* The quota numbers and the check icons. Bulma's success green
+   (#48c78e) is 2.14:1 on white. */
+.has-text-success {
+    color: #1f7a46 !important;
+}
+
+/* Bulma's flat .is-light button has a transparent border, so on
+   a white card it is a grey blob with no edge and reads as a
+   label rather than a button. The coloured .is-light variants
+   keep their transparent border — their text carries the colour,
+   so they already read as buttons. */
+.button.is-light:not(.is-primary):not(.is-link):not(.is-info):not(.is-success):not(.is-warning):not(.is-danger) {
+    border-color: #7d8894;
 }
 
 .back-btn,
@@ -309,7 +385,10 @@ body.is-login {
    release tag (e.g. v0.32.3+abc1234). */
 .app-version-footer {
     text-align: center;
-    color: rgba(255, 255, 255, 0.65);
+    /* White at 65% over the page gradient was 3.4:1 — under the
+       threshold even for the small print it is. At 85% the
+       lightest corner of the gradient still clears 4.5:1. */
+    color: rgba(255, 255, 255, 0.85);
     font-size: 0.75rem;
     margin: 0.5rem 0 1rem 0;
     font-variant-numeric: tabular-nums;
@@ -492,6 +571,32 @@ body.is-login {
         flex: 0 0 auto;
     }
 
+    /* The dashboard's "I'll be in on" row is three controls: a
+       label, a date picker and a button. Side by side they need
+       390px — more than a phone's card — so the button hung over
+       the card's edge. They stack instead, each on its own line. */
+    .status-on-site-override-future .field.has-addons {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .status-on-site-override-future .field.has-addons > .control {
+        margin-right: 0;
+    }
+
+    /* Bulma squares off the middle control's corners to join the
+       group into one row. Stacked, each control stands alone — and
+       the date picker fills the width, so the arrow Bulma draws
+       stays at the end of the box rather than floating past it. */
+    .status-on-site-override-future .field.has-addons .select {
+        width: 100%;
+    }
+
+    .status-on-site-override-future .field.has-addons .select select {
+        width: 100%;
+        border-radius: 4px;
+    }
+
     .page-header {
         margin-bottom: 0.6rem;
         padding-left: 0.25rem;
@@ -563,6 +668,22 @@ body.is-login {
     .page-header .title.is-3 {
         font-size: clamp(1.1rem, 1.8vw, 1.4rem);
     }
+}
+
+/* The WFH quota card's three figures. Bulma's .level spreads its
+   items to the far edges of the card, which left the period, the
+   used count and the remaining count marooned at opposite ends
+   of a wide card with a gap between them. Bounding the row keeps
+   the three together as a group. */
+.wfh-quota-level {
+    max-width: 34rem;
+    margin: 0 auto;
+}
+
+/* Bulma's .heading is 11px — below the size at which the label
+   over each figure can be read without effort. */
+.wfh-quota-level .heading {
+    font-size: 0.75rem;
 }
 
 /* ============================================================
@@ -678,7 +799,7 @@ body.is-christmas .hat-banner-header-status {
    every theme. */
 body.is-christmas .hat-banner-header-off .hat-banner-header-icon,
 body.is-christmas .hat-banner-header-off .hat-banner-header-label {
-    color: #718096;
+    color: #4a5568;
 }
 
 body.is-christmas .hat-banner-header-off .hat-banner-header-name {
@@ -686,7 +807,7 @@ body.is-christmas .hat-banner-header-off .hat-banner-header-name {
 }
 
 body.is-christmas .hat-banner-header-off .hat-banner-header-status {
-    color: #718096;
+    color: #4a5568;
 }
 
 /* The page title is Bulma's turquoise on white, which

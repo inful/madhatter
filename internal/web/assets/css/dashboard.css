@@ -30,9 +30,15 @@
     width: 100%;
 }
 
+/* The banner sits on the card header's gradient, not on white.
+   The header's light end is the brand indigo (5.6:1 against
+   white), so the banner's own text is white and a pale tint of
+   it — the old purple label and dark-grey name were 1.8:1 on
+   that background, which is to say invisible. The festive theme
+   repaints the same rules in base.css. */
 .hat-banner-header-icon {
     font-size: 1.4rem;
-    color: #6d28d9;
+    color: #fff;
     flex-shrink: 0;
     width: 1.75rem;
     text-align: center;
@@ -47,17 +53,17 @@
 }
 
 .hat-banner-header-label {
-    font-size: 0.65rem;
+    font-size: 0.75rem;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: #6d28d9;
+    color: #e2e8ff;
     font-weight: 700;
 }
 
 .hat-banner-header-name {
     font-size: 1.1rem;
     font-weight: 700;
-    color: #2d3748;
+    color: #fff;
     line-height: 1.2;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -66,7 +72,7 @@
 
 .hat-banner-header-status {
     font-size: 0.75rem;
-    color: #b45309;
+    color: #fef3c7;
 }
 
 .hat-banner-action:hover {
@@ -133,16 +139,16 @@
     color: #4a5568;
 }
 .hat-banner-header-off .hat-banner-header-icon {
-    color: #a0aec0;
+    color: #64748b;
 }
 .hat-banner-header-off .hat-banner-header-label {
-    color: #718096;
+    color: #4a5568;
 }
 .hat-banner-header-off .hat-banner-header-name {
     color: #2d3748;
 }
 .hat-banner-header-off .hat-banner-header-status {
-    color: #718096;
+    color: #4a5568;
 }
 
 .card-header { margin-bottom: 0; }

@@ -252,8 +252,15 @@
         </nav>
             </div>
         </div>
-    </div>
-</div>
+        {{/*
+            Two more closing div tags used to sit here. They had no
+            matching opening tags, so the browser closed the page's
+            container early and the page content ended up outside it:
+            the user-menu card sat inset from the white panel's edge
+            while the page title and the cards below it ran right up
+            to it. The menu has two wrapper elements — the card and
+            its content — and those are the two closers above.
+        */}}
 {{end}}
 {{end}}
 

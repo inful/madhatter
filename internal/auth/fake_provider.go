@@ -237,12 +237,19 @@ func GetDevelopmentLoginHTMLWithUsers(users []DevelopmentLoginUser) string {
     <link rel="stylesheet" href="/static/bulma/bulma.min.css">
     <link rel="stylesheet" href="/static/fontawesome/all.min.css">
     <style>
-        body { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 100vh; }
+        body { background: linear-gradient(135deg, #485fc7 0%, #764ba2 100%); min-height: 100vh; }
         .hero { background: rgba(255, 255, 255, 0.95); border-radius: 12px; margin: 2rem auto; max-width: 600px; padding: 2rem; box-shadow: 0 20px 60px rgba(0,0,0,0.3); }
         .card { border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
         .dev-warning { background: #fff3cd; border: 2px solid #ffc107; padding: 1rem; border-radius: 8px; margin-bottom: 1.5rem; }
         .dev-info { background: #e7f3ff; padding: 1rem; border-radius: 8px; margin-bottom: 1.5rem; }
         .dev-warning strong { color: #856404; }
+        /* The development login is a standalone page: it does not load
+           the app's stylesheet, so it carries its own copy of the
+           palette. Bulma's turquoise primary is 1.95:1 under white
+           text; the app's indigo is 5.62:1. */
+        .has-text-primary { color: #485fc7 !important; }
+        .button.is-primary { background-color: #485fc7; border-color: #485fc7; color: #fff; }
+        .button.is-primary:hover, .button.is-primary:focus { background-color: #3d51b0; border-color: #3d51b0; color: #fff; }
     </style>
 </head>
 <body>

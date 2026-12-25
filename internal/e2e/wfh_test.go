@@ -257,6 +257,53 @@ func TestSignalOnSiteFuture_MultiDay(t *testing.T) {
 			truncate(body, 600))
 	}
 
+	// The picker is three controls — a label, a date picker and a
+	// button. Side by side they need 390px; a phone's card is
+	// narrower, so the button hung over the card's edge while the
+	// page itself did not scroll sideways. That is why the bug
+	// survived every overflow check that looks at the viewport
+	// rather than at the card.
+	var layout struct {
+		Found      bool    `json:"found"`
+		Overflow   float64 `json:"overflow"`
+		SideScroll bool    `json:"sideScroll"`
+	}
+	if err := chromedp.Run(
+		ctx,
+		chromedp.EmulateViewport(375, 780),
+		chromedp.Navigate(harness.BaseURL+"/"),
+		chromedp.WaitReady(`body`, chromedp.ByQuery),
+		chromedp.Sleep(500*time.Millisecond),
+		chromedp.Evaluate(`(() => {
+			const form = document.querySelector('form[action="/wfh/on-site"]');
+			if (!form) return {found: false, overflow: 0, sideScroll: false};
+			const card = form.closest('.card').getBoundingClientRect();
+			const controls = form.querySelectorAll(':scope > .control');
+			const last = controls[controls.length - 1].getBoundingClientRect();
+			return {
+				found: true,
+				overflow: last.right - card.right,
+				sideScroll: document.documentElement.scrollWidth > window.innerWidth + 1,
+			};
+		})()`, &layout),
+	); err != nil {
+		t.Fatalf("measure the picker at 375px: %v", err)
+	}
+
+	if !layout.Found {
+		t.Error("the dashboard must render the picker at 375px")
+	} else if layout.Overflow > 0 {
+		t.Errorf("the picker hangs %vpx over the card's right edge at 375px", layout.Overflow)
+	}
+	if layout.SideScroll {
+		t.Error("the page must not scroll sideways at 375px")
+	}
+
+	// Back to a desktop viewport for the rest of the test.
+	if err := chromedp.Run(ctx, chromedp.EmulateViewport(1400, 900)); err != nil {
+		t.Fatalf("restore the viewport: %v", err)
+	}
+
 	// Drive the picker: select the +3 date and submit the form.
 	// We set the value via JS (date inputs/selects in chromedp
 	// ignore SendKeys reliably) then click the submit button.

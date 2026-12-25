@@ -8,6 +8,30 @@
     overflow-x: auto;
 }
 
+/* The matrix is wider than the card it sits in, so the browser
+   puts a horizontal scrollbar under it. macOS draws that
+   scrollbar as an overlay that only appears while you are
+   scrolling, which left the clipped right-hand column looking
+   like a broken table rather than a table with more to see.
+   Naming the scrollbar's height and thumb makes it a permanent
+   part of the frame.
+
+   The standard scrollbar-width property is deliberately not used
+   here: when it is set, Chrome ignores the ::-webkit-scrollbar
+   rules below and falls back to the 2px overlay. */
+.schedule-matrix-wrap::-webkit-scrollbar {
+    height: 10px;
+}
+
+.schedule-matrix-wrap::-webkit-scrollbar-thumb {
+    background: #94a3b8;
+    border-radius: 5px;
+}
+
+.schedule-matrix-wrap::-webkit-scrollbar-track {
+    background: #eef2f7;
+}
+
 /* The schedule matrix has a fixed min-width that overflows the
    wrap on most laptop viewports. The browser shows a scrollbar
    at the bottom but no visible cue at the top/side that more
@@ -97,7 +121,7 @@ a.day-head-link:focus {
     justify-content: center;
     gap: 0.4rem;
     flex-wrap: wrap;
-    font-size: 0.72rem;
+    font-size: 0.75rem;
     color: #4a5568;
 }
 
@@ -275,6 +299,21 @@ td.status-cell[data-leave-type="conference"] .status-chip {
     overflow-x: auto;
 }
 
+/* The chart is wider than the card, and the same overlay-scrollbar
+   problem the schedule matrix has applies here. */
+.leave-gantt-scroll::-webkit-scrollbar {
+    height: 10px;
+}
+
+.leave-gantt-scroll::-webkit-scrollbar-thumb {
+    background: #94a3b8;
+    border-radius: 5px;
+}
+
+.leave-gantt-scroll::-webkit-scrollbar-track {
+    background: #eef2f7;
+}
+
 .leave-gantt-inner {
     position: relative;
     width: max-content;
@@ -326,7 +365,7 @@ td.status-cell[data-leave-type="conference"] .status-chip {
     overflow: hidden;
     white-space: nowrap;
     text-align: center;
-    font-size: 0.7rem;
+    font-size: 0.75rem;
     font-weight: 700;
     color: #334155;
 }
@@ -342,10 +381,13 @@ td.status-cell[data-leave-type="conference"] .status-chip {
     scroll-margin-left: 11rem;
 }
 
+/* The column head: the period label ("W52"), the on-site count and
+   the pending count. The label sat at 0.66rem — 10.5px, below the
+   size at which it can be read without effort. 0.75rem is 12px. */
 .leave-gantt-column {
     padding: 0.25rem 0;
     text-align: center;
-    font-size: 0.66rem;
+    font-size: 0.75rem;
     line-height: 1.2;
     color: #64748b;
 }
@@ -433,7 +475,7 @@ td.status-cell[data-leave-type="conference"] .status-chip {
     display: inline-block;
     padding: 0 0.3rem;
     border-radius: 999px;
-    font-size: 0.66rem;
+    font-size: 0.75rem;
     font-weight: 700;
     color: #92400e;
     background: #fef3c7;

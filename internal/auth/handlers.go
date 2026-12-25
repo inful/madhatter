@@ -525,13 +525,13 @@ func (am *AuthManager) HandleLoginView(w http.ResponseWriter, r *http.Request) {
 	           display: block;
 	           width: 100%;
 	           padding: 12px;
-	           background: #007bff;
+	           background: #0056b3;
 	           color: white;
 	           text-decoration: none;
 	           border-radius: 4px;
 	           text-align: center;
 	       }
-	       .provider-btn:hover { background: #0056b3; }
+	       .provider-btn:hover { background: #004494; }
 	   </style>
 </head>
 <body>

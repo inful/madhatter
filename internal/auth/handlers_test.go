@@ -436,6 +436,12 @@ func TestAuthManager_HandleLoginView(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "MadHatter Login")
 	assert.Contains(t, w.Body.String(), "Login with Forgejo")
 	assert.Contains(t, w.Body.String(), "Login with GitLab")
+
+	// The provider button's fill under its white label. White on
+	// #007bff is 3.98:1 — under the 4.5:1 that WCAG AA asks of
+	// normal text.
+	assert.Contains(t, w.Body.String(), "background: #0056b3",
+		"the provider button must be dark enough for its white label to read")
 }
 
 // TestAuthManager_HandleLoginView_AlreadyLoggedIn tests login view when already authenticated.

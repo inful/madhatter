@@ -208,6 +208,7 @@ The `/leave/requests` page reads the last year of requests by default
   `testutil.PinClock` sleeps to an instant and checks the date landed where the test asked; the bubble's fake clock starts at 2000-01-01 and only advances when every goroutine is durably blocked, so it costs nothing. Build the instant in `time.Local` — a UTC instant is a different date in some timezones.
 - **Never work around the real calendar instead of pinning it.** A weekend `t.Skip` is a coverage hole, and "the next business day" / "the next two days in this period" still breaks when the weekday or the period boundary moves — that is how three tests went red here with no code change.
 - See `.claude/skills/testing-synctest/SKILL.md` for the full pattern reference, including the durable-block table, the clock-dependent recipe and the migration checklist.
+- See `.claude/skills/ui-audit/SKILL.md` for the interface audit: it stands the app up with the `cmd/seed` fixture, sweeps every page at phone, tablet and laptop widths, and reports the findings ranked. Run it before a release and after a change that touches the interface.
 
 ### SQLC Migration
 **Key files:**

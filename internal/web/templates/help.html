@@ -4,6 +4,15 @@
 
 {{define "help_title"}}MadHatter - Help{{end}}
 
+{{/*
+  The guide is prose, not data. The content column is wide enough
+  for the schedule matrix, but a paragraph that wide runs to
+  140-odd characters a line, which is far past the length the eye
+  can find the start of the next line again. The guide brings the
+  column in to a reading measure.
+*/}}
+{{define "help_hero_attrs"}}style="max-width: 820px;"{{end}}
+
 {{define "help_content"}}
 {{template "user_card" .}}
 {{template "page_header" (dict "Title" "User Guide" "Icon" "fas fa-book" "BackHref" "/" "BackLabel" "Dashboard")}}

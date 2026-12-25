@@ -814,6 +814,21 @@ sqlc generate
 go test ./internal/database -v
 ```
 
+### The Interface Audit
+`.claude/skills/ui-audit/SKILL.md` audits how the app looks and how it
+behaves: it stands the app up with a fixture, sweeps every page at
+phone, tablet and laptop widths, and reports the findings ranked. It
+needs data to look at, and `cmd/seed` writes it:
+
+```bash
+# A fixture: a team, leave in every state, WFH days, a rota, a swap
+go run ./cmd/seed /tmp/audit.db
+```
+
+The skill is a procedure, not a command: an agent reads it and follows
+it. Run it before a release, and after a change that touches the
+interface.
+
 ### Linting
 ```bash
 # Check for issues

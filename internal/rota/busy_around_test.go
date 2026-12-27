@@ -14,9 +14,9 @@ import (
 //
 // The day before was read from every assignment row, the original and
 // the cover; the day after was read from the originals only. A
-// colleague who merely covered yesterday was therefore penalised as if
+// colleague who merely covered yesterday was therefore penalized as if
 // it were their own day, while a colleague who would cover tomorrow
-// was not penalised at all.
+// was not penalized at all.
 //
 // A cover is a duty day, and the rule the two sides implement is "no
 // two duty days in a row", so both sides count them.

@@ -234,6 +234,27 @@ func (db *DB) GetQueries() *sqlc.Queries {
 	return db.queries
 }
 
+// WithTx returns a copy of the database whose statements run inside
+// the transaction.
+//
+// The copy shares the pool (so the hand-written statements that use
+// it are unaffected) and binds the generated queries to the
+// transaction. A caller that needs a write to be atomic across
+// several operations uses this: the operations that go through the
+// generated queries are inside the transaction, and the ones that do
+// not are reads.
+//
+// The returned copy is a value: it must not be used after the
+// transaction ends.
+func (db *DB) WithTx(tx *sql.Tx) *DB {
+	return &DB{
+		queries:        db.queries.WithTx(tx),
+		db:             db.db,
+		path:           db.path,
+		holidayChecker: db.holidayChecker,
+	}
+}
+
 // BeginTx starts a new transaction. The caller is responsible for
 // committing or rolling back. Exposed for code paths that need to
 // span multiple queries atomically (e.g. user-approval cleanup).

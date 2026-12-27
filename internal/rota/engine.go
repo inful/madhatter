@@ -65,6 +65,26 @@ type Engine struct {
 	batchWalk    coverWalk
 }
 
+// withDB returns an engine that reads and writes through another
+// database handle.
+//
+// The copy is used for the operations that have to be atomic: the
+// handle is bound to a transaction, so the whole run either lands or
+// it does not. The holiday checker and the notifier are shared with
+// the engine it came from.
+//
+// The in-memory walk cursors are not carried over: the regeneration
+// does not use them (it goes through the persisted cover rotation
+// state, which the transaction carries with it), and a copy of the
+// engine's lock would be a copy of a lock.
+func (e *Engine) withDB(db *database.DB) *Engine {
+	return &Engine{
+		db:             db,
+		holidayChecker: e.holidayChecker,
+		notifier:       e.notifier,
+	}
+}
+
 // isUniqueViolation reports whether the error is SQLite refusing a
 // duplicate row. The rota holds one original and one cover per day, so
 // two schedulers writing the same day collide — and the day is
@@ -532,8 +552,8 @@ func (e *Engine) markOnDutyBefore(ctx context.Context, d time.Time, busy map[str
 // The cover rows count, exactly as they do on the day before: a cover
 // is a duty day, and the rule the two sides implement is "no two duty
 // days in a row". Only one of them counted them, so a colleague who
-// merely covered yesterday was penalised as if it were their own day
-// while a colleague who would cover tomorrow was not penalised at
+// merely covered yesterday was penalized as if it were their own day
+// while a colleague who would cover tomorrow was not penalized at
 // all — and the cover choice was asymmetric around the day being
 // staffed.
 func (e *Engine) markOnDutyAfter(ctx context.Context, d time.Time, members []database.TeamMember, busy map[string]struct{}) error {

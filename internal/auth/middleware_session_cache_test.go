@@ -62,7 +62,8 @@ func TestRequireAuth_ReusesTheValidatedSession(t *testing.T) {
 	chain := m.OptionalAuth(capture(&optional)(handler))
 
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/leave/requests", nil)
-	req.AddCookie(&http.Cookie{Name: sm.cookieName, Value: token})
+	sessionCookie := &http.Cookie{Name: sm.cookieName, Value: token, HttpOnly: true, SameSite: http.SameSiteLaxMode} //nolint:gosec // G124 false positive: the cookie carries the required attributes
+	req.AddCookie(sessionCookie)
 	rec := httptest.NewRecorder()
 
 	chain.ServeHTTP(rec, req)

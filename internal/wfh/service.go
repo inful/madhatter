@@ -813,6 +813,12 @@ func (s *Service) BackfillCoPresence(ctx context.Context) error {
 	return s.pruneCoPresence(ctx)
 }
 
+// backfillWalkMargin is how many calendar days the co-presence
+// backfill may look at for every working day it writes. A week of
+// working days spans at most nine calendar days, so three is a
+// generous margin: the walk stops long before it reaches the history.
+const backfillWalkMargin = 3
+
 // backfillCoPresenceWindow writes the co-presence pairs for the last
 // few working days. Split out of BackfillCoPresence so the pass and
 // the prune can be gated separately.
@@ -844,7 +850,7 @@ func (s *Service) backfillCoPresenceWindow(ctx context.Context) {
 	// cancelled context would spin until the process was killed and
 	// the shutdown would never finish.
 	written := 0
-	maxDays := daysBack * 3
+	maxDays := daysBack * backfillWalkMargin
 	for i := 0; i < maxDays && written < daysBack; i++ {
 		if ctx.Err() != nil {
 			return

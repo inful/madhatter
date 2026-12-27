@@ -449,7 +449,7 @@ func ganttCoverageBand(inputs planningInputs, axis ganttAxis, floor int) []gantt
 func ganttColumnCoverage(inputs planningInputs, column *ganttColumn, axis ganttAxis, floor int) (lowest, mostWaiting int, dips bool) {
 	lowest = -1
 	for _, d := range axis.workingDays[column.First : column.Last+1] {
-		day := buildLeaveDayStates(inputs.members, inputs.leaves, inputs.wfh, inputs.proposals, d.Format("2006-01-02"))
+		day := buildLeaveDayStates(inputs, d.Format("2006-01-02"))
 		waiting := len(day.pending)
 		if lowest < 0 || day.onSite < lowest {
 			lowest = day.onSite

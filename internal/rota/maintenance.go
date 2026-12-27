@@ -281,19 +281,8 @@ func (sm *ScheduleMaintenance) RegenerateSchedule(ctx context.Context, start, en
 	// pre-swap owner.
 	swappedDays := swappedDates(assignments)
 
-	// Delete the assignments the swaps do not own.
-	if err = sm.deleteRegenerableAssignments(ctx, assignments, swappedDays); err != nil {
+	if err = sm.regenerateInTransaction(ctx, start, end, members, assignments, swappedDays); err != nil {
 		return 0, err
-	}
-
-	for currentDate := start; !currentDate.After(end); currentDate = currentDate.AddDate(0, 0, 1) {
-		if swappedDays[currentDate.Format("2006-01-02")] {
-			continue
-		}
-		if err = sm.engine.processDate(ctx, currentDate, members); err != nil {
-			return 0, fmt.Errorf("failed to regenerate assignment for %s: %w",
-				currentDate.Format("2006-01-02"), err)
-		}
 	}
 
 	// Count how many assignments were created
@@ -321,17 +310,75 @@ func swappedDates(assignments []database.RotaAssignment) map[string]bool {
 	return days
 }
 
+// regenerateInTransaction deletes the range's assignments and rebuilds
+// it, in one transaction.
+//
+// The two halves used to be separate statements, each its own write.
+// A failure in the middle — the request dies at the server's write
+// timeout, the database is busy, a member is deleted while the pass
+// runs — left the range half rebuilt: the days before the failure
+// carried new rows and the days after it carried nothing at all, so
+// nobody was on duty for them.
+//
+// The transaction carries the rotation state with it, so a rolled
+// back regeneration leaves the rotation where it was too.
+func (sm *ScheduleMaintenance) regenerateInTransaction(
+	ctx context.Context,
+	start, end time.Time,
+	members []database.TeamMember,
+	assignments []database.RotaAssignment,
+	swappedDays map[string]bool,
+) error {
+	tx, err := sm.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to start the regeneration transaction: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	// The engine that writes inside the transaction.
+	txEngine := sm.engine.withDB(sm.db.WithTx(tx))
+
+	// Delete the assignments the swaps do not own.
+	if err := txEngine.deleteRegenerableAssignments(ctx, assignments, swappedDays); err != nil {
+		return err
+	}
+
+	for currentDate := start; !currentDate.After(end); currentDate = currentDate.AddDate(0, 0, 1) {
+		if swappedDays[currentDate.Format("2006-01-02")] {
+			continue
+		}
+		if err := txEngine.processDate(ctx, currentDate, members); err != nil {
+			return fmt.Errorf("failed to regenerate assignment for %s: %w",
+				currentDate.Format("2006-01-02"), err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit the regenerated schedule: %w", err)
+	}
+	committed = true
+	return nil
+}
+
 // deleteRegenerableAssignments removes the assignments a regeneration
 // replaces: the rows no swap owns, on the days no swap owns. The
 // swapped rows and the days around them stay exactly as the swap
 // left them.
-func (sm *ScheduleMaintenance) deleteRegenerableAssignments(ctx context.Context, assignments []database.RotaAssignment, swappedDays map[string]bool) error {
+//
+// It lives on the Engine so the regeneration can run it inside its
+// transaction, on the engine that writes there.
+func (e *Engine) deleteRegenerableAssignments(ctx context.Context, assignments []database.RotaAssignment, swappedDays map[string]bool) error {
 	for i := range assignments {
 		assignment := assignments[i]
 		if assignment.IsSwapped || swappedDays[assignment.Date] {
 			continue
 		}
-		if err := sm.db.DeleteRotaAssignment(ctx, assignment.ID); err != nil {
+		if err := e.db.DeleteRotaAssignment(ctx, assignment.ID); err != nil {
 			return fmt.Errorf("failed to delete assignment %s: %w", assignment.ID, err)
 		}
 	}

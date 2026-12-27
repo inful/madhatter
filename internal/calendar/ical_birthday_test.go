@@ -169,8 +169,8 @@ func TestAddBirthdayEventsFromMembers(t *testing.T) {
 		{ID: "member-alice", Name: "Alice", Birthdate: time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC)},
 		{ID: "member-bob", Name: "Bob", Birthdate: time.Date(1992, 9, 3, 0, 0, 0, 0, time.UTC)},
 		{ID: "member-noname", Name: "", Birthdate: time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC)}, // empty name → skipped
-		{ID: "member-nobirthday", Name: "Carol"},                                              // zero birthdate → skipped
-		{Name: "Dave", Birthdate: time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC)},            // no id → skipped
+		{ID: "member-nobirthday", Name: "Carol"},                                                 // zero birthdate → skipped
+		{Name: "Dave", Birthdate: time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC)},                  // no id → skipped
 	}
 	require.NoError(t, AddBirthdayEventsFromMembers(generator, birthdays))
 

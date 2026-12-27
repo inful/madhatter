@@ -147,6 +147,11 @@ type Flash struct {
 // signature.
 const flashSignatureKey = "flash_sig"
 
+// flashSigningKeyBytes is the length of the random key the flash is
+// signed with when the operator set no SESSION_SECRET. 32 bytes is
+// 256 bits, the same length the session and OAuth tokens use.
+const flashSigningKeyBytes = 32
+
 // flashExtraKeys are the query parameters a flash payload carries
 // besides its kind.
 var flashExtraKeys = []string{"reason", "member", "cutoff", "start_date", "end_date", "date"}
@@ -165,7 +170,7 @@ var flashSigningKey = sync.OnceValue(func() []byte {
 	if secret := strings.TrimSpace(os.Getenv("SESSION_SECRET")); secret != "" {
 		return []byte(secret)
 	}
-	key := make([]byte, 32)
+	key := make([]byte, flashSigningKeyBytes)
 	if _, err := rand.Read(key); err != nil {
 		// A key that cannot be generated means no flash is ever
 		// signed, and an unsigned flash is never shown.

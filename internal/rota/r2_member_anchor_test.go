@@ -34,7 +34,7 @@ func TestR2_RotationContinuesFromTheMemberWhoCovered(t *testing.T) {
 
 	// Bob covered on Monday: the rotation remembers the member.
 	monday := time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, db.UpsertCoverRotationState(ctx, monday, 1, bobID))
+	require.NoError(t, db.AdvanceCoverRotationState(ctx, monday, 1, bobID))
 
 	// Aaron joins and sorts before everybody, so Bob's slot moves
 	// from 1 to 2.

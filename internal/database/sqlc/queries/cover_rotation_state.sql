@@ -11,13 +11,32 @@ SELECT last_date, last_index, last_member_id
 FROM cover_rotation_state
 WHERE id = 1;
 
--- name: UpsertCoverRotationState :exec
--- Inserts the cover rotation state row if it doesn't exist, otherwise
--- updates it in place. The table is constrained to a single row by
--- the CHECK (id = 1) clause, so this is the only way to write it.
-INSERT INTO cover_rotation_state (id, last_date, last_index, last_member_id)
-VALUES (1, ?, ?, ?)
-ON CONFLICT (id) DO UPDATE SET
-    last_date = excluded.last_date,
-    last_index = excluded.last_index,
-    last_member_id = excluded.last_member_id;
+-- name: SeedCoverRotationState :exec
+-- Seeds the cover rotation state row. The table is constrained to a
+-- single row by the CHECK (id = 1) clause, so the insert is skipped
+-- when the row is already there: the anchor is never seeded a second
+-- time, and a writer that arrives late cannot reset it.
+INSERT OR IGNORE INTO cover_rotation_state (id, last_date, last_index, last_member_id)
+VALUES (1, ?, ?, ?);
+
+-- name: UpdateCoverRotationStateIfNotOlder :execresult
+-- Moves the cover rotation anchor forward.
+--
+-- The anchor is the last cover day written, in date order, and it
+-- only moves forward. A leave that starts earlier than another is
+-- walked after it, and its covers are older days: moving the anchor
+-- back to them would make every later day derive from the gap
+-- instead of from the day that was really last. R1 has the same
+-- rule.
+--
+-- The guard is in the statement, not in a read followed by a write:
+-- two writers could both read the old anchor, both pass a
+-- do-not-move-backwards check, and the later write win. One
+-- statement cannot interleave with itself.
+--
+-- julianday() puts the two sides in the same shape: the stored
+-- value and the excluded one are written by the same driver, but
+-- the comparison must not depend on their exact text.
+UPDATE cover_rotation_state
+SET last_date = ?, last_index = ?, last_member_id = ?
+WHERE id = 1 AND julianday(last_date) <= julianday(?);

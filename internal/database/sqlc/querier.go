@@ -505,6 +505,16 @@ type Querier interface {
 	ReactivateUser(ctx context.Context, id string) (User, error)
 	RecordWFHCoPresencePair(ctx context.Context, arg RecordWFHCoPresencePairParams) (sql.Result, error)
 	ResurrectWFHRequest(ctx context.Context, id string) (sql.Result, error)
+	// Seeds the cover rotation state row. The table is constrained to a
+	// single row by the CHECK (id = 1) clause, so the insert is skipped
+	// when the row is already there: the anchor is never seeded a second
+	// time, and a writer that arrives late cannot reset it.
+	SeedCoverRotationState(ctx context.Context, arg SeedCoverRotationStateParams) error
+	// Seeds the R1 rotation state row. The table holds at most one row
+	// (CHECK (id = 1)), so the insert is skipped when the row is
+	// already there: the anchor is never seeded a second time, and a
+	// writer that arrives late cannot reset it.
+	SeedR1RotationState(ctx context.Context, arg SeedR1RotationStateParams) error
 	// The admin set path: resurrect a row that is in any state to an
 	// approved, admin-marked row. The admin is recording reality, so the
 	// row becomes the member's own WFH day again: origin is reset to
@@ -530,9 +540,46 @@ type Querier interface {
 	TransitionLeaveProposal(ctx context.Context, arg TransitionLeaveProposalParams) (sql.Result, error)
 	UpdateAPITokenLastUsed(ctx context.Context, id string) (sql.Result, error)
 	UpdateAssignmentMember(ctx context.Context, arg UpdateAssignmentMemberParams) error
+	// Moves the cover rotation anchor forward.
+	//
+	// The anchor is the last cover day written, in date order, and it
+	// only moves forward. A leave that starts earlier than another is
+	// walked after it, and its covers are older days: moving the anchor
+	// back to them would make every later day derive from the gap
+	// instead of from the day that was really last. R1 has the same
+	// rule.
+	//
+	// The guard is in the statement, not in a read followed by a write:
+	// two writers could both read the old anchor, both pass a
+	// do-not-move-backwards check, and the later write win. One
+	// statement cannot interleave with itself.
+	//
+	// julianday() puts the two sides in the same shape: the stored
+	// value and the excluded one are written by the same driver, but
+	// the comparison must not depend on their exact text.
+	UpdateCoverRotationStateIfNotOlder(ctx context.Context, arg UpdateCoverRotationStateIfNotOlderParams) (sql.Result, error)
 	UpdateHatSwapStatus(ctx context.Context, arg UpdateHatSwapStatusParams) (sql.Result, error)
 	UpdateLeaveRecord(ctx context.Context, arg UpdateLeaveRecordParams) error
 	UpdateLeaveStatus(ctx context.Context, arg UpdateLeaveStatusParams) error
+	// Moves the R1 rotation anchor forward.
+	//
+	// The anchor is the last day written, in date order, and it only
+	// moves forward. A day filled in afterwards (a gap in the middle of
+	// the schedule, left by a member who was deleted) is older than the
+	// anchor: moving the anchor back to it would make every later day
+	// derive from the gap instead of from the day that was really last.
+	//
+	// The guard is in the statement, not in a read followed by a write.
+	// Two requests that both generate a day could both read the old
+	// anchor, both pass a do-not-move-backwards check, and the later
+	// write win: the anchor would end up on an earlier day than the one
+	// that was really written last, and every day after it would derive
+	// from the wrong day. One statement cannot interleave with itself.
+	//
+	// julianday() puts the two sides in the same shape: the stored
+	// value and the excluded one are written by the same driver, but
+	// the comparison must not depend on their exact text.
+	UpdateR1RotationStateIfNotOlder(ctx context.Context, arg UpdateR1RotationStateIfNotOlderParams) (sql.Result, error)
 	UpdateSignificantDate(ctx context.Context, arg UpdateSignificantDateParams) error
 	// State transition for accept / reject / cancel. Caller
 	// passes the new status string and a resolved_at
@@ -544,17 +591,6 @@ type Querier interface {
 	UpdateUser(ctx context.Context, arg UpdateUserParams) error
 	UpdateWFHRequestStatus(ctx context.Context, arg UpdateWFHRequestStatusParams) (sql.Result, error)
 	UpdateWFHRequestWithdrawn(ctx context.Context, arg UpdateWFHRequestWithdrawnParams) (sql.Result, error)
-	// Inserts the cover rotation state row if it doesn't exist, otherwise
-	// updates it in place. The table is constrained to a single row by
-	// the CHECK (id = 1) clause, so this is the only way to write it.
-	UpsertCoverRotationState(ctx context.Context, arg UpsertCoverRotationStateParams) error
-	// Writes the R1 rotation state. The table holds at most one
-	// row (CHECK (id = 1)), so this either inserts the first row or
-	// updates the existing one. R1 is keyed by the (date, index, member)
-	// of the most recently written original assignment: the member is what
-	// the rotation follows, the index is the fallback for an anchor member
-	// who has left the team.
-	UpsertR1RotationState(ctx context.Context, arg UpsertR1RotationStateParams) error
 	// The requester's row in an accepted WFH assignment swap: the row
 	// flips to 'withdrawn' and withdrawn_by records the actor.
 	// withdrawn_by is a foreign key onto users(id), so it holds the id

@@ -135,6 +135,16 @@ func LoadConfigFromEnv() Config {
 // build a working notifier. The error is human-readable so it can be
 // surfaced at server startup.
 func (c Config) Validate() error {
+	// An empty channel list writes no outbox row at all: the
+	// notification is not sent, not logged and not reported, and the
+	// server still starts clean. NOTIFY_CHANNELS="," produces exactly
+	// this list — the variable is set, so the default is not applied,
+	// and every name it holds is empty. Refuse it here, where the
+	// operator sees it, instead of dropping every notification on the
+	// floor.
+	if len(c.EnabledChannels) == 0 {
+		return errors.New("notify: no channels enabled — set NOTIFY_CHANNELS to at least one of email,log")
+	}
 	for _, ch := range c.EnabledChannels {
 		switch ch {
 		case ChannelEmail:

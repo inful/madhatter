@@ -7,6 +7,7 @@ import (
 
 	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/notify"
+	"github.com/inful/madhatter/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -29,7 +30,11 @@ func TestServerReassignCovers_TellsTheColleagueItPutsOnDuty(t *testing.T) {
 	require.NoError(t, err)
 
 	// The rota: Alice is on duty, and then she is away.
-	day := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
+	//
+	// The day has to be a working day: the cover scheduler skips
+	// weekends, so a leave on a Saturday never reaches the cover
+	// insert and the colleague is never told.
+	day := testutil.NextBusinessDay(time.Now().UTC().AddDate(0, 0, 7)).Format("2006-01-02")
 	_, err = server.db.CreateRotaAssignment(ctx, day, aliceID, false, nil)
 	require.NoError(t, err)
 	_, err = server.db.CreateLeaveRecord(ctx, aliceID, day, day, database.LeaveTypeLeave)

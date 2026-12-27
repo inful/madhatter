@@ -23,7 +23,7 @@ func TestICalGenerator_AddBirthday(t *testing.T) {
 	// privacy-sensitive value — the event must surface only
 	// MM-DD in the SUMMARY (see TestICalGenerator_AddBirthday_HidesYear).
 	birthDate := time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC)
-	err := generator.AddBirthday("Alice", birthDate)
+	err := generator.AddBirthday("member-alice", "Alice", birthDate)
 	require.NoError(t, err)
 
 	icalStr, err := generator.Serialize()
@@ -41,6 +41,32 @@ func TestICalGenerator_AddBirthday(t *testing.T) {
 		"a birthday event must be an all-day VEVENT")
 }
 
+// TestAddBirthdayEventsFromMembers_TwoMembersWithTheSameName pins
+// that two colleagues with the same display name get two birthdays.
+//
+// The event's UID used to be built from the name. A name is not a
+// key — two members can carry the same one — and a calendar client
+// keeps one event per UID, so one of the two birthdays silently
+// vanished from every subscriber's calendar.
+func TestAddBirthdayEventsFromMembers_TwoMembersWithTheSameName(t *testing.T) {
+	generator := NewICalGenerator()
+
+	birthDate := time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC)
+	err := AddBirthdayEventsFromMembers(generator, []database.CalendarBirthday{
+		{ID: "member-one", Name: "Alex", Birthdate: birthDate},
+		{ID: "member-two", Name: "Alex", Birthdate: birthDate},
+	})
+	require.NoError(t, err)
+
+	icalStr, err := generator.Serialize()
+	require.NoError(t, err)
+
+	assert.Equal(t, 2, strings.Count(icalStr, "BEGIN:VEVENT"),
+		"both colleagues must have their own event")
+	assert.Equal(t, 2, strings.Count(icalStr, "UID:birthday-"),
+		"the two events must have different UIDs")
+}
+
 // TestICalGenerator_AddBirthday_HidesYear pins the privacy
 // guard: the SUMMARY copy must NOT include the year of birth.
 // The probe (db.UpcomingBirthday.BirthYear) preserves the year
@@ -51,7 +77,7 @@ func TestICalGenerator_AddBirthday_HidesYear(t *testing.T) {
 	generator := NewICalGenerator()
 
 	birthDate := time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, generator.AddBirthday("Alice", birthDate))
+	require.NoError(t, generator.AddBirthday("member-alice", "Alice", birthDate))
 
 	icalStr, err := generator.Serialize()
 	require.NoError(t, err)
@@ -77,13 +103,13 @@ func TestICalGenerator_AddBirthday_StableUID(t *testing.T) {
 	generator := NewICalGenerator()
 
 	birthDate := time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, generator.AddBirthday("Alice", birthDate))
+	require.NoError(t, generator.AddBirthday("member-alice", "Alice", birthDate))
 
 	icalStr, err := generator.Serialize()
 	require.NoError(t, err)
 
-	assert.Contains(t, icalStr, "UID:birthday-Alice-05-15",
-		"the UID must be stable across regenerations: birthday-<sanitized-name>-<MM-DD>")
+	assert.Contains(t, icalStr, "UID:birthday-member-alice-05-15",
+		"the UID must be stable across regenerations: birthday-<member id>-<MM-DD>")
 }
 
 // TestICalGenerator_AddBirthday_TwoMembers pins the multi-member
@@ -92,8 +118,8 @@ func TestICalGenerator_AddBirthday_StableUID(t *testing.T) {
 func TestICalGenerator_AddBirthday_TwoMembers(t *testing.T) {
 	generator := NewICalGenerator()
 
-	require.NoError(t, generator.AddBirthday("Alice", time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC)))
-	require.NoError(t, generator.AddBirthday("Bob", time.Date(1992, 9, 3, 0, 0, 0, 0, time.UTC)))
+	require.NoError(t, generator.AddBirthday("member-alice", "Alice", time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC)))
+	require.NoError(t, generator.AddBirthday("member-bob", "Bob", time.Date(1992, 9, 3, 0, 0, 0, 0, time.UTC)))
 
 	icalStr, err := generator.Serialize()
 	require.NoError(t, err)
@@ -114,7 +140,7 @@ func TestICalGenerator_AddBirthday_StripsControlCharsFromName(t *testing.T) {
 
 	birthDate := time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC)
 	malicious := "Alice\r\nX-WR-CALNAME:forged"
-	require.NoError(t, generator.AddBirthday(malicious, birthDate))
+	require.NoError(t, generator.AddBirthday("member-malicious", malicious, birthDate))
 
 	icalStr, err := generator.Serialize()
 	require.NoError(t, err)
@@ -140,10 +166,11 @@ func TestAddBirthdayEventsFromMembers(t *testing.T) {
 	generator := NewICalGenerator()
 
 	birthdays := []database.CalendarBirthday{
-		{Name: "Alice", Birthdate: time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC)},
-		{Name: "Bob", Birthdate: time.Date(1992, 9, 3, 0, 0, 0, 0, time.UTC)},
-		{Name: "", Birthdate: time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC)}, // empty name → skipped
-		{Name: "Carol"}, // zero birthdate → skipped
+		{ID: "member-alice", Name: "Alice", Birthdate: time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC)},
+		{ID: "member-bob", Name: "Bob", Birthdate: time.Date(1992, 9, 3, 0, 0, 0, 0, time.UTC)},
+		{ID: "member-noname", Name: "", Birthdate: time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC)}, // empty name → skipped
+		{ID: "member-nobirthday", Name: "Carol"},                                              // zero birthdate → skipped
+		{Name: "Dave", Birthdate: time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC)},            // no id → skipped
 	}
 	require.NoError(t, AddBirthdayEventsFromMembers(generator, birthdays))
 
@@ -151,9 +178,11 @@ func TestAddBirthdayEventsFromMembers(t *testing.T) {
 	require.NoError(t, err)
 
 	count := strings.Count(icalStr, "BEGIN:VEVENT")
-	assert.Equal(t, 2, count, "only members with a non-empty name AND a real birthdate render")
+	assert.Equal(t, 2, count, "only members with an id, a non-empty name AND a real birthdate render")
 	assert.Contains(t, icalStr, "Alice")
 	assert.Contains(t, icalStr, "Bob")
 	assert.NotContains(t, icalStr, "Carol",
 		"a member without a birthdate must not render a VEVENT")
+	assert.NotContains(t, icalStr, "Dave",
+		"a member without an id must not render a VEVENT — the UID needs it")
 }

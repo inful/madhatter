@@ -52,6 +52,15 @@ func TestLoadConfigFromEnv_Overrides(t *testing.T) {
 	assert.Equal(t, time.Minute, cfg.Outbox.BackoffBase)
 }
 
+// TestConfig_Validate_NoChannels pins that an empty channel list is
+// refused.
+//
+// An empty list means the notifier writes no outbox row at all: the
+// notification is not sent, not logged and not reported. The server
+// starts clean and every cover assignment, leave approval and WFH
+// decision goes silent. NOTIFY_CHANNELS="," produces exactly this
+// list — the variable is set, so the default is not applied, and
+// every name it holds is empty.
 func TestConfig_Validate_NoChannels(t *testing.T) {
 	cfg := Config{
 		Outbox: OutboxConfig{
@@ -59,8 +68,25 @@ func TestConfig_Validate_NoChannels(t *testing.T) {
 			MaxAttempts:  1,
 			BackoffBase:  time.Second,
 		},
-	} // no channels, valid
-	assert.NoError(t, cfg.Validate())
+	} // no channels: a notification would go nowhere
+	err := cfg.Validate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "NOTIFY_CHANNELS")
+}
+
+// TestLoadConfigFromEnv_SeparatorsOnlyAreRefused pins that a
+// NOTIFY_CHANNELS value that names no channel is caught by the
+// validation rather than accepted as "no channels".
+func TestLoadConfigFromEnv_SeparatorsOnlyAreRefused(t *testing.T) {
+	t.Setenv("NOTIFY_CHANNELS", " , ,")
+	t.Setenv("NOTIFY_EMAIL_ENABLED", "false")
+
+	cfg := LoadConfigFromEnv()
+
+	assert.Empty(t, cfg.EnabledChannels)
+	err := cfg.Validate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "NOTIFY_CHANNELS")
 }
 
 func TestConfig_Validate_EmailEnabled_MissingHost(t *testing.T) {

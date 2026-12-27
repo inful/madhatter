@@ -281,6 +281,13 @@ type Querier interface {
 	GetLeaveRecordsInRangeIncludingCompleted(ctx context.Context, arg GetLeaveRecordsInRangeIncludingCompletedParams) ([]LeaveRecord, error)
 	GetMemberByEmail(ctx context.Context, email string) (TeamMember, error)
 	GetMemberByID(ctx context.Context, id string) (TeamMember, error)
+	// The member the calendar subscription token belongs to.
+	//
+	// An active member only: the token is the only authentication the
+	// feed has, so a deactivated member's feed would keep serving the
+	// whole team's rota to somebody the app has already switched off.
+	// Deleting the member took the subscription with it (ON DELETE
+	// CASCADE); deactivating it did not, and the feed stayed alive.
 	GetMemberByToken(ctx context.Context, token string) (TeamMember, error)
 	// The members of a batch of swaps, loaded in one query so the
 	// enrichment does not ask the database once per member.
@@ -303,6 +310,13 @@ type Querier interface {
 	GetPendingSwapsForTarget(ctx context.Context, targetMemberID string) ([]WfhAssignmentSwap, error)
 	// The column order matches the table, so sqlc returns the shared
 	// WfhRequest model instead of a row type per query.
+	//
+	// Today and later only: a request whose day has already passed is
+	// left pending rather than settled. The settlement builds the day's
+	// cohort from TODAY's leave and WFH data, so settling a request for
+	// a day three weeks ago would decide it with the wrong information,
+	// rewrite a day that has already happened, and spend that period's
+	// quota on it.
 	GetPendingWFHRequestsForSettlement(ctx context.Context, julianday interface{}) ([]WfhRequest, error)
 	// Returns the R1 (original-HAT) rotation state, or sql.ErrNoRows
 	// if no R1 assignment has been written yet. The R1 rotation is

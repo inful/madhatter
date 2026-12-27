@@ -830,8 +830,26 @@ func (s *Service) backfillCoPresenceWindow(ctx context.Context) {
 	// The counter counts the WORKING days written, not the days
 	// walked: it used to count calendar days, so the pass reached
 	// ten days back instead of the seven it documents.
+	//
+	// The walk is bounded twice over: by the working days it has
+	// written, and by the number of calendar days it may look at.
+	// The second bound is what stops a failing query from turning
+	// the pass into an endless walk through history — the error paths
+	// do not count a written day, so without it a locked database
+	// kept the loop running, one failing query per day, for ever.
+	//
+	// The context is checked too, and that is the case that matters
+	// at shutdown: the scheduler cancels the settlement's context and
+	// then waits for the goroutine, so a pass that kept walking on a
+	// cancelled context would spin until the process was killed and
+	// the shutdown would never finish.
 	written := 0
-	for d := today.AddDate(0, 0, -1); written < daysBack; d = d.AddDate(0, 0, -1) {
+	maxDays := daysBack * 3
+	for i := 0; i < maxDays && written < daysBack; i++ {
+		if ctx.Err() != nil {
+			return
+		}
+		d := today.AddDate(0, 0, -1-i)
 		if dates.IsWeekend(d) {
 			continue
 		}

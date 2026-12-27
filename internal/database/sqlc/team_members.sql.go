@@ -327,8 +327,16 @@ SELECT tm.id, tm.name, tm.email, tm.is_active, tm.is_exempt_from_assignment,
 FROM calendar_subscriptions cs
 JOIN team_members tm ON cs.member_id = tm.id
 WHERE cs.token = ?
+  AND tm.is_active = 1
 `
 
+// The member the calendar subscription token belongs to.
+//
+// An active member only: the token is the only authentication the
+// feed has, so a deactivated member's feed would keep serving the
+// whole team's rota to somebody the app has already switched off.
+// Deleting the member took the subscription with it (ON DELETE
+// CASCADE); deactivating it did not, and the feed stayed alive.
 func (q *Queries) GetMemberByToken(ctx context.Context, token string) (TeamMember, error) {
 	row := q.db.QueryRowContext(ctx, getMemberByToken, token)
 	var i TeamMember

@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
@@ -65,6 +66,30 @@ func TestGetMemberByToken_Found(t *testing.T) {
 	require.Equal(t, "Alice", member.Name)
 	require.Equal(t, "alice@example.com", member.Email)
 	require.True(t, member.IsActive)
+}
+
+// TestGetMemberByToken_DeactivatedMember pins that switching a
+// member off also switches their calendar feed off.
+//
+// The feed URL is public and the token in its path is the only
+// authentication it has. Deleting the member took the subscription
+// with it (ON DELETE CASCADE); deactivating them did not, so the feed
+// kept serving the whole team's rota to somebody the app had already
+// switched off.
+func TestGetMemberByToken_DeactivatedMember(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	memberID, _ := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	token, _ := db.CreateCalendarSubscription(ctx, memberID)
+
+	require.NoError(t, db.GetQueries().DeactivateTeamMember(ctx, memberID))
+
+	_, err := db.GetMemberByToken(ctx, token)
+
+	require.Error(t, err, "a deactivated member's feed must not resolve")
+	require.ErrorIs(t, err, sql.ErrNoRows)
 }
 
 func TestGetMemberByToken_NotFound(t *testing.T) {

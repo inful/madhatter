@@ -50,6 +50,24 @@ func TestScrubCredentials_KeepsTheTokenOutOfTheEvent(t *testing.T) {
 			wantQuery: "",
 		},
 		{
+			name:      "the oauth authorization code in the query",
+			target:    "/auth/callback?code=secret-token-123&provider=gitlab",
+			wantPath:  "/auth/callback",
+			wantQuery: "provider=gitlab",
+		},
+		{
+			name:      "the oauth state in the query",
+			target:    "/auth/callback?code=secret-token-123&state=secret-token-123",
+			wantPath:  "/auth/callback",
+			wantQuery: "",
+		},
+		{
+			name:      "a parameter that merely ends with a sensitive name",
+			target:    "/leave/requests?zipcode=12345",
+			wantPath:  "/leave/requests",
+			wantQuery: "zipcode=12345",
+		},
+		{
 			name:      "an ordinary page",
 			target:    "/leave/requests?status=approved",
 			wantPath:  "/leave/requests",

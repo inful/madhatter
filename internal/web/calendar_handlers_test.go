@@ -67,12 +67,9 @@ func TestBaseURLFromRequest_TLS(t *testing.T) {
 }
 
 func TestBaseURLFromRequest_XForwardedProtoAndHost(t *testing.T) {
-	req := &http.Request{Host: "internal:8080", Header: make(http.Header)}
+	req := &http.Request{Host: "internal:8080", RemoteAddr: "10.0.0.7:54321", Header: make(http.Header)}
 	req.Header.Set("X-Forwarded-Proto", "https")
 	req.Header.Set("X-Forwarded-Host", "public.example.com")
-	// The proxy marker: a header only a proxy in front of the server
-	// would add.
-	req.Header.Set("X-Forwarded-For", "203.0.113.7")
 
 	assert.Equal(t, "https://public.example.com", BaseURLFromRequest(req))
 }
@@ -83,9 +80,8 @@ func TestBaseURLFromRequest_XForwardedProtoAndHost(t *testing.T) {
 //
 // The subscription URLs carry the member's feed token, and the host
 // decides where that token goes. A client that reaches the app
-// directly can send X-Forwarded-Host itself; without a proxy marker
-// there is nothing in front of the server that wrote it, so the
-// claim is not read.
+// directly can send X-Forwarded-Host itself; without a proxy in
+// front of the server that wrote it, the claim is not read.
 func TestBaseURLFromRequest_IgnoresAForwardedHostWithoutAProxyMarker(t *testing.T) {
 	req := &http.Request{Host: "example.com", Header: make(http.Header)}
 	req.Header.Set("X-Forwarded-Host", "elsewhere.example.com")
@@ -94,8 +90,34 @@ func TestBaseURLFromRequest_IgnoresAForwardedHostWithoutAProxyMarker(t *testing.
 		"the host must come from the request the client actually made")
 }
 
+// TestBaseURLFromRequest_IgnoresAForwardedHostFromAClient pins the
+// stronger rule: the proxy marker is not the proof.
+//
+// A client that reaches the app directly can send X-Forwarded-For as
+// well, so the marker it carries proves nothing. The PEER is the
+// proof: a peer on the private network is the proxy the app
+// documents, a public peer is a client.
+func TestBaseURLFromRequest_IgnoresAForwardedHostFromAClient(t *testing.T) {
+	req := &http.Request{Host: "internal:8080", RemoteAddr: "203.0.113.9:54321", Header: make(http.Header)}
+	req.Header.Set("X-Forwarded-For", "203.0.113.9")
+	req.Header.Set("X-Forwarded-Host", "elsewhere.example.com")
+
+	assert.Equal(t, "http://internal:8080", BaseURLFromRequest(req),
+		"a client must not choose the host the feed token is handed to")
+}
+
+// TestBaseURLFromRequest_IgnoresTheForwardedHeaderFromAClient pins
+// the same rule for the RFC 7239 header, which had no guard at all.
+func TestBaseURLFromRequest_IgnoresTheForwardedHeaderFromAClient(t *testing.T) {
+	req := &http.Request{Host: "internal:8080", RemoteAddr: "203.0.113.9:54321", Header: make(http.Header)}
+	req.Header.Set("Forwarded", "for=203.0.113.9;proto=https;host=elsewhere.example.com")
+
+	assert.Equal(t, "https://internal:8080", BaseURLFromRequest(req),
+		"a client must not choose the host the feed token is handed to")
+}
+
 func TestBaseURLFromRequest_Forwarded(t *testing.T) {
-	req := &http.Request{Host: "internal:8080", Header: make(http.Header)}
+	req := &http.Request{Host: "internal:8080", RemoteAddr: "10.0.0.7:54321", Header: make(http.Header)}
 	req.Header.Set("Forwarded", "for=1.2.3.4;proto=https;host=forwarded.example.com")
 
 	assert.Equal(t, "https://forwarded.example.com", BaseURLFromRequest(req))

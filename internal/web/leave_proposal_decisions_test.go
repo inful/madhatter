@@ -606,7 +606,12 @@ func TestLeaveProposalQueue_ShowsTheWithdrawalOutcome(t *testing.T) {
 
 	// Act
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet,
-		"/admin/leave/queue?leave_proposal_cancelled=ok&start_date="+start+"&end_date="+start, nil)
+		signedFlashURL(t, "/admin/leave/queue", Flash{
+			Kind:      FlashKindLeaveProposalCancelled,
+			Status:    "ok",
+			StartDate: start,
+			EndDate:   start,
+		}), nil)
 	req = withUser(req, "admin@example.com", "Admin", true)
 	rr := httptest.NewRecorder()
 	h.handleLeaveProposalQueue(rr, req)

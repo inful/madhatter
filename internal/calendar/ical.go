@@ -705,6 +705,13 @@ func (g *ICalGenerator) AddWFHEventWithSnapshot(memberName string, date time.Tim
 // + the member's name; the alt-desc adds a small operator-
 // overridable note about who's celebrating.
 //
+// The event's UID is built from the member's ID, not their name: a
+// name is not a key, and two members can carry the same one. With the
+// name in the UID, two colleagues with the same display name and a
+// birthdate produced the same UID — and a calendar client keeps one
+// event per UID, so one of the two birthdays silently disappeared
+// from every subscriber's calendar.
+//
 // Privacy: the year of birth is dropped before reaching the
 // calendar. The caller (AddBirthdayEventsFromMembers) reads the
 // birthdate from database.CalendarBirthday but only the MM-DD
@@ -723,7 +730,7 @@ func (g *ICalGenerator) AddWFHEventWithSnapshot(memberName string, date time.Tim
 // the name cannot forge a new ICS line. The control-character
 // check at the form layer catches the obvious cases; this is
 // the defense-in-depth at the calendar layer.
-func (g *ICalGenerator) AddBirthday(memberName string, birthDate time.Time) error {
+func (g *ICalGenerator) AddBirthday(memberID, memberName string, birthDate time.Time) error {
 	// Build the canonical MM-DD anchor in the subscription
 	// window's year. Today (or the feed's "now") is the right
 	// year to use: a calendar client subscribes once and the
@@ -743,7 +750,7 @@ func (g *ICalGenerator) AddBirthday(memberName string, birthDate time.Time) erro
 
 	event := g.calendar.AddEvent(fmt.Sprintf(
 		"birthday-%s-%02d-%02d",
-		sanitizeICalText(memberName),
+		sanitizeICalText(memberID),
 		birthDate.Month(),
 		birthDate.Day(),
 	))
@@ -802,10 +809,10 @@ func (g *ICalGenerator) AddBirthday(memberName string, birthDate time.Time) erro
 func AddBirthdayEventsFromMembers(g *ICalGenerator, birthdays []database.CalendarBirthday) error {
 	for i := range birthdays {
 		b := birthdays[i]
-		if b.Birthdate.IsZero() || b.Name == "" {
+		if b.Birthdate.IsZero() || b.Name == "" || b.ID == "" {
 			continue
 		}
-		if err := g.AddBirthday(b.Name, b.Birthdate); err != nil {
+		if err := g.AddBirthday(b.ID, b.Name, b.Birthdate); err != nil {
 			return fmt.Errorf("add birthday for %s: %w", b.Name, err)
 		}
 	}

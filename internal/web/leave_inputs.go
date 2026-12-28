@@ -15,6 +15,16 @@ type planningInputs struct {
 	leaves    []database.LeaveRecord
 	wfh       []database.WFHRequest
 	proposals []database.LeaveProposal
+
+	// wfhByDate indexes the WFH rows by the day they fall on.
+	//
+	// The rule for who is at home reads the rows of ONE day, and it
+	// used to be handed every row of the range and pick the day's out
+	// of them: the leave views rebuild the day's presence for every
+	// working day of the twelve-month horizon, so the cost was the
+	// days times the rows of the whole year. The dashboard already
+	// indexes its rows this way.
+	wfhByDate map[string][]database.WFHRequest
 }
 
 // loadPlanningInputs reads everything the leave views need for a range.
@@ -44,7 +54,18 @@ func (h *Handler) loadPlanningInputs(ctx context.Context, start, end time.Time) 
 		return planningInputs{}, err
 	}
 
-	return planningInputs{members: members, leaves: leaves, wfh: wfhRows, proposals: proposals}, nil
+	wfhByDate := make(map[string][]database.WFHRequest)
+	for i := range wfhRows {
+		wfhByDate[wfhRows[i].Date] = append(wfhByDate[wfhRows[i].Date], wfhRows[i])
+	}
+
+	return planningInputs{
+		members:   members,
+		leaves:    leaves,
+		wfh:       wfhRows,
+		proposals: proposals,
+		wfhByDate: wfhByDate,
+	}, nil
 }
 
 // proposalCoversDate reports whether a proposal covers the given day.

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/inful/madhatter/internal/database"
+	"github.com/inful/madhatter/internal/testutil"
 	"github.com/inful/madhatter/internal/wfh"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -81,9 +82,14 @@ func TestWFHPurgeRefusesAFutureCutoff(t *testing.T) {
 	ctx := context.Background()
 
 	// A row dated today: the thing a future cutoff would delete.
+	//
+	// Today has to be a working day: the WFH service refuses a
+	// weekend date, so a row dated Saturday or Sunday is never
+	// created and the test fails for the calendar's reasons rather
+	// than the purge's.
 	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
-	today := time.Now().UTC().Format("2006-01-02")
+	today := testutil.NextBusinessDay(time.Now().UTC()).Format("2006-01-02")
 	_, err = db.CreateWFHRequest(ctx, memberID, today)
 	require.NoError(t, err)
 

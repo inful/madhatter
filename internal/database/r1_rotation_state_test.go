@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestUpsertR1RotationState_ReplacesTheRow pins the single-row
+// TestAdvanceR1RotationState_ReplacesTheRow pins the single-row
 // contract of r1_rotation_state: the write replaces the previous
 // state instead of appending a row, and the read returns that row.
 //
@@ -19,7 +19,7 @@ import (
 // ("SELECT ... LIMIT 1", no ORDER BY) returned the OLDEST row. The R1
 // anchor was therefore frozen at the first state ever written, and
 // the table grew without bound.
-func TestUpsertR1RotationState_ReplacesTheRow(t *testing.T) {
+func TestAdvanceR1RotationState_ReplacesTheRow(t *testing.T) {
 	db, cleanup := setupTestDB(t)
 	defer cleanup()
 
@@ -27,8 +27,8 @@ func TestUpsertR1RotationState_ReplacesTheRow(t *testing.T) {
 	first := time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC)
 	second := time.Date(2024, 1, 16, 0, 0, 0, 0, time.UTC)
 
-	require.NoError(t, db.UpsertR1RotationState(ctx, first, 3, "member-3"))
-	require.NoError(t, db.UpsertR1RotationState(ctx, second, 4, "member-4"))
+	require.NoError(t, db.AdvanceR1RotationState(ctx, first, 3, "member-3"))
+	require.NoError(t, db.AdvanceR1RotationState(ctx, second, 4, "member-4"))
 
 	date, index, memberID, err := db.GetR1RotationState(ctx)
 	require.NoError(t, err)
@@ -43,6 +43,36 @@ func TestUpsertR1RotationState_ReplacesTheRow(t *testing.T) {
 	var count int
 	require.NoError(t, rows.Scan(&count))
 	assert.Equal(t, 1, count, "the state table holds exactly one row")
+}
+
+// TestAdvanceR1RotationState_DoesNotMoveBackwards pins that the
+// anchor only moves forward.
+//
+// The guard used to be a read followed by a write: two requests that
+// both generate a day could both read the old anchor, both pass the
+// do-not-move-backwards check, and the later write win. The anchor
+// would end up on an earlier day than the one that was really
+// written last, and every day after it would derive from the wrong
+// day.
+//
+// The rule is in the statement now, so one write cannot interleave
+// with another.
+func TestAdvanceR1RotationState_DoesNotMoveBackwards(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	newer := time.Date(2024, 1, 16, 0, 0, 0, 0, time.UTC)
+	older := time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC)
+
+	require.NoError(t, db.AdvanceR1RotationState(ctx, newer, 4, "member-4"))
+	require.NoError(t, db.AdvanceR1RotationState(ctx, older, 3, "member-3"))
+
+	date, index, memberID, err := db.GetR1RotationState(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, newer, date.UTC(), "the anchor must not move back to an older day")
+	assert.Equal(t, 4, index)
+	assert.Equal(t, "member-4", memberID)
 }
 
 // TestGetR1RotationState_NoRows pins the fresh-database case: the

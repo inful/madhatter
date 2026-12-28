@@ -157,14 +157,24 @@ func (db *DB) GetCoverRotationState(ctx context.Context) (time.Time, int, string
 	return row.LastDate, int(row.LastIndex), row.LastMemberID.String, nil
 }
 
-// UpsertCoverRotationState writes the cover rotation state. The table
-// is constrained to a single row, so this is the only write path.
-func (db *DB) UpsertCoverRotationState(ctx context.Context, date time.Time, index int, memberID string) error {
-	return db.queries.UpsertCoverRotationState(ctx, sqlc.UpsertCoverRotationStateParams{
+// AdvanceCoverRotationState is the cover rotation's counterpart of
+// AdvanceR1RotationState. The table is constrained to a single row,
+// so this is the only write path.
+func (db *DB) AdvanceCoverRotationState(ctx context.Context, date time.Time, index int, memberID string) error {
+	if err := db.queries.SeedCoverRotationState(ctx, sqlc.SeedCoverRotationStateParams{
 		LastDate:     date,
 		LastIndex:    int64(index),
 		LastMemberID: sql.NullString{String: memberID, Valid: memberID != ""},
+	}); err != nil {
+		return err
+	}
+	_, err := db.queries.UpdateCoverRotationStateIfNotOlder(ctx, sqlc.UpdateCoverRotationStateIfNotOlderParams{
+		LastDate:     date,
+		LastIndex:    int64(index),
+		LastMemberID: sql.NullString{String: memberID, Valid: memberID != ""},
+		Julianday:    date,
 	})
+	return err
 }
 
 // GetR1RotationState returns the R1 (original-HAT) rotation state:
@@ -182,19 +192,40 @@ func (db *DB) GetR1RotationState(ctx context.Context) (time.Time, int, string, e
 	return row.LastDate, int(row.LastIndex), row.LastMemberID.String, nil
 }
 
-// UpsertR1RotationState writes the R1 rotation state. The table
-// holds a single row (id = 1), so this either inserts the first row
-// or updates the existing one.
-func (db *DB) UpsertR1RotationState(ctx context.Context, date time.Time, index int, memberID string) error {
-	return db.queries.UpsertR1RotationState(ctx, sqlc.UpsertR1RotationStateParams{
+// AdvanceR1RotationState moves the R1 rotation anchor forward.
+//
+// The anchor is the last day written, in date order, and it only
+// moves forward: a day filled in afterwards (a gap in the middle of
+// the schedule) is older than the anchor, and moving the anchor back
+// to it would make every later day derive from the gap.
+//
+// The guard lives in the statement. A read followed by a write left
+// a window in which two writers could both read the old anchor,
+// both pass a do-not-move-backwards check, and the later write win:
+// the anchor would end up on an earlier day than the one that was
+// really written last.
+//
+// The seed is a separate statement because it only ever fills an
+// empty table, and INSERT OR IGNORE never overwrites a row that is
+// already there.
+func (db *DB) AdvanceR1RotationState(ctx context.Context, date time.Time, index int, memberID string) error {
+	if err := db.queries.SeedR1RotationState(ctx, sqlc.SeedR1RotationStateParams{
 		LastDate:     date,
 		LastIndex:    int64(index),
 		LastMemberID: sql.NullString{String: memberID, Valid: memberID != ""},
+	}); err != nil {
+		return err
+	}
+	_, err := db.queries.UpdateR1RotationStateIfNotOlder(ctx, sqlc.UpdateR1RotationStateIfNotOlderParams{
+		LastDate:     date,
+		LastIndex:    int64(index),
+		LastMemberID: sql.NullString{String: memberID, Valid: memberID != ""},
+		Julianday:    date,
 	})
+	return err
 }
 
 // GetLatestAssignmentDate returns the latest date that has any assignments.
-// Returns empty string if no assignments exist.
 func (db *DB) GetLatestAssignmentDate(ctx context.Context) (string, error) {
 	// date() turns the stored timestamp into the plain "YYYY-MM-DD"
 	// the callers want: the driver writes a date as an RFC3339

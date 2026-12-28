@@ -43,12 +43,18 @@ type leaveDayStates struct {
 // they have to agree: the admin decides on the numbers the board
 // shows. Keeping it in one place is what stops them from drifting
 // apart.
-func buildLeaveDayStates(members []database.TeamMember, leaves []database.LeaveRecord, wfhRows []database.WFHRequest, proposals []database.LeaveProposal, dateStr string) leaveDayStates {
+//
+// The WFH rows it reads are the ones of THAT day: the views rebuild
+// the day's presence for every working day of the horizon, and
+// handing the rule every row of the year made the cost the days
+// times the rows.
+func buildLeaveDayStates(inputs planningInputs, dateStr string) leaveDayStates {
+	members := inputs.members
 	states := initialDayStates(members)
 	markPermanentWFH(states, members)
-	onLeave := markLeave(states, leaves, dateStr)
-	markWFH(states, members, wfhRows, onLeave, dateStr)
-	pending := markPendingProposals(states, proposals, dateStr)
+	onLeave := markLeave(states, inputs.leaves, dateStr)
+	markWFH(states, members, inputs.wfhByDate[dateStr], onLeave, dateStr)
+	pending := markPendingProposals(states, inputs.proposals, dateStr)
 
 	return leaveDayStates{
 		states:  states,

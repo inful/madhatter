@@ -503,7 +503,12 @@ func TestHandleWFHPurge_FlashOnAdminPage(t *testing.T) {
 	h, err := NewHandler(db, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
 	require.NoError(t, err)
 
-	rec := httptest.NewRequestWithContext(ctx, http.MethodGet, "/admin/wfh?wfh_purged=3&cutoff=2025-12-01", nil)
+	rec := httptest.NewRequestWithContext(ctx, http.MethodGet,
+		signedFlashURL(t, "/admin/wfh", Flash{
+			Kind:   FlashKindPurgeWFHPeriods,
+			Count:  3,
+			Cutoff: "2025-12-01",
+		}), nil)
 	rec = withUser(rec, "admin@example.com", "Admin", true)
 	rr := httptest.NewRecorder()
 	h.handleWFHAdminPage(rr, rec)

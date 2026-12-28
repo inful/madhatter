@@ -17,6 +17,7 @@ import (
 	"github.com/inful/madhatter/internal/calendar"
 	"github.com/inful/madhatter/internal/database"
 	"github.com/inful/madhatter/internal/envutil"
+	"github.com/inful/madhatter/internal/ratelimit"
 	"github.com/inful/madhatter/internal/significantdates"
 )
 
@@ -475,18 +476,20 @@ func BaseURLFromRequest(r *http.Request) string {
 	scheme := schemeFromRequestTLS(r)
 
 	// The forwarded host is the proxy's claim about the host the
-	// client used. It is read only when the request carries a proxy
-	// marker (X-Forwarded-For or Forwarded) -- a header only a proxy
-	// in front of the server would add. A client that reaches the
-	// app directly can send X-Forwarded-Host itself, and the URLs
-	// built here carry the member's feed token: the host decides
-	// where that token goes.
+	// client used. It is read only when the request came from a peer
+	// the operator trusts as a proxy — the allowlist the rate limiter
+	// buckets on (TRUSTED_PROXY_CIDRS, and by default the loopback
+	// and the private network).
 	//
-	// The scheme above is read without the marker: a URL's scheme is
-	// a hint, not a decision about where a credential ends up. The
-	// rule lives in internal/auth (HasProxyMarker), the same one the
-	// rate limiter uses to decide whose claim to believe.
-	if auth.HasProxyMarker(r) {
+	// A header's presence is not proof: a client that reaches the app
+	// directly can send X-Forwarded-For or Forwarded itself. The
+	// peer is the proof, and the URLs built here carry the member's
+	// feed token: the host decides where that token goes.
+	//
+	// The scheme is read without that check: a URL's scheme is a
+	// hint, not a decision about where a credential ends up.
+	trustedProxy := ratelimit.TrustedProxyPeer(r.RemoteAddr)
+	if trustedProxy {
 		if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); forwarded != "" {
 			host = forwarded
 		}
@@ -498,7 +501,7 @@ func BaseURLFromRequest(r *http.Request) string {
 		if forwardedProto != "" {
 			scheme = forwardedProto
 		}
-		if forwardedHost != "" {
+		if forwardedHost != "" && trustedProxy {
 			host = forwardedHost
 		}
 	} else if xfProto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); xfProto != "" {

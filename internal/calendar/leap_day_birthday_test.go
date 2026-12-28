@@ -18,7 +18,7 @@ func TestICalGenerator_AddBirthday_LeapDayIsNotOnMarchFirst(t *testing.T) {
 	generator := NewICalGenerator()
 
 	born := time.Date(2000, time.February, 29, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, generator.AddBirthday("Alice", born))
+	require.NoError(t, generator.AddBirthday("member-alice", "Alice", born))
 
 	icalStr, err := generator.Serialize()
 	require.NoError(t, err)

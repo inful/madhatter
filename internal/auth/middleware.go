@@ -33,6 +33,36 @@ type Middleware struct {
 	sessionManager *SessionManager
 }
 
+// validatedSessionKey is the context key under which the middleware
+// caches the session it already validated.
+//
+// The web router is mounted under the API router, and chi runs the
+// parent's middleware before a mounted sub-router's own. The parent
+// installs OptionalAuth and the sub-router installs RequireAuth, so
+// every logged-in page load validated the same cookie twice: two
+// round trips to the database for one answer.
+//
+// The cache is the answer the first pass already has. It records the
+// method too, so a bearer token is never mistaken for a session:
+// RequireAuth accepts a session and nothing else.
+type validatedSessionKey struct{}
+
+// validatedSession is a session the middleware has already looked up.
+type validatedSession struct {
+	session *sqlc.GetSessionByTokenRow
+	method  string
+}
+
+// cachedSession returns the session the optional pass validated, when
+// it validated one for the session cookie.
+func cachedSession(ctx context.Context) (*sqlc.GetSessionByTokenRow, bool) {
+	cached, ok := ctx.Value(validatedSessionKey{}).(validatedSession)
+	if !ok || cached.method != AuthMethodSession {
+		return nil, false
+	}
+	return cached.session, true
+}
+
 // NewMiddleware creates a new authentication middleware.
 func NewMiddleware(sessionManager *SessionManager) *Middleware {
 	return &Middleware{
@@ -44,6 +74,15 @@ func NewMiddleware(sessionManager *SessionManager) *Middleware {
 // It validates the session and adds user info to the context.
 func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The optional pass may already have validated this cookie.
+		// Its answer is reused: one lookup per request, not two.
+		if session, ok := cachedSession(r.Context()); ok {
+			ctx := context.WithValue(r.Context(), UserContextKey, session)
+			ctx = context.WithValue(ctx, AuthMethodContextKey, AuthMethodSession)
+			next.ServeHTTP(w, r.WithContext(ctx))
+			return
+		}
+
 		// Get session token from cookie
 		token, err := m.sessionManager.GetSessionCookie(r)
 		if err != nil {
@@ -71,18 +110,22 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 // RequireAdmin is middleware that requires admin privileges.
 func (m *Middleware) RequireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// First check authentication
-		token, err := m.sessionManager.GetSessionCookie(r)
-		if err != nil {
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
-			return
-		}
+		// First check authentication. The optional pass may already
+		// have validated this cookie; its answer is reused.
+		session, ok := cachedSession(r.Context())
+		if !ok {
+			token, err := m.sessionManager.GetSessionCookie(r)
+			if err != nil {
+				http.Redirect(w, r, "/login", http.StatusSeeOther)
+				return
+			}
 
-		session, err := m.sessionManager.ValidateSession(r.Context(), token)
-		if err != nil {
-			m.sessionManager.ClearSessionCookie(w, IsSecureRequest(r))
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
-			return
+			session, err = m.sessionManager.ValidateSession(r.Context(), token)
+			if err != nil {
+				m.sessionManager.ClearSessionCookie(w, IsSecureRequest(r))
+				http.Redirect(w, r, "/login", http.StatusSeeOther)
+				return
+			}
 		}
 
 		// Check admin status
@@ -106,6 +149,13 @@ func (m *Middleware) OptionalAuth(next http.Handler) http.Handler {
 		if session, method, ok := m.authenticateOptional(r); ok {
 			ctx := context.WithValue(r.Context(), UserContextKey, session)
 			ctx = context.WithValue(ctx, AuthMethodContextKey, method)
+			// The cache: a later RequireAuth on the same request
+			// reuses this answer instead of asking the database
+			// the same question again.
+			ctx = context.WithValue(ctx, validatedSessionKey{}, validatedSession{
+				session: session,
+				method:  method,
+			})
 			r = r.WithContext(ctx)
 		}
 		next.ServeHTTP(w, r)

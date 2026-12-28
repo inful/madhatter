@@ -152,7 +152,7 @@ func (g *guidanceContext) dayStates(dateStr string) leaveDayStates {
 	if s, ok := g.states[dateStr]; ok {
 		return s
 	}
-	s := buildLeaveDayStates(g.members, g.leaves, g.wfh, g.proposals, dateStr)
+	s := buildLeaveDayStates(g.planningInputs, dateStr)
 	g.states[dateStr] = s
 	return s
 }

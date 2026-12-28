@@ -256,6 +256,20 @@ func ClientKeyFromRequest(r *http.Request) string {
 	return ClientKeyFromAddr(r.RemoteAddr)
 }
 
+// TrustedProxyPeer reports whether a request from this peer may have
+// its forwarded headers read.
+//
+// It is the rule the rate limiter buckets on, exported because the
+// web layer needs the same answer: the origin the app builds the
+// calendar subscription URLs from carries the member's feed token, so
+// the host that decides where that token goes has to come from a
+// proxy the operator trusts and not from the client.
+//
+// See trustForwardedFrom for the rule itself.
+func TrustedProxyPeer(remoteAddr string) bool {
+	return trustForwardedFrom(remoteAddr)
+}
+
 // trustForwardedFrom reports whether the forwarded headers of a
 // request from this peer may be read.
 //

@@ -28,7 +28,11 @@ func TestFlashOutcome_ReachesThePage(t *testing.T) {
 
 	t.Run("the WFH list", func(t *testing.T) {
 		rec := httptest.NewRequestWithContext(ctx, http.MethodGet,
-			"/wfh?wfh_swap=requested&reason=Your+swap+request+was+sent.", nil)
+			signedFlashURL(t, "/wfh", Flash{
+				Kind:   FlashKindWFHSwap,
+				Status: "requested",
+				Reason: "Your swap request was sent.",
+			}), nil)
 		rec = withUser(rec, "alice@example.com", "Alice", false)
 		rr := httptest.NewRecorder()
 		h.handleWFHList(rr, rec)
@@ -43,7 +47,11 @@ func TestFlashOutcome_ReachesThePage(t *testing.T) {
 		require.NoError(t, err)
 
 		rec := httptest.NewRequestWithContext(ctx, http.MethodGet,
-			"/wfh/swap/inbox?wfh_swap=accepted&reason=The+swap+was+accepted.", nil)
+			signedFlashURL(t, "/wfh/swap/inbox", Flash{
+				Kind:   FlashKindWFHSwap,
+				Status: "accepted",
+				Reason: "The swap was accepted.",
+			}), nil)
 		rec = withUser(rec, "alice@example.com", "Alice", false)
 		rr := httptest.NewRecorder()
 		h.handleWFHSwapInbox(rr, rec)
@@ -55,7 +63,11 @@ func TestFlashOutcome_ReachesThePage(t *testing.T) {
 
 	t.Run("the admin WFH page", func(t *testing.T) {
 		rec := httptest.NewRequestWithContext(ctx, http.MethodGet,
-			"/admin/wfh?wfh_reassign=error&reason=The+day+could+not+be+reassigned.", nil)
+			signedFlashURL(t, "/admin/wfh", Flash{
+				Kind:   FlashKindWFHReassign,
+				Status: "error",
+				Reason: "The day could not be reassigned.",
+			}), nil)
 		rec = withUser(rec, "admin@example.com", "Admin", true)
 		rr := httptest.NewRecorder()
 		h.handleWFHAdminPage(rr, rec)
@@ -64,6 +76,71 @@ func TestFlashOutcome_ReachesThePage(t *testing.T) {
 		assert.Contains(t, rr.Body.String(), "The day could not be reassigned.",
 			"the outcome must reach the page")
 	})
+}
+
+// TestFlashOutcome_AnUnsignedFlashIsNotShown pins that only the
+// server's own flash reaches the banner.
+//
+// The flash carries the message, and the message used to travel in
+// the query string as free text: a link could put any sentence in the
+// app's own notification chrome, in the place where the server's
+// messages appear. The payload is signed now, and an unsigned or
+// tampered one is not read.
+func TestFlashOutcome_AnUnsignedFlashIsNotShown(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupSwapTestDB(t)
+	defer cleanup()
+
+	h, err := NewHandler(db, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
+	require.NoError(t, err)
+
+	cases := []struct {
+		name   string
+		target string
+	}{
+		{
+			name:   "no signature at all",
+			target: "/wfh?wfh_swap=requested&reason=Your+account+will+be+deleted+-+verify+here",
+		},
+		{
+			name:   "a signature that does not match",
+			target: "/wfh?wfh_swap=requested&reason=Your+account+will+be+deleted+-+verify+here&flash_sig=not-a-signature",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRequestWithContext(ctx, http.MethodGet, tc.target, nil)
+			rec = withUser(rec, "alice@example.com", "Alice", false)
+			rr := httptest.NewRecorder()
+			h.handleWFHList(rr, rec)
+
+			require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+			assert.NotContains(t, rr.Body.String(), "Your account will be deleted",
+				"a flash nobody signed must not put words in the app's mouth")
+		})
+	}
+}
+
+// TestFlashOutcome_AFlashIsSigned pins that the redirect the server
+// writes carries a signature, and that the page reads the payload it
+// signed.
+func TestFlashOutcome_AFlashIsSigned(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/wfh", nil)
+
+	SetFlash(rec, req, "/wfh", Flash{
+		Kind:   FlashKindWFHSwap,
+		Status: "requested",
+		Reason: "Your swap request was sent.",
+	})
+
+	location := rec.Header().Get("Location")
+	require.Contains(t, location, "flash_sig=",
+		"the redirect must carry the signature of its payload")
+
+	req2 := httptest.NewRequestWithContext(context.Background(), http.MethodGet, location, nil)
+	require.NotNil(t, PopFlash(req2), "the flash the server wrote must be read back")
 }
 
 // TestFlashOutcome_ShownOnce pins that an outcome reaches the page
@@ -82,7 +159,11 @@ func TestFlashOutcome_ShownOnce(t *testing.T) {
 
 	const message = "WFH set for Alice on 2026-12-21."
 	rec := httptest.NewRequestWithContext(ctx, http.MethodGet,
-		"/admin/wfh?wfh_marked=ok&reason=WFH+set+for+Alice+on+2026-12-21.", nil)
+		signedFlashURL(t, "/admin/wfh", Flash{
+			Kind:   FlashKindMarkAdminWFH,
+			Status: "ok",
+			Reason: "WFH set for Alice on 2026-12-21.",
+		}), nil)
 	rec = withUser(rec, "admin@example.com", "Admin", true)
 	rr := httptest.NewRecorder()
 	h.handleWFHAdminPage(rr, rec)

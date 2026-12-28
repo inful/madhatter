@@ -315,12 +315,20 @@ SELECT id, member_id, date, status, is_recurring, is_admin_marked, origin, creat
 FROM wfh_requests
 WHERE status = 'pending'
   AND is_recurring = 0
+  AND julianday(date) >= julianday(date('now'))
   AND julianday(date) <= julianday(?)
 ORDER BY date ASC, created_at ASC
 `
 
 // The column order matches the table, so sqlc returns the shared
 // WfhRequest model instead of a row type per query.
+//
+// Today and later only: a request whose day has already passed is
+// left pending rather than settled. The settlement builds the day's
+// cohort from TODAY's leave and WFH data, so settling a request for
+// a day three weeks ago would decide it with the wrong information,
+// rewrite a day that has already happened, and spend that period's
+// quota on it.
 func (q *Queries) GetPendingWFHRequestsForSettlement(ctx context.Context, julianday interface{}) ([]WfhRequest, error) {
 	rows, err := q.db.QueryContext(ctx, getPendingWFHRequestsForSettlement, julianday)
 	if err != nil {

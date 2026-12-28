@@ -54,6 +54,54 @@ func TestEnsureTeamMember_AnAddressHeldByAnotherAccountRefusesTheSignIn(t *testi
 	require.Len(t, members, 1, "one person must not be on the rota twice")
 }
 
+// TestEnsureTeamMember_ADifferentDomainIsNotAdopted pins that a
+// sign-in cannot take a team member's account by carrying their
+// display name.
+//
+// The name in the provider's profile is text the person sets
+// themselves. An attacker who signs in with the display name "Ann"
+// had their account moved onto ann@corp.example — the real Ann's
+// address — which locked Ann out of the app and, once an admin
+// approved the pending account, handed the attacker Ann's leave, her
+// WFH quota and her duty on the rota.
+//
+// The adoption needs the provider's address to be on the member's
+// domain: a colleague whose mailbox moved stays on the same domain,
+// and an attacker on another one does not.
+func TestEnsureTeamMember_ADifferentDomainIsNotAdopted(t *testing.T) {
+	db := setupTestDB(t)
+	t.Setenv("TOKEN_ENCRYPTION_KEY", "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=")
+
+	ctx := context.Background()
+	memberID, err := db.AddTeamMember(ctx, "Ann", "ann@corp.example", nil)
+	require.NoError(t, err)
+
+	userService := NewUserService(db.GetQueries())
+	provider := &UserInfo{ID: "provider-1", Email: "attacker@evil.example", Name: "Ann"}
+	account, err := userService.GetOrCreateUser(ctx, provider, "forgejo")
+	require.NoError(t, err)
+	require.NoError(t, userService.EnsureTeamMember(ctx, account, provider, true))
+
+	// The account stays where it was: the member's address is not
+	// the attacker's to take.
+	stored, err := db.GetQueries().GetUserByEmail(ctx, "attacker@evil.example")
+	require.NoError(t, err, "the account must not have moved onto a member's address")
+	assert.Equal(t, account.ID, stored.ID)
+
+	// The colleague is not locked out: the member's address is still
+	// free, so her own sign-in finds no account on it.
+	annProvider := &UserInfo{ID: "provider-2", Email: "ann@corp.example", Name: "Ann"}
+	annAccount, err := userService.GetOrCreateUser(ctx, annProvider, "forgejo")
+	require.NoError(t, err, "the colleague must still be able to sign in")
+	require.NoError(t, userService.EnsureTeamMember(ctx, annAccount, annProvider, true))
+
+	// The member row on file is still the colleague's: one person,
+	// one row.
+	member, err := db.GetMemberByEmail(ctx, "ann@corp.example")
+	require.NoError(t, err)
+	assert.Equal(t, memberID, member.ID)
+}
+
 // TestEnsureTeamMember_FirstSignInAdoptsTheMemberOnFile pins that a
 // first sign-in does not put one person on the rota twice.
 //

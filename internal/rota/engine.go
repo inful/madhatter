@@ -65,6 +65,26 @@ type Engine struct {
 	batchWalk    coverWalk
 }
 
+// withDB returns an engine that reads and writes through another
+// database handle.
+//
+// The copy is used for the operations that have to be atomic: the
+// handle is bound to a transaction, so the whole run either lands or
+// it does not. The holiday checker and the notifier are shared with
+// the engine it came from.
+//
+// The in-memory walk cursors are not carried over: the regeneration
+// does not use them (it goes through the persisted cover rotation
+// state, which the transaction carries with it), and a copy of the
+// engine's lock would be a copy of a lock.
+func (e *Engine) withDB(db *database.DB) *Engine {
+	return &Engine{
+		db:             db,
+		holidayChecker: e.holidayChecker,
+		notifier:       e.notifier,
+	}
+}
+
 // isUniqueViolation reports whether the error is SQLite refusing a
 // duplicate row. The rota holds one original and one cover per day, so
 // two schedulers writing the same day collide — and the day is
@@ -380,32 +400,23 @@ func (e *Engine) createCoveredDay(
 // advanceR1RotationState persists the R1 (last_date, last_index)
 // pair. Truncates currentDate to midnight UTC so equality checks
 // against the stored state work in the same coordinate space as
-// the R2 rotation. Uses an INSERT-on-conflict-do-nothing to seed
-// the row on the very first call: the row must exist (id = 1, set
-// by the R2 path or by an earlier R1 write) but a concurrent
-// first-call from the R2 path is fine — the second writer just
-// overwrites with the same pair.
+// the R2 rotation.
+//
+// The anchor is the last day written, in date order, and it only
+// moves forward. A day filled in afterwards — a gap in the middle of
+// the schedule, left by a member who was deleted — is older than the
+// anchor: moving the anchor back to it would make every later day
+// derive from the gap instead of from the day that was really last.
+//
+// The rule is in the statement, not in a read followed by a write:
+// two requests that both generate a day could both read the old
+// anchor, both pass a "do not move backwards" check, and the later
+// write win — leaving the anchor on an earlier day than the one that
+// was really written last, so every day after it derived from the
+// wrong day. One statement cannot interleave with itself.
 func (e *Engine) advanceR1RotationState(ctx context.Context, currentDate time.Time, index int, memberID string) error {
 	truncated := currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
-
-	// The anchor is the last day written, in date order. A day filled
-	// in afterwards — a gap in the middle of the schedule, left by a
-	// member who was deleted — is older than the anchor: moving the
-	// anchor back to it would make every later day derive from the
-	// gap instead of from the day that was really last.
-	lastDate, _, _, err := e.db.GetR1RotationState(ctx)
-	switch {
-	case err == nil:
-		if truncated.Before(lastDate.UTC().Truncate(dates.HoursPerDay * time.Hour)) {
-			return nil
-		}
-	case errors.Is(err, sql.ErrNoRows):
-		// No anchor yet: this write seeds it.
-	default:
-		return fmt.Errorf("read R1 rotation state: %w", err)
-	}
-
-	return e.db.UpsertR1RotationState(ctx, truncated, index, memberID)
+	return e.db.AdvanceR1RotationState(ctx, truncated, index, memberID)
 }
 
 // findCover returns members[startIndex] if they are not on leave, or the
@@ -537,6 +548,14 @@ func (e *Engine) markOnDutyBefore(ctx context.Context, d time.Time, busy map[str
 // markOnDutyAfter marks whoever the rota will pick the day after. The
 // rota is generated ahead of time, so the assignment usually exists;
 // when it does not, the rotation says who it will be.
+//
+// The cover rows count, exactly as they do on the day before: a cover
+// is a duty day, and the rule the two sides implement is "no two duty
+// days in a row". Only one of them counted them, so a colleague who
+// merely covered yesterday was penalized as if it were their own day
+// while a colleague who would cover tomorrow was not penalized at
+// all — and the cover choice was asymmetric around the day being
+// staffed.
 func (e *Engine) markOnDutyAfter(ctx context.Context, d time.Time, members []database.TeamMember, busy map[string]struct{}) error {
 	next := d.AddDate(0, 0, 1)
 	for e.shouldSkipDate(next) {
@@ -548,9 +567,7 @@ func (e *Engine) markOnDutyAfter(ctx context.Context, d time.Time, members []dat
 	}
 	if len(nextAssignments) > 0 {
 		for i := range nextAssignments {
-			if !nextAssignments[i].IsCover {
-				busy[nextAssignments[i].MemberID] = struct{}{}
-			}
+			busy[nextAssignments[i].MemberID] = struct{}{}
 		}
 		return nil
 	}
@@ -1058,24 +1075,17 @@ func (e *Engine) computeCoverRotationIndex(ctx context.Context, currentDate time
 func (e *Engine) commitCoverRotationState(ctx context.Context, currentDate time.Time, index int, memberID string) error {
 	truncated := currentDate.UTC().Truncate(dates.HoursPerDay * time.Hour)
 
-	// The anchor is the last cover day written, in date order. A leave
-	// that starts earlier than another is walked after it, and its
-	// covers are older days: moving the anchor back to them would
-	// make every later day derive from the gap instead of from the
-	// day that was really last. R1 has the same guard.
-	lastDate, _, _, err := e.db.GetCoverRotationState(ctx)
-	switch {
-	case err == nil:
-		if truncated.Before(lastDate.UTC().Truncate(dates.HoursPerDay * time.Hour)) {
-			return nil
-		}
-	case errors.Is(err, sql.ErrNoRows):
-		// No anchor yet: this write seeds it.
-	default:
-		return fmt.Errorf("read cover rotation state: %w", err)
-	}
-
-	return e.db.UpsertCoverRotationState(ctx, truncated, index, memberID)
+	// The anchor is the last cover day written, in date order, and it
+	// only moves forward. A leave that starts earlier than another is
+	// walked after it, and its covers are older days: moving the
+	// anchor back to them would make every later day derive from the
+	// gap instead of from the day that was really last. R1 has the
+	// same rule.
+	//
+	// The rule is in the statement, not in a read followed by a
+	// write: two writers could both read the old anchor, both pass a
+	// "do not move backwards" check, and the later write win.
+	return e.db.AdvanceCoverRotationState(ctx, truncated, index, memberID)
 }
 
 // computeReassignRotationIndex is the ReassignCovers-side mirror of

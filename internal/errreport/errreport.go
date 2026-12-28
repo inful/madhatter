@@ -248,6 +248,21 @@ func report(ctx context.Context, err error, flag *reportFlag) {
 	hub.CaptureException(err)
 }
 
+// sensitiveQueryParams are the query parameters whose value is a
+// credential.
+//
+// "token" is the calendar subscription token and the one-click
+// unsubscribe token. "code" is the OAuth authorization code: it is
+// exchanged for a token, so it is a credential while it is unredeemed.
+// "state" is the OAuth CSRF token.
+//
+// The OAuth callback carries the last two: its URL is
+// /auth/callback?code=...&state=...&provider=..., and a failed
+// exchange answers 502, which the middleware above reports — so the
+// code and the state used to reach the tracker on every failed
+// sign-in.
+var sensitiveQueryParams = []string{"token", "code", "state"}
+
 // scrubCredentials returns the request as the event should carry
 // it: without the credentials the SDK does not strip itself.
 //
@@ -270,14 +285,14 @@ func report(ctx context.Context, err error, flag *reportFlag) {
 // nothing.
 func scrubCredentials(r *http.Request) *http.Request {
 	hasAuth := r.Header.Get("Authorization") != "" || r.Header.Get("Proxy-Authorization") != ""
-	if !hasAuth && !hasTokenInURL(r) {
+	if !hasAuth && !hasCredentialInURL(r) {
 		return r
 	}
 	scrubbed := r.Clone(r.Context())
 	scrubbed.Header.Del("Authorization")
 	scrubbed.Header.Del("Proxy-Authorization")
 	scrubbed.URL.Path = scrubTokenInPath(scrubbed.URL.Path)
-	scrubbed.URL.RawQuery = scrubTokenInQuery(scrubbed.URL.RawQuery)
+	scrubbed.URL.RawQuery = scrubSensitiveQueryParams(scrubbed.URL.RawQuery)
 	return scrubbed
 }
 
@@ -285,16 +300,21 @@ func scrubCredentials(r *http.Request) *http.Request {
 // calendar subscription token.
 const calendarPathSegment = "/calendar/"
 
-// hasTokenInURL reports whether the request carries a token in its
-// path or its query string.
-func hasTokenInURL(r *http.Request) bool {
+// hasCredentialInURL reports whether the request carries a token in
+// its path or a credential in its query string.
+func hasCredentialInURL(r *http.Request) bool {
 	if r.URL == nil {
 		return false
 	}
 	if strings.Contains(r.URL.Path, calendarPathSegment) {
 		return true
 	}
-	return strings.Contains(r.URL.RawQuery, "token=")
+	for _, name := range sensitiveQueryParams {
+		if strings.Contains(r.URL.RawQuery, name+"=") {
+			return true
+		}
+	}
+	return false
 }
 
 // scrubTokenInPath replaces the subscription token in a calendar feed
@@ -312,8 +332,14 @@ func scrubTokenInPath(path string) string {
 	return path[:idx+len(calendarPathSegment)] + "redacted" + rest[slash:]
 }
 
-// scrubTokenInQuery removes the token parameter from a query string.
-func scrubTokenInQuery(raw string) string {
+// scrubSensitiveQueryParams removes the credential parameters from a
+// query string.
+//
+// The names are the ones in sensitiveQueryParams: the subscription
+// and unsubscribe tokens, the OAuth authorization code and the OAuth
+// CSRF state. A parameter whose name merely ends with one of them
+// ("zipcode") is not touched — the removal is by exact name.
+func scrubSensitiveQueryParams(raw string) string {
 	if raw == "" {
 		return raw
 	}
@@ -321,10 +347,16 @@ func scrubTokenInQuery(raw string) string {
 	if err != nil {
 		return raw
 	}
-	if _, present := values["token"]; !present {
+	scrubbed := false
+	for _, name := range sensitiveQueryParams {
+		if _, present := values[name]; present {
+			values.Del(name)
+			scrubbed = true
+		}
+	}
+	if !scrubbed {
 		return raw
 	}
-	values.Del("token")
 	return values.Encode()
 }
 

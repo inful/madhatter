@@ -63,6 +63,13 @@ func (s *Service) runPicker(ctx context.Context, date string) error {
 		return nil
 	}
 
+	// The day being picked, for the quota period the ranking counts
+	// against.
+	pickDate, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return database.ErrWFHInvalidDate
+	}
+
 	onSite := len(cohort.OnSite())
 	capLimit := s.cfg.SeatCap
 	if onSite <= capLimit {
@@ -90,7 +97,7 @@ func (s *Service) runPicker(ctx context.Context, date string) error {
 		excess = len(candidates)
 	}
 
-	ordered, err := s.orderByPickerPriority(ctx, candidates, cohort)
+	ordered, err := s.orderByPickerPriority(ctx, candidates, cohort, pickDate)
 	if err != nil {
 		return err
 	}
@@ -200,8 +207,8 @@ func (s *Service) insertPicks(ctx context.Context, date string, ordered []databa
 // Co-presence is gated on cfg.CoPresenceEnabled. When false, every
 // candidate scores horizon_days + 1 (the sentinel) and the picker
 // degenerates to (periodWFHCount, name).
-func (s *Service) orderByPickerPriority(ctx context.Context, candidates []database.TeamMember, cohort *Cohort) ([]database.TeamMember, error) {
-	scored, err := s.scoreCandidates(ctx, candidates, cohort)
+func (s *Service) orderByPickerPriority(ctx context.Context, candidates []database.TeamMember, cohort *Cohort, date time.Time) ([]database.TeamMember, error) {
+	scored, err := s.scoreCandidates(ctx, candidates, cohort, date)
 	if err != nil {
 		return nil, err
 	}
@@ -217,9 +224,15 @@ func (s *Service) orderByPickerPriority(ctx context.Context, candidates []databa
 // score for each candidate. Extracted from orderByPickerPriority
 // to keep that function's cyclomatic complexity under the
 // 10-branch budget.
-func (s *Service) scoreCandidates(ctx context.Context, candidates []database.TeamMember, cohort *Cohort) ([]pickerScored, error) {
+//
+// The period is the one the day being picked falls in, not the one
+// today falls in. The settlement runs the picker for every day of its
+// window, and with a 7-day period roughly half of those days belong
+// to the next one: ranking those days by this period's usage picked
+// the wrong people.
+func (s *Service) scoreCandidates(ctx context.Context, candidates []database.TeamMember, cohort *Cohort, date time.Time) ([]pickerScored, error) {
 	nowUTC := time.Now().UTC()
-	start, end, err := s.ComputePeriodBounds(nowUTC)
+	start, end, err := s.ComputePeriodBounds(date)
 	if err != nil {
 		return nil, err
 	}

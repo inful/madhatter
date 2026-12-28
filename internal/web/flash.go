@@ -1,10 +1,16 @@
 package web
 
 import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // FlashKind names the set of post-redirect banners the app
@@ -137,6 +143,99 @@ type Flash struct {
 	Date string
 }
 
+// flashSignatureKey is the query parameter that carries the flash's
+// signature.
+const flashSignatureKey = "flash_sig"
+
+// flashSigningKeyBytes is the length of the random key the flash is
+// signed with when the operator set no SESSION_SECRET. 32 bytes is
+// 256 bits, the same length the session and OAuth tokens use.
+const flashSigningKeyBytes = 32
+
+// flashExtraKeys are the query parameters a flash payload carries
+// besides its kind.
+var flashExtraKeys = []string{"reason", "member", "cutoff", "start_date", "end_date", "date"}
+
+// flashSigningKey returns the key the flash payload is signed with.
+//
+// SESSION_SECRET when the operator set one — the same key the
+// one-click unsubscribe links use. Otherwise a random key for this
+// process: a flash only has to survive the redirect that carried it,
+// and a process-scoped key is enough to tell the server's own flash
+// from a URL somebody made up.
+//
+// The key is created once. A deployment that restarts invalidates the
+// flashes that were in flight, which costs one banner and no more.
+var flashSigningKey = sync.OnceValue(func() []byte {
+	if secret := strings.TrimSpace(os.Getenv("SESSION_SECRET")); secret != "" {
+		return []byte(secret)
+	}
+	key := make([]byte, flashSigningKeyBytes)
+	if _, err := rand.Read(key); err != nil {
+		// A key that cannot be generated means no flash is ever
+		// signed, and an unsigned flash is never shown.
+		return nil
+	}
+	return key
+})
+
+// flashPayload returns the canonical string the signature covers: the
+// flash's own parameters, and nothing else.
+//
+// Only the flash's parameters are signed, so a page that carries
+// other query parameters of its own (the zoom of the Gantt, say) does
+// not break the signature.
+func flashPayload(q url.Values) string {
+	payload := url.Values{}
+	for _, kind := range allFlashKinds() {
+		if value := q.Get(string(kind)); value != "" {
+			payload.Set(string(kind), value)
+		}
+	}
+	for _, key := range flashExtraKeys {
+		if value := q.Get(key); value != "" {
+			payload.Set(key, value)
+		}
+	}
+	return payload.Encode()
+}
+
+// signFlash returns the signature of a flash payload.
+func signFlash(payload string) string {
+	key := flashSigningKey()
+	if len(key) == 0 {
+		return ""
+	}
+	mac := hmac.New(sha256.New, key)
+	_, _ = mac.Write([]byte(payload))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// flashSignatureValid reports whether the signature matches the
+// payload.
+//
+// The flash carries the message the banner shows, and the message
+// used to travel in the query string as free text: a link could put
+// any sentence in the app's own notification chrome, in the place
+// where the server's own messages appear. The signature is what makes
+// the payload the server's: a flash nobody signed is not shown.
+func flashSignatureValid(payload, signature string) bool {
+	if signature == "" {
+		return false
+	}
+	key := flashSigningKey()
+	if len(key) == 0 {
+		return false
+	}
+	got, err := base64.RawURLEncoding.DecodeString(signature)
+	if err != nil {
+		return false
+	}
+	mac := hmac.New(sha256.New, key)
+	_, _ = mac.Write([]byte(payload))
+	return hmac.Equal(mac.Sum(nil), got)
+}
+
 // SetFlash redirects to basePath with the flash payload encoded
 // as query parameters. All existing bespoke URL-construction
 // (the string concatenation of "?key=val&key=val" in 5+ places)
@@ -161,6 +260,10 @@ func SetFlash(w http.ResponseWriter, r *http.Request, basePath string, f Flash) 
 	}
 	q.Set(string(f.Kind), kindValueFor(f))
 	encodeExtras(&q, f)
+	// The signature covers the payload the flash carries. Without it
+	// the page would render a message out of the query string, and a
+	// link could put any sentence in the app's notification chrome.
+	q.Set(flashSignatureKey, signFlash(flashPayload(q)))
 	basePath = base + "?" + q.Encode()
 	http.Redirect(w, r, basePath, http.StatusSeeOther)
 }
@@ -240,17 +343,25 @@ func encodeExtras(q *url.Values, f Flash) {
 // notification; PopFlash is the read side that turns the query
 // string into a typed value.
 //
+// The payload must carry the signature the redirect wrote. A flash
+// nobody signed is not read: the message it carries would otherwise
+// be a sentence anybody could put in the app's notification chrome
+// with a link.
+//
 // If multiple kinds are present (unlikely — the redirect URL is
 // constructed by a single SetFlash call), the first kind in the
 // canonical order wins. Templates should render one banner per
 // request; this guard makes that implicit.
 func PopFlash(r *http.Request) *Flash {
+	q := r.URL.Query()
+	if !flashSignatureValid(flashPayload(q), q.Get(flashSignatureKey)) {
+		return nil
+	}
 	for _, kind := range allFlashKinds() {
-		raw := r.URL.Query().Get(string(kind))
+		raw := q.Get(string(kind))
 		if raw == "" {
 			continue
 		}
-		q := r.URL.Query()
 		f := &Flash{
 			Kind:      kind,
 			Status:    raw,

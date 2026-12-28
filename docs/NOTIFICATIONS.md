@@ -167,7 +167,7 @@ the member to use the resume link from the same email.
 
 | Variable | Default | Description |
 |---|---|---|
-| `NOTIFY_CHANNELS` | `email` when email is enabled, otherwise `log` | Comma-separated channel names that should receive outbox rows. Two values are supported: `email` (needs `NOTIFY_EMAIL_ENABLED=true`) and `log` (writes the notification to the server log). The default is never empty: with no channel enabled, every notification is dropped on the floor. |
+| `NOTIFY_CHANNELS` | `email` when email is enabled, otherwise `log` | Comma-separated channel names that should receive outbox rows. Two values are supported: `email` (needs `NOTIFY_EMAIL_ENABLED=true`) and `log` (writes the notification to the server log). The list must name at least one channel: with no channel enabled every notification is dropped on the floor, and the server refuses to start with one. |
 | `NOTIFY_EMAIL_ENABLED` | `false` | When `true`, the email channel is registered. Required for any email delivery. |
 
 ### Email (SMTP)

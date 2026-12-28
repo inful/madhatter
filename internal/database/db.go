@@ -234,6 +234,27 @@ func (db *DB) GetQueries() *sqlc.Queries {
 	return db.queries
 }
 
+// WithTx returns a copy of the database whose statements run inside
+// the transaction.
+//
+// The copy shares the pool (so the hand-written statements that use
+// it are unaffected) and binds the generated queries to the
+// transaction. A caller that needs a write to be atomic across
+// several operations uses this: the operations that go through the
+// generated queries are inside the transaction, and the ones that do
+// not are reads.
+//
+// The returned copy is a value: it must not be used after the
+// transaction ends.
+func (db *DB) WithTx(tx *sql.Tx) *DB {
+	return &DB{
+		queries:        db.queries.WithTx(tx),
+		db:             db.db,
+		path:           db.path,
+		holidayChecker: db.holidayChecker,
+	}
+}
+
 // BeginTx starts a new transaction. The caller is responsible for
 // committing or rolling back. Exposed for code paths that need to
 // span multiple queries atomically (e.g. user-approval cleanup).
@@ -448,6 +469,13 @@ type UpcomingBirthday struct {
 // AddBirthday function deliberately drops it before reaching the
 // SUMMARY field — the year never lands in the .ics output.
 type CalendarBirthday struct {
+	// ID is the member's id. The calendar event's UID is built from
+	// it: a name is not a key, and two members can carry the same
+	// one. With the name in the UID, two colleagues with the same
+	// display name and a birthdate produced the same UID, and a
+	// calendar client keeps one event per UID — so one of their
+	// birthdays silently vanished from every subscriber's calendar.
+	ID        string
 	Name      string
 	Birthdate time.Time // MM-DD is preserved via time.Month() and time.Day()
 }
@@ -545,6 +573,7 @@ func (db *DB) GetActiveMembersWithBirthdates(ctx context.Context) ([]CalendarBir
 			continue // defensive — query already filters IS NOT NULL
 		}
 		result = append(result, CalendarBirthday{
+			ID:        r.ID,
 			Name:      r.Name,
 			Birthdate: r.Birthdate.Time,
 		})

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/google/uuid"
@@ -235,6 +236,15 @@ const (
 // identity, and the account row moves onto it. Two members with the
 // same name are not the same person, so nothing is adopted and the
 // caller falls back to inserting a member row.
+//
+// The name alone is not enough: it is text the person sets in their
+// provider profile, so anyone can carry a colleague's. The adoption
+// therefore also needs the provider's address to be on the member's
+// domain — the colleague whose mailbox moved stays on the domain,
+// and an attacker on another one does not. Without this, a sign-in
+// with the display name "Ann" moved the account onto ann@corp.example:
+// the real Ann was locked out of the app, and once an admin approved
+// the pending account the attacker was Ann on the rota.
 func (us *UserService) adoptMemberByName(ctx context.Context, account *sqlc.User, name string, isActive bool) (adoptionResult, error) {
 	members, err := us.db.GetActiveMembersByName(ctx, name)
 	if err != nil {
@@ -245,6 +255,17 @@ func (us *UserService) adoptMemberByName(ctx context.Context, account *sqlc.User
 	}
 	member := members[0]
 	if member.Email == account.Email {
+		return adoptionNone, nil
+	}
+
+	// The address the provider reported is on another domain than the
+	// member's: this is a different person who happens to carry the
+	// same display name. Nothing is adopted, so the caller gives the
+	// sign-up a row of its own and the colleague keeps hers.
+	if !sameEmailDomain(account.Email, member.Email) {
+		slog.WarnContext(ctx, "sign-in name matches a team member but the address is on another domain",
+			"provider_name", name, "provider_domain", emailDomain(account.Email),
+			"member_domain", emailDomain(member.Email))
 		return adoptionNone, nil
 	}
 
@@ -268,6 +289,28 @@ func (us *UserService) adoptMemberByName(ctx context.Context, account *sqlc.User
 		return adoptionNone, err
 	}
 	return adoptionDone, nil
+}
+
+// emailDomain returns the domain part of an address, lower-cased.
+// It returns the empty string for an address that has no domain.
+func emailDomain(address string) string {
+	_, domain, ok := strings.Cut(strings.TrimSpace(address), "@")
+	if !ok {
+		return ""
+	}
+	return strings.ToLower(domain)
+}
+
+// sameEmailDomain reports whether two addresses sit on the same
+// domain, ignoring case.
+//
+// The rule the adoption uses: a colleague whose mailbox moved stays
+// on the company's domain, and a stranger who carries a colleague's
+// display name does not.
+func sameEmailDomain(a, b string) bool {
+	aDomain := emailDomain(a)
+	bDomain := emailDomain(b)
+	return aDomain != "" && aDomain == bDomain
 }
 
 func normalizeUserIdentity(userInfo *UserInfo) (string, string, error) {

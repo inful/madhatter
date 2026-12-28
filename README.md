@@ -33,7 +33,7 @@ A comprehensive support duty management system with automatic scheduling, leave 
 - **OAuth2 authentication**: Forgejo and GitLab providers, configured via per-provider env vars (`FORGEJO_*`, `GITLAB_*`).
 - **Group-based access control**: Optional GitLab group/subgroup restriction via `GITLAB_ALLOWED_GROUP`.
 - **Session management**: Secure token hashing (SHA-256) and encryption (AES-256-GCM).
-- **Role-based access**: Admin and Regular. The **first user to sign in becomes admin automatically**; subsequent users land in a pending state and need admin approval from `/team/users` before they can sign in. Admins can promote, deactivate, or reactivate accounts.
+- **Role-based access**: Admin and Regular. The **first user to sign in becomes admin automatically**; subsequent users land in a pending state and need admin approval from `/team/users` before they can sign in. Admins can promote, deactivate, or reactivate accounts. Deactivating an account ends the session, stops the API tokens and stops the member's calendar feed — the feed URL is public and the token in its path is the only thing that authenticates it, so a deactivated member must not keep one.
 - **Development mode**: Fake OAuth provider (`serve --development`) for local testing.
 - **Per-IP rate limiting**: Token-bucket limiter on `/auth/login/{provider}` (10 req/min) and `/api/v1/tokens/*` (30 req/min). Returns `429` with `Retry-After`. Bucket sizes are hardcoded today — env-var overrides are planned but not wired.
 - **Defensive HTTP response headers**: `Content-Security-Policy: default-src 'self'`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`; HTTPS adds `Strict-Transport-Security: max-age=63072000; includeSubDomains`. Third-party CSS/JS/fonts are vendored under `internal/web/assets/` so the strict CSP stays tight.
@@ -179,7 +179,7 @@ The application is primarily configured through environment variables.
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `SESSION_SECRET` | none | Required in production. It is the HMAC key for the one-click unsubscribe links — it does **not** sign or validate sessions (those use a random token stored hashed). Rotating it invalidates outstanding unsubscribe links, not logins. |
-| `TRUSTED_PROXY_CIDRS` | _unset: loopback and private peers are trusted_ | The proxies whose `X-Forwarded-For` / `Forwarded` headers may be read. The rate limiter keys on the client the proxy reports, and the header is a claim — a client that reaches the app directly would otherwise choose its own bucket. Name the proxies (e.g. `172.20.0.0/16`) to stop the guessing; unset means a peer on the loopback or a private network is a proxy and a public peer is a client. A forwarded **host** is read only when the request carries a proxy marker (`X-Forwarded-For` or `Forwarded`) — the subscription URLs carry the member's feed token, and the host decides where that token goes. |
+| `TRUSTED_PROXY_CIDRS` | _unset: loopback and private peers are trusted_ | The proxies whose `X-Forwarded-For` / `Forwarded` headers may be read. The rate limiter keys on the client the proxy reports, and the header is a claim — a client that reaches the app directly would otherwise choose its own bucket. Name the proxies (e.g. `172.20.0.0/16`) to stop the guessing; unset means a peer on the loopback or a private network is a proxy and a public peer is a client. A forwarded **host** is read only when the request came from a trusted proxy — the subscription URLs carry the member's feed token, and the host decides where that token goes. A header is not proof: a client that reaches the app directly can send `X-Forwarded-For` itself, so the peer is what counts. |
 | `CSRF_ENABLED` | `true` | Turns the CSRF check on every state-changing form off. **Leave it on in production.** It exists for the browser test harness and for local flows that POST without a cookie jar; a deployment that sets it to `false` lets any site the member visits submit a form as them. |
 
 #### OAuth provider configuration
@@ -294,7 +294,7 @@ for the full reference (what fires when, the unsubscribe flow, the
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `NOTIFY_CHANNELS` | `email` when email is enabled, otherwise `log` | Comma-separated list of channels that receive notifications: `email` and `log`. The default is never empty — with no channel enabled, every notification is silently dropped. |
+| `NOTIFY_CHANNELS` | `email` when email is enabled, otherwise `log` | Comma-separated list of channels that receive notifications: `email` and `log`. The list must name at least one channel: an empty list writes no outbox row at all, so every notification would be dropped, and the server now refuses to start with one. |
 | `NOTIFY_EMAIL_ENABLED` | `false` | When `true`, the email channel is registered. Required for any email delivery. |
 | `NOTIFY_SMTP_HOST` | _none_ | `host:port` of the SMTP server. Required when email is enabled. |
 | `NOTIFY_SMTP_USER` | _(empty)_ | SMTP authentication username. Empty = anonymous relay. |

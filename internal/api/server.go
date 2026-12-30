@@ -128,6 +128,21 @@ func NewServer(db *database.DB, development bool) (*Server, error) {
 	// 500 instead of killing the connection.
 	router.Use(errreport.Middleware)
 
+	// The defensive response headers, on the API surface too. They
+	// were installed on the web router only, so /api/v1/holidays
+	// answered a browser with no Content-Security-Policy, no nosniff
+	// and no X-Frame-Options while /login sent all three.
+	//
+	// In development the OpenAPI page is served as well, and that page
+	// loads the Stoplight bundle from a CDN — so the CDN host is in
+	// the policy. It is not in the policy in production, because the
+	// page is not served there.
+	allowedScriptHost := ""
+	if development {
+		allowedScriptHost = openAPICDNHost
+	}
+	router.Use(web.SecurityHeadersMiddleware(allowedScriptHost))
+
 	// Stash the request in its own context so a handler can read the
 	// Host (and the forwarded headers) back out of the context HUMA
 	// hands it. Needed to build absolute URLs that point at the
@@ -202,7 +217,7 @@ func NewServer(db *database.DB, development bool) (*Server, error) {
 	router.Use(csrfGuard)
 
 	// Create HUMA API with Chi adapter and security scheme documentation
-	s.api = humachi.New(router, buildHumaConfig())
+	s.api = humachi.New(router, buildHumaConfig(development))
 
 	// Default rate limit on the token mint / revoke endpoints: 30
 	// requests per minute per IP. Tests can swap or disable via
@@ -224,11 +239,26 @@ func NewServer(db *database.DB, development bool) (*Server, error) {
 	return s, nil
 }
 
+// openAPICDNHost is the host huma's OpenAPI page loads its
+// documentation bundle from. The page runs on the app's own origin, so
+// the host is only allowed in the CSP in development mode — and the
+// page is not served in production at all.
+const openAPICDNHost = "unpkg.com"
+
 // buildHumaConfig returns the HUMA config with the OpenAPI security
 // schemes documented. Extracted to keep NewServer's cyclomatic
 // complexity below the lint limit.
-func buildHumaConfig() huma.Config {
+//
+// The browsable documentation page is served in development mode only.
+// It loads the Stoplight bundle from unpkg.com, so it runs a
+// third-party script on the app's own origin — a supply-chain risk
+// that a documentation page is not worth. The OpenAPI spec itself
+// (/openapi.json and /openapi.yaml) is always served.
+func buildHumaConfig(development bool) huma.Config {
 	config := huma.DefaultConfig("Support Rota API", "1.0.0")
+	if !development {
+		config.DocsPath = ""
+	}
 	config.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
 		// Session-based authentication (web interface)
 		"sessionAuth": {

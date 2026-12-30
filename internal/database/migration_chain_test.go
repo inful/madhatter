@@ -381,3 +381,28 @@ func TestMigrationChain_DownKeepsIndexes(t *testing.T) {
 		assert.True(t, chainHasIndex(t, db, "idx_calendar_subscriptions_token"))
 	})
 }
+
+// TestMigrationChain_MemberIDIndexes pins the two member_id indexes
+// migration 000044 adds.
+//
+// leave_records and calendar_subscriptions were the only two tables
+// read by member_id without an index on it — the read scanned every
+// row, while leave_proposals, rota_assignments and wfh_requests all
+// had one.
+func TestMigrationChain_MemberIDIndexes(t *testing.T) {
+	db := openChainDB(t)
+
+	require.NoError(t, MigrateToVersion(db, 43))
+	assert.False(t, chainHasIndex(t, db, "idx_leave_records_member"),
+		"the index does not exist before the migration")
+	assert.False(t, chainHasIndex(t, db, "idx_calendar_subscriptions_member"))
+
+	require.NoError(t, MigrateToVersion(db, 44))
+	assert.True(t, chainHasIndex(t, db, "idx_leave_records_member"))
+	assert.True(t, chainHasIndex(t, db, "idx_calendar_subscriptions_member"))
+
+	// And the rollback takes them away again.
+	require.NoError(t, MigrateToVersion(db, 43))
+	assert.False(t, chainHasIndex(t, db, "idx_leave_records_member"))
+	assert.False(t, chainHasIndex(t, db, "idx_calendar_subscriptions_member"))
+}

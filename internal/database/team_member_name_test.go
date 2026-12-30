@@ -36,6 +36,47 @@ func TestAddTeamMember_RejectsControlCharacters(t *testing.T) {
 	assert.NotEmpty(t, id)
 }
 
+// TestAddTeamMember_RejectsAnAddressThatIsNotOne pins the address
+// check at the storage layer.
+//
+// The web form and the API validate the address before they get here;
+// the CLI's `team add` did not, so `team add "Bob" "not-an-email"`
+// wrote a member row with an address nobody can receive on: the
+// person can never sign in and no notification ever reaches them.
+func TestAddTeamMember_RejectsAnAddressThatIsNotOne(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	_, err := db.AddTeamMember(ctx, "Bob", "not-an-email", nil)
+	require.Error(t, err, "an address that is not an address must be refused")
+	assert.Contains(t, err.Error(), "not an email address")
+
+	// The ordinary addresses still go in.
+	id, err := db.AddTeamMember(ctx, "Carol Smith", "carol@example.com", nil)
+	require.NoError(t, err)
+	assert.NotEmpty(t, id)
+}
+
+// TestUpdateTeamMember_RejectsAnAddressThatIsNotOne is the same rule
+// on the edit path.
+func TestUpdateTeamMember_RejectsAnAddressThatIsNotOne(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	id, err := db.AddTeamMember(ctx, "Carol Smith", "carol@example.com", nil)
+	require.NoError(t, err)
+
+	err = db.UpdateTeamMember(ctx, id, "Carol Smith", "not-an-email", nil)
+	require.Error(t, err, "an address that is not an address must be refused")
+
+	// The row on disk is unchanged.
+	member, err := db.GetMemberByID(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, "carol@example.com", member.Email)
+}
+
 // TestUpdateTeamMember_RejectsControlCharacters is the same rule on
 // the edit path.
 func TestUpdateTeamMember_RejectsControlCharacters(t *testing.T) {

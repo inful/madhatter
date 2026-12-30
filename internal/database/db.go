@@ -371,6 +371,9 @@ func (db *DB) AddTeamMember(ctx context.Context, name, email string, birthdate *
 	if err := RejectControlCharacters("name", name); err != nil {
 		return "", err
 	}
+	if err := ValidateEmailAddress(email); err != nil {
+		return "", err
+	}
 
 	id := uuid.New().String()
 	var bday sql.NullTime
@@ -632,6 +635,9 @@ func (db *DB) UpdateTeamMember(ctx context.Context, id, name, email string, birt
 	// The same rule as the create path: a name with a control
 	// character is refused wherever it comes from.
 	if err := RejectControlCharacters("name", name); err != nil {
+		return err
+	}
+	if err := ValidateEmailAddress(email); err != nil {
 		return err
 	}
 

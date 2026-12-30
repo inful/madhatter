@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,10 +38,15 @@ func setupGuidanceHandler(t *testing.T) (*database.DB, *Handler, func()) {
 }
 
 // addGuidanceMember adds an active team member and returns its id.
+//
+// The address is built from the name, so it has to be an address: a
+// display name with a space in it ("Remote One") is not one, and the
+// storage layer refuses it — the same rule the web form applies.
 func addGuidanceMember(t *testing.T, db *database.DB, name string) string {
 	t.Helper()
 
-	id, err := db.AddTeamMember(context.Background(), name, name+"@example.com", nil)
+	local := strings.ToLower(strings.ReplaceAll(name, " ", "-"))
+	id, err := db.AddTeamMember(context.Background(), name, local+"@example.com", nil)
 	require.NoError(t, err)
 	return id
 }

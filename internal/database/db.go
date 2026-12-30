@@ -813,6 +813,27 @@ func (db *DB) CreateCalendarSubscription(ctx context.Context, memberID string) (
 	return token, err
 }
 
+// GetOrCreateCalendarSubscription returns the member's feed token,
+// creating the subscription when the member has none.
+//
+// A subscription row is a live, publicly-readable URL whose token is
+// the only auth, and the daily cleanup reaps the rows nobody polls
+// after 90 days. Minting a new one per call left a member with a feed
+// URL per call — and every earlier token stayed live.
+//
+// Every surface that hands out a feed URL goes through here: the web
+// page, the API and the CLI.
+func (db *DB) GetOrCreateCalendarSubscription(ctx context.Context, memberID string) (string, error) {
+	subs, err := db.GetSubscriptionsByMemberID(ctx, memberID)
+	if err != nil {
+		return "", err
+	}
+	if len(subs) > 0 {
+		return subs[0].Token, nil
+	}
+	return db.CreateCalendarSubscription(ctx, memberID)
+}
+
 func (db *DB) GetMemberByToken(ctx context.Context, token string) (*TeamMember, error) {
 	member, err := db.queries.GetMemberByToken(ctx, token)
 	if err != nil {

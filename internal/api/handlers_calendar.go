@@ -65,25 +65,16 @@ func (s *Server) handleSubscribeCalendar(ctx context.Context, input *SubscribeCa
 	// a live, publicly-readable URL whose token is the only auth, and
 	// the daily cleanup reaps the rows nobody polls after 90 days.
 	// Minting a new one per call left a member with a feed URL per
-	// call. The web path reuses it too.
-	token := ""
-	subs, err := s.db.GetSubscriptionsByMemberID(ctx, memberID)
+	// call. The web path and the CLI reuse it too.
+	token, err := s.db.GetOrCreateCalendarSubscription(ctx, memberID)
 	if err != nil {
-		return nil, internalError(ctx, "Failed to read the calendar subscriptions", err)
-	}
-	if len(subs) > 0 {
-		token = subs[0].Token
-	} else {
-		token, err = s.db.CreateCalendarSubscription(ctx, memberID)
-		if err != nil {
-			// A member that is not on file is the caller's mistake,
-			// not a server fault: the web's form answers 400 too.
-			if errors.Is(err, database.ErrMemberNotFound) {
-				return nil, huma.Error400BadRequest("That team member is not on file.")
-			}
-
-			return nil, internalError(ctx, "Failed to create calendar subscription", err)
+		// A member that is not on file is the caller's mistake,
+		// not a server fault: the web's form answers 400 too.
+		if errors.Is(err, database.ErrMemberNotFound) {
+			return nil, huma.Error400BadRequest("That team member is not on file.")
 		}
+
+		return nil, internalError(ctx, "Failed to create calendar subscription", err)
 	}
 
 	resp := &SubscribeCalendarOutput{}

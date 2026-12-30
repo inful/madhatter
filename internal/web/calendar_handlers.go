@@ -103,14 +103,7 @@ func (h *Handler) handleCalendarAdminPost(w http.ResponseWriter, r *http.Request
 // A read failure is an error, not a reason to mint a second feed: the
 // old token stays live and nothing ever revokes it.
 func (h *Handler) calendarFeedToken(ctx context.Context, memberID string) (string, error) {
-	subs, err := h.db.GetSubscriptionsByMemberID(ctx, memberID)
-	if err != nil {
-		return "", err
-	}
-	if len(subs) > 0 {
-		return subs[0].Token, nil
-	}
-	return h.db.CreateCalendarSubscription(ctx, memberID)
+	return h.db.GetOrCreateCalendarSubscription(ctx, memberID)
 }
 
 // loadUserSubscription resolves the logged-in user's team member record and populates

@@ -131,6 +131,45 @@ func TestGetCalendarSubscriptionOperations(t *testing.T) {
 	require.NotEqual(t, token, token2)
 }
 
+// TestGetOrCreateCalendarSubscription_ReusesTheMembersFeed pins that
+// a member has one feed, not one per call.
+//
+// A subscription row is a live, publicly-readable URL whose token is
+// the only auth, so minting a new one per call left a member with a
+// feed URL per call — and every earlier token stayed live until the
+// cleanup reaped it. The CLI minted one per run.
+func TestGetOrCreateCalendarSubscription_ReusesTheMembersFeed(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	first, err := db.GetOrCreateCalendarSubscription(ctx, memberID)
+	require.NoError(t, err)
+	require.NotEmpty(t, first)
+
+	second, err := db.GetOrCreateCalendarSubscription(ctx, memberID)
+	require.NoError(t, err)
+	assert.Equal(t, first, second, "the member's own feed is handed out again")
+
+	subs, err := db.GetSubscriptionsByMemberID(ctx, memberID)
+	require.NoError(t, err)
+	assert.Len(t, subs, 1, "a member has one feed, not one per call")
+}
+
+// TestGetOrCreateCalendarSubscription_UnknownMember pins that the
+// helper refuses a member that is not on file.
+func TestGetOrCreateCalendarSubscription_UnknownMember(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	_, err := db.GetOrCreateCalendarSubscription(ctx, "nonexistent")
+	require.ErrorIs(t, err, ErrMemberNotFound)
+}
+
 func TestCalendarSubscriptionLifecycle(t *testing.T) {
 	// Arrange
 	db, cleanup := setupTestDB(t)

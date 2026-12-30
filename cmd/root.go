@@ -606,7 +606,11 @@ func calendarSubscribeCommand(ctx context.Context, db *database.DB) {
 		os.Exit(1)
 	}
 
-	token, err := db.CreateCalendarSubscription(ctx, member.ID)
+	// The member's own feed is reused: a subscription row is a live,
+	// publicly-readable URL whose token is the only auth, so minting a
+	// new one per run left a member with a feed URL per run — and every
+	// earlier token stayed live until the cleanup reaped it.
+	token, err := db.GetOrCreateCalendarSubscription(ctx, member.ID)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)

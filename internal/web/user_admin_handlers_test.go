@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -208,6 +209,49 @@ func TestHandleUserReactivate_ReactivatesDeactivatedUser(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), post.IsActive.Int64)
 	assert.False(t, post.DeactivatedAt.Valid)
+}
+
+// TestHandleUserApprove_CreatesTheMemberRowWhenTheSignInWasRefused
+// pins that an approved account always has a team member row.
+//
+// A sign-up whose display name matched a member on the team was
+// refused, so no member row was written for that address. The
+// account was still there for the admin to approve — and the approval
+// only flipped a flag, so the person ended up approved, on no rota,
+// and refused again on their next sign-in.
+//
+// The admin has seen the pending card and decided, so the approval
+// writes the row.
+func TestHandleUserApprove_CreatesTheMemberRowWhenTheSignInWasRefused(t *testing.T) {
+	db, cleanup := setupApprovalTestDB(t)
+	defer cleanup()
+	h, _ := newApprovalHandler(t, db)
+	ctx := context.Background()
+
+	admin, err := db.GetQueries().CreateActiveUser(ctx,
+		activeUserParams("admin-approve-missing", "admin-approve-missing@example.com", "Admin", 1))
+	require.NoError(t, err)
+
+	// A pending account whose sign-in was refused: no member row.
+	pending, err := db.GetQueries().CreateUserAsFirstAdmin(ctx,
+		pendingUserParams("pending-no-member", "pending-no-member@example.com", "Ann"))
+	require.NoError(t, err)
+
+	_, err = db.GetMemberByEmail(ctx, "pending-no-member@example.com")
+	require.ErrorIs(t, err, sql.ErrNoRows, "the fixture must have no member row")
+
+	req := buildApproveRequest(pending.ID)
+	req = withAdminContext(req, admin.ID)
+	rec := httptest.NewRecorder()
+	h.handleUserApprove(rec, req)
+
+	require.Equal(t, http.StatusSeeOther, rec.Code,
+		"the approval must succeed (body %q)", rec.Body.String())
+
+	member, err := db.GetMemberByEmail(ctx, "pending-no-member@example.com")
+	require.NoError(t, err, "the approval must write the member row")
+	assert.Equal(t, "Ann", member.Name)
+	assert.True(t, member.IsActive, "the approved member is on the rota")
 }
 
 // buildReactivateRequest builds the POST request that

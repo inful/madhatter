@@ -55,16 +55,39 @@ func (h *Handler) handleUserApprove(w http.ResponseWriter, r *http.Request) {
 
 	// The OAuth callback creates the team member row of a pending
 	// sign-up with is_active = 0 — an unapproved member must not be
-	// on the rota — so the approval activates it. Without this the
-	// approved user could log in but would never appear on the rota.
-	if member, memberErr := h.db.GetMemberByEmail(ctx, approved.Email); memberErr == nil && member != nil {
+	// on the rota — so the approval gives the approved account its
+	// member row.
+	h.approveTeamMember(ctx, userID, approved)
+
+	http.Redirect(w, r, "/team", http.StatusSeeOther)
+}
+
+// approveTeamMember gives the approved account its team member row.
+//
+// A pending sign-up that went through the OAuth callback already has
+// one, with is_active = 0 — an unapproved member must not be on the
+// rota — so the approval activates it.
+//
+// A sign-up that was refused never got that row: the sign-in was
+// refused because a member on the team carries the same display name,
+// and a display name is not an identity. The account is still there
+// for the admin to approve, so the approval writes the row — the
+// admin has seen the pending card and decided — or the account is
+// approved and the person is on no rota and cannot sign in.
+func (h *Handler) approveTeamMember(ctx context.Context, userID string, approved sqlc.User) {
+	member, memberErr := h.db.GetMemberByEmail(ctx, approved.Email)
+	switch {
+	case memberErr == nil && member != nil:
 		if activateErr := h.db.GetQueries().ActivateTeamMember(ctx, member.ID); activateErr != nil {
 			slog.Error("failed to activate the approved user's team member",
 				"user_id", userID, "member_id", member.ID, "error", activateErr)
 		}
+	case errors.Is(memberErr, sql.ErrNoRows):
+		if _, createErr := h.db.AddTeamMember(ctx, approved.Name, approved.Email, nil); createErr != nil {
+			slog.Error("failed to create the approved user's team member",
+				"user_id", userID, "email", approved.Email, "error", createErr)
+		}
 	}
-
-	http.Redirect(w, r, "/team", http.StatusSeeOther)
 }
 
 // handleUserDeny rejects a pending user. The user row, their

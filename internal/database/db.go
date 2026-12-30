@@ -1008,6 +1008,7 @@ func (db *DB) GetUpcomingAssignments(ctx context.Context, memberID string, days 
 			Date:                 a.Date.Format("2006-01-02"),
 			MemberID:             a.MemberID,
 			IsCover:              a.IsCover.Valid && a.IsCover.Int64 == 1,
+			IsSwapped:            a.IsSwapped == 1,
 			OriginalAssignmentID: getNullString(a.OriginalAssignmentID),
 			CreatedAt:            time.Time{},
 		}

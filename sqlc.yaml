@@ -15,8 +15,6 @@ sql:
         overrides:
           - db_type: "text"
             go_type: "string"
-          - db_type: "date"
-            go_type: "string"
           - db_type: "datetime"
             go_type: "time.Time"
           - db_type: "integer"

@@ -216,6 +216,33 @@ func TestGetUpcomingAssignments_WithCovers(t *testing.T) {
 	require.False(t, assignments[0].IsCover)
 }
 
+// TestGetUpcomingAssignments_CarriesTheSwappedFlag pins that the
+// swapped flag survives the mapping.
+//
+// The query selects is_swapped and the mapper dropped it, so the row
+// said "not swapped" for every assignment. The five other mappers in
+// this package carry it; the calendar feed's query did not.
+func TestGetUpcomingAssignments_CarriesTheSwappedFlag(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	tomorrow := time.Now().UTC().AddDate(0, 0, 1).Format("2006-01-02")
+	assignmentID, err := db.CreateRotaAssignment(ctx, tomorrow, memberID, false, nil)
+	require.NoError(t, err)
+
+	_, err = db.ExecContext(ctx, "UPDATE rota_assignments SET is_swapped = 1 WHERE id = ?", assignmentID)
+	require.NoError(t, err)
+
+	assignments, err := db.GetUpcomingAssignments(ctx, memberID, 10)
+	require.NoError(t, err)
+	require.Len(t, assignments, 1)
+	assert.True(t, assignments[0].IsSwapped, "the swapped flag must survive the mapping")
+}
+
 func TestGetUpcomingAssignments_BeyondRange(t *testing.T) {
 	// Arrange
 	db, cleanup := setupTestDB(t)

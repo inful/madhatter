@@ -330,3 +330,40 @@ func TestGetCoveredOriginalIDsInRange_OutsideRange(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got, "a cover outside the range must not cause its original to be suppressed")
 }
+
+// TestGetSubscriptionActivityByMember_OnlyTheActiveSubscribers pins
+// that the map holds the members whose feeds were used since the
+// cutoff.
+//
+// The map used to hold every member with a subscription row, with both
+// flags false — so "is this member in the map?" answered yes for a
+// member who has not polled a feed for weeks.
+func TestGetSubscriptionActivityByMember_OnlyTheActiveSubscribers(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	activeID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	staleID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	require.NoError(t, err)
+
+	activeToken, err := db.CreateCalendarSubscription(ctx, activeID)
+	require.NoError(t, err)
+	_, err = db.CreateCalendarSubscription(ctx, staleID)
+	require.NoError(t, err)
+
+	// One feed was polled yesterday; the other never was.
+	_, err = db.ExecContext(ctx,
+		"UPDATE calendar_subscriptions SET last_used_rota_at = ? WHERE token = ?",
+		time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02 15:04:05"), activeToken)
+	require.NoError(t, err)
+
+	activity, err := db.GetSubscriptionActivityByMember(ctx, time.Now().UTC().AddDate(0, 0, -7))
+	require.NoError(t, err)
+
+	require.Contains(t, activity, activeID)
+	assert.True(t, activity[activeID].RotaActive)
+	assert.NotContains(t, activity, staleID,
+		"a member whose feed was never polled is not an active subscriber")
+}

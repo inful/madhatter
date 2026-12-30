@@ -958,9 +958,14 @@ type MemberSubscriptionActivity struct {
 	MeetingsActive bool
 }
 
-// GetSubscriptionActivityByMember returns a map of member ID → subscription
-// activity for all members who have at least one subscription active since
-// the given cutoff time.
+// GetSubscriptionActivityByMember returns a map of member ID →
+// subscription activity for the members whose subscriptions have been
+// used since the given cutoff time.
+//
+// A member whose subscriptions are all stale is not in the map: the
+// cutoff is the point of the map, and a member who has not polled a
+// feed for weeks is not an active subscriber. The map used to hold
+// every member with a subscription row, with both flags false.
 func (db *DB) GetSubscriptionActivityByMember(ctx context.Context, since time.Time) (map[string]MemberSubscriptionActivity, error) {
 	rows, err := db.queries.GetAllSubscriptions(ctx)
 	if err != nil {
@@ -976,6 +981,9 @@ func (db *DB) GetSubscriptionActivityByMember(ctx context.Context, since time.Ti
 		}
 		if r.LastUsedMeetingsAt.Valid && r.LastUsedMeetingsAt.Time.After(since) {
 			act.MeetingsActive = true
+		}
+		if !act.RotaActive && !act.MeetingsActive {
+			continue
 		}
 		result[r.MemberID] = act
 	}

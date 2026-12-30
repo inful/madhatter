@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,9 +43,23 @@ func TestServer_LeaveCleanupFailureIsReported(t *testing.T) {
 
 	tracker.Flush()
 	envelopes := tracker.Received()
-	require.Len(t, envelopes, 3, "each failed cleanup query must produce an event")
-	assert.Contains(t, envelopes[0], "leave completion",
-		"the event must name the cleanup step that failed")
+	joined := strings.Join(envelopes, "\n")
+	// Every step of the cleanup must report its own failure. The outbox
+	// purge used to return on error, and the steps after it were
+	// skipped for the day: the tables they keep bounded grew again
+	// with nothing in the log but the one error.
+	for _, step := range []string{
+		"leave completion",
+		"leave cleanup",
+		"outbox purge",
+		"leave proposal cleanup",
+		"rota assignment prune",
+		"api token cleanup",
+		"calendar subscription cleanup",
+	} {
+		assert.Contains(t, joined, step,
+			"the event must name the cleanup step that failed")
+	}
 }
 
 // TestServer_NewScheduleMaintenance_IsShared pins that the server

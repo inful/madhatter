@@ -407,11 +407,14 @@ func (s *Server) runDailyCleanup() {
 	cutoff := time.Now().UTC().Add(-outboxRetention)
 	deleted, err := s.db.PurgeSentOutboxEntries(s.cleanupCtx, cutoff)
 	if err != nil {
+		// The steps below are independent of this one. The purge used
+		// to return here, and the four steps after it — the ones that
+		// keep the rota, the tokens and the subscriptions bounded —
+		// were skipped for the day. The tables they prune grew again
+		// with nothing in the log but this one error.
 		slog.Error("outbox purge error", "error", err)
 		errreport.Capture(s.cleanupCtx, fmt.Errorf("outbox purge: %w", err))
-		return
-	}
-	if deleted > 0 {
+	} else if deleted > 0 {
 		slog.Info("outbox purge: deleted delivered notifications", "count", deleted, "older_than", cutoff.Format("2006-01-02"))
 	}
 

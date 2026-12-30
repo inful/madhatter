@@ -104,6 +104,16 @@ type presenceBuilder struct {
 	leavesByDate map[string][]database.LeaveRecord
 	wfhByDate    map[string][]database.WFHRequest
 	preloaded    bool
+
+	// The rota assignments of the whole window, read once and indexed
+	// by date. The day's HAT comes from them, and they used to be read
+	// one day at a time: a member feed over ninety days ran ninety
+	// queries for the HAT alone.
+	assignmentsByDate map[string][]database.RotaAssignment
+	assignmentsLoaded bool
+	assignmentsTried  bool
+	assignmentsFrom   string
+	assignmentsTo     string
 }
 
 func newPresenceBuilder(db *database.DB, h HolidayLookup, seed string) *presenceBuilder {
@@ -114,11 +124,12 @@ func newPresenceBuilder(db *database.DB, h HolidayLookup, seed string) *presence
 		seed = "support-rota-presence"
 	}
 	return &presenceBuilder{
-		db:            db,
-		holidayLookup: h,
-		shuffleSeed:   seed,
-		leavesByDate:  map[string][]database.LeaveRecord{},
-		wfhByDate:     map[string][]database.WFHRequest{},
+		db:                db,
+		holidayLookup:     h,
+		shuffleSeed:       seed,
+		leavesByDate:      map[string][]database.LeaveRecord{},
+		wfhByDate:         map[string][]database.WFHRequest{},
+		assignmentsByDate: map[string][]database.RotaAssignment{},
 	}
 }
 
@@ -186,7 +197,7 @@ func (b *presenceBuilder) SnapshotFor(ctx context.Context, dateStr string) (*pre
 
 	onSite, onLeave, wfh := splitActiveByFlags(active, leaveRecords, wfhRequests, dateStr)
 
-	hatName, hatID, hatIsCover, err := getHATForDate(ctx, b.db, dateStr)
+	hatName, hatID, hatIsCover, err := b.hatForDate(ctx, dateStr)
 	if err != nil {
 		return nil, fmt.Errorf("get HAT for date: %w", err)
 	}
@@ -365,17 +376,65 @@ func getHATForDate(ctx context.Context, db *database.DB, dateStr string) (string
 	if err != nil {
 		return "", "", false, err
 	}
+	name, id, isCover := hatFromAssignments(assignments)
+	return name, id, isCover, nil
+}
+
+// hatForDate returns the day's HAT from the window's assignments.
+//
+// The assignments of the whole window are read once and indexed by
+// date, so the snapshot does not ask the database for the day's
+// assignments again for every day of the feed's window: a member feed
+// over ninety days ran ninety queries for the HAT alone.
+//
+// A day outside the preloaded window — or a preload that failed —
+// falls back to the single-day query.
+func (b *presenceBuilder) hatForDate(ctx context.Context, dateStr string) (string, string, bool, error) {
+	if !b.assignmentsTried {
+		b.assignmentsTried = true
+		// The window the feed covers: the rota keeps a rolling window
+		// and the feed looks a year ahead.
+		now := time.Now().UTC()
+		from := now.AddDate(0, 0, -presencePreloadDaysBehind).Format("2006-01-02")
+		to := now.AddDate(0, 0, presencePreloadDaysAhead).Format("2006-01-02")
+		assignments, err := b.db.GetAssignmentsByDateRange(ctx, from, to)
+		if err != nil {
+			// The per-day query still works: the preload is an
+			// optimisation, not a requirement.
+			slog.WarnContext(ctx, "calendar assignment preload failed", "error", err)
+		} else {
+			for i := range assignments {
+				assignment := &assignments[i]
+				b.assignmentsByDate[assignment.Date] = append(b.assignmentsByDate[assignment.Date], *assignment)
+			}
+			b.assignmentsLoaded = true
+			b.assignmentsFrom = from
+			b.assignmentsTo = to
+		}
+	}
+	if b.assignmentsLoaded && dateStr >= b.assignmentsFrom && dateStr <= b.assignmentsTo {
+		name, id, isCover := hatFromAssignments(b.assignmentsByDate[dateStr])
+		return name, id, isCover, nil
+	}
+	return getHATForDate(ctx, b.db, dateStr)
+}
+
+// hatFromAssignments picks the day's HAT out of a day's assignments:
+// the cover if there is one, the original otherwise. A day carries at
+// most one of each (the schema's unique constraint on date and
+// is_cover), so the choice is unambiguous.
+func hatFromAssignments(assignments []database.RotaAssignment) (string, string, bool) {
 	for i := range assignments {
 		if assignments[i].IsCover {
-			return assignments[i].MemberName, assignments[i].MemberID, true, nil
+			return assignments[i].MemberName, assignments[i].MemberID, true
 		}
 	}
 	for i := range assignments {
 		if !assignments[i].IsCover {
-			return assignments[i].MemberName, assignments[i].MemberID, false, nil
+			return assignments[i].MemberName, assignments[i].MemberID, false
 		}
 	}
-	return "", "", false, nil
+	return "", "", false
 }
 
 // stableShuffle returns a copy of members in a deterministic random

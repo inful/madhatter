@@ -82,6 +82,28 @@ func dbPath() (string, error) {
 	return p, nil
 }
 
+// requireExistingDatabase refuses a command that is not the server
+// when the database file is not there.
+//
+// The server creates the database on its first run; nothing else may.
+// The CLI's default path is relative, so "the wrong folder" is the
+// ordinary case: a backup taken in a folder that holds no database
+// created an empty one there and wrote a 4096-byte snapshot of it —
+// a backup that looked successful and held nothing — and restoring
+// that file emptied the live rota.
+func requireExistingDatabase(path string) error {
+	// The path is the operator's own database path, not user input.
+	if _, err := os.Stat(path); err != nil { //nolint:gosec // G703: the path is the operator's own database path, not user input
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf(
+				"%q does not exist — refusing to work on a database that is not there; "+
+					"point DATABASE_PATH at the live file, or start the server once to create it", path)
+		}
+		return fmt.Errorf("%q: %w", path, err)
+	}
+	return nil
+}
+
 var CLI struct {
 	Version struct{} `cmd:"" help:"Print the build identity of this binary"`
 
@@ -203,6 +225,18 @@ func Execute() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
+	}
+
+	// The server creates the database on its first run; every other
+	// command must find it. A command that ran in the wrong folder
+	// used to create an empty database there and work on that — the
+	// backup of nothing that a restore then applied over the live
+	// rota.
+	if !isServeCommand(command) {
+		if err := requireExistingDatabase(dbFile); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
 	}
 
 	// The server holds the database lock for its lifetime: a restore

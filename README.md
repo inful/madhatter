@@ -696,6 +696,11 @@ Mirrors the web UI's `/admin/database/backup` and `/admin/database/restore` so s
 
 `backup` produces a 0o600 SQLite snapshot via the same `VACUUM INTO` the web handler uses — the file is a drop-in replacement for the one downloaded from `/admin/database/backup`. The snapshot is written to a temp file next to the target and renamed into place, so a failed run leaves the previous backup intact. `restore` reads the candidate, validates against the live schema, and (with `--apply`) commits. By default it validates only, so an operator can dry-run before committing. Empty input is refused with a clear error before any database method is dispatched. Restore is capped at 50 MB to match the web handler's upload ceiling.
 
+Two guards keep a backup from becoming a data-loss event:
+
+- **Every command except `serve` refuses a database that is not there.** The CLI's default path is relative, so a `backup` run in the wrong folder used to create an empty database in that folder and write a snapshot of it — a backup that looked successful and held nothing. The server still creates the database on its first run; the other commands stop with `does not exist — refusing to work on a database that is not there`.
+- **A restore refuses a backup with no team members.** An empty file passes every other check (its schema is migrated up to the live version and then matches it table for table), so the operator was told *Validation succeeded* for a backup of nothing — and the apply then emptied every table of the live rota.
+
 ### Cover reassignment
 
 `reassign-covers` re-runs the cover-assignment algorithm against every leave in the database. The operation is idempotent on a steady-state rota, so it's safe to invoke at any time — including to confirm a deploy. The same logic also runs automatically on every `serve` startup unless `--reassign-covers=false` is passed.

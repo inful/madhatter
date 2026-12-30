@@ -83,7 +83,39 @@ func runRestoreCandidateChecks(ctx context.Context, liveDB *sql.DB, candidateDB 
 		return err
 	}
 
-	return validateMigrationCompatibility(ctx, liveDB, candidateDB)
+	if err := validateMigrationCompatibility(ctx, liveDB, candidateDB); err != nil {
+		return err
+	}
+
+	// The candidate must hold a team. Every other check is blind to
+	// this: an empty file is migrated up to the live version and then
+	// matches it table for table, so the operator was told
+	// "Validation succeeded" for a 4096-byte file that held nothing —
+	// and the apply then emptied every table of the live rota.
+	return validateCandidateHasTeam(ctx, candidateDB)
+}
+
+// validateCandidateHasTeam refuses a backup with no team members.
+//
+// A rota with no members is not a rota: the file is a backup of
+// nothing, and applying it empties the live one.
+func validateCandidateHasTeam(ctx context.Context, candidateDB *sql.DB) error {
+	tables, err := listUserTables(ctx, candidateDB)
+	if err != nil {
+		return fmt.Errorf("failed to read the uploaded schema tables: %w", err)
+	}
+	if !slices.Contains(tables, "team_members") {
+		return errors.New("the uploaded backup holds no team members — refusing to restore a backup of an empty database")
+	}
+
+	var count int
+	if err := candidateDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM team_members").Scan(&count); err != nil {
+		return fmt.Errorf("failed to count the team members in the uploaded backup: %w", err)
+	}
+	if count == 0 {
+		return errors.New("the uploaded backup holds no team members — refusing to restore a backup of an empty database")
+	}
+	return nil
 }
 
 // integrityQuerier is the subset of *sql.DB and *sql.Tx we need to

@@ -37,8 +37,6 @@ func (p *errorProvider) GetUserInfo(_ context.Context, _ *oauth2.Token) (*UserIn
 	return nil, p.userInfoErr
 }
 
-func (p *errorProvider) GetOAuthConfig() *oauth2.Config { return &oauth2.Config{} }
-
 // errorProviderSetup wires an AuthManager that uses the supplied
 // stub provider. Mirrors the boilerplate in handlers_test.go but
 // parameterised over the provider so each test can inject its

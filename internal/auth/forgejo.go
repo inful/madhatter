@@ -131,8 +131,3 @@ func displayName(name, fallback string) string {
 	}
 	return fallback
 }
-
-// GetOAuthConfig returns the OAuth2 configuration.
-func (p *ForgejoProvider) GetOAuthConfig() *oauth2.Config {
-	return p.oauth
-}

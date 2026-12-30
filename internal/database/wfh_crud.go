@@ -105,18 +105,25 @@ func (db *DB) validateRequestDate(dateTime time.Time) error {
 		return ErrWFHDatePassed
 	}
 
+	// Reject weekends for the same reason: the picker, the leave-conflict
+	// path and the leave guidance all skip weekends, so a weekend request
+	// was the only WFH path that did not agree.
+	//
+	// The weekend is checked FIRST. The holiday checker the server
+	// installs is the holiday service's ShouldSkipDate, and that
+	// answers true for weekends too — so with the holiday check
+	// first, a Saturday was refused as a holiday and the member was
+	// told "WFH requests cannot be made for holidays" about a day that
+	// is simply not a working day.
+	if dates.IsWeekend(dateTime) {
+		return ErrWFHOnWeekend
+	}
+
 	// Reject holidays: a WFH on a non-working day is meaningless — there's no
 	// on-site capacity to consume and no presence to track. Fail fast at the
 	// data layer so the invariant is enforced regardless of the caller.
 	if db.IsHoliday(dateTime) {
 		return ErrWFHOnHoliday
-	}
-
-	// Reject weekends for the same reason: the picker, the leave-conflict
-	// path and the leave guidance all skip weekends, so a weekend request
-	// was the only WFH path that did not agree.
-	if dates.IsWeekend(dateTime) {
-		return ErrWFHOnWeekend
 	}
 	return nil
 }

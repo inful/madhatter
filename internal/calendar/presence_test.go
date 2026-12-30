@@ -263,6 +263,61 @@ func TestPresenceBuilder_ReadsTheRosterOnce(t *testing.T) {
 		"the roster must be read once per feed request, not once per day")
 }
 
+// TestPresenceBuilder_TheHATComesFromThePreloadedAssignments pins
+// that the day's HAT is read from the window's assignments.
+//
+// The builder used to ask the database for the day's assignments for
+// every day of the feed's window: a member feed over ninety days ran
+// ninety queries for the HAT alone. The window is read once now.
+func TestPresenceBuilder_TheHATComesFromThePreloadedAssignments(t *testing.T) {
+	ctx := context.Background()
+	db := newCalendarTestDB(t)
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	bobID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	require.NoError(t, err)
+
+	date := "2026-06-10"
+	origAssignmentID, err := db.CreateRotaAssignment(ctx, date, aliceID, false, nil)
+	require.NoError(t, err)
+	_, err = db.CreateRotaAssignment(ctx, date, bobID, true, &origAssignmentID)
+	require.NoError(t, err)
+
+	b := newPresenceBuilder(db, nil, "seed")
+	snap, err := b.SnapshotFor(ctx, date)
+	require.NoError(t, err)
+	assert.Equal(t, "Bob", snap.HATName, "the cover holds the day")
+	assert.True(t, snap.HATIsCover)
+
+	// The window was read once, and both of the day's assignments are
+	// in it.
+	assert.Len(t, b.assignmentsByDate[date], 2,
+		"the window's assignments are read once, not once per day")
+}
+
+// TestPresenceBuilder_ADayOutsideThePreloadedWindowStillFindsItsHAT
+// pins the fallback: a day the preload does not cover is still
+// answered, by the single-day query.
+func TestPresenceBuilder_ADayOutsideThePreloadedWindowStillFindsItsHAT(t *testing.T) {
+	ctx := context.Background()
+	db := newCalendarTestDB(t)
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	// Further back than the preload window reaches.
+	date := time.Now().UTC().AddDate(0, 0, -(presencePreloadDaysBehind + 30)).Format("2006-01-02")
+	_, err = db.CreateRotaAssignment(ctx, date, aliceID, false, nil)
+	require.NoError(t, err)
+
+	b := newPresenceBuilder(db, nil, "seed")
+	snap, err := b.SnapshotFor(ctx, date)
+	require.NoError(t, err)
+	assert.Equal(t, "Alice", snap.HATName,
+		"a day outside the preloaded window is still answered")
+}
+
 func TestComputePresenceSnapshot_HolidayLookup(t *testing.T) {
 	ctx := context.Background()
 	db := newCalendarTestDB(t)

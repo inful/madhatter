@@ -131,6 +131,45 @@ func TestGetCalendarSubscriptionOperations(t *testing.T) {
 	require.NotEqual(t, token, token2)
 }
 
+// TestGetOrCreateCalendarSubscription_ReusesTheMembersFeed pins that
+// a member has one feed, not one per call.
+//
+// A subscription row is a live, publicly-readable URL whose token is
+// the only auth, so minting a new one per call left a member with a
+// feed URL per call — and every earlier token stayed live until the
+// cleanup reaped it. The CLI minted one per run.
+func TestGetOrCreateCalendarSubscription_ReusesTheMembersFeed(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	first, err := db.GetOrCreateCalendarSubscription(ctx, memberID)
+	require.NoError(t, err)
+	require.NotEmpty(t, first)
+
+	second, err := db.GetOrCreateCalendarSubscription(ctx, memberID)
+	require.NoError(t, err)
+	assert.Equal(t, first, second, "the member's own feed is handed out again")
+
+	subs, err := db.GetSubscriptionsByMemberID(ctx, memberID)
+	require.NoError(t, err)
+	assert.Len(t, subs, 1, "a member has one feed, not one per call")
+}
+
+// TestGetOrCreateCalendarSubscription_UnknownMember pins that the
+// helper refuses a member that is not on file.
+func TestGetOrCreateCalendarSubscription_UnknownMember(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	_, err := db.GetOrCreateCalendarSubscription(ctx, "nonexistent")
+	require.ErrorIs(t, err, ErrMemberNotFound)
+}
+
 func TestCalendarSubscriptionLifecycle(t *testing.T) {
 	// Arrange
 	db, cleanup := setupTestDB(t)
@@ -175,6 +214,33 @@ func TestGetUpcomingAssignments_WithCovers(t *testing.T) {
 	require.Len(t, assignments, 1)
 	require.Equal(t, originalID, assignments[0].ID)
 	require.False(t, assignments[0].IsCover)
+}
+
+// TestGetUpcomingAssignments_CarriesTheSwappedFlag pins that the
+// swapped flag survives the mapping.
+//
+// The query selects is_swapped and the mapper dropped it, so the row
+// said "not swapped" for every assignment. The five other mappers in
+// this package carry it; the calendar feed's query did not.
+func TestGetUpcomingAssignments_CarriesTheSwappedFlag(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	tomorrow := time.Now().UTC().AddDate(0, 0, 1).Format("2006-01-02")
+	assignmentID, err := db.CreateRotaAssignment(ctx, tomorrow, memberID, false, nil)
+	require.NoError(t, err)
+
+	_, err = db.ExecContext(ctx, "UPDATE rota_assignments SET is_swapped = 1 WHERE id = ?", assignmentID)
+	require.NoError(t, err)
+
+	assignments, err := db.GetUpcomingAssignments(ctx, memberID, 10)
+	require.NoError(t, err)
+	require.Len(t, assignments, 1)
+	assert.True(t, assignments[0].IsSwapped, "the swapped flag must survive the mapping")
 }
 
 func TestGetUpcomingAssignments_BeyondRange(t *testing.T) {
@@ -290,4 +356,41 @@ func TestGetCoveredOriginalIDsInRange_OutsideRange(t *testing.T) {
 	got, err := db.GetCoveredOriginalIDsInRange(ctx, start, end)
 	require.NoError(t, err)
 	assert.Empty(t, got, "a cover outside the range must not cause its original to be suppressed")
+}
+
+// TestGetSubscriptionActivityByMember_OnlyTheActiveSubscribers pins
+// that the map holds the members whose feeds were used since the
+// cutoff.
+//
+// The map used to hold every member with a subscription row, with both
+// flags false — so "is this member in the map?" answered yes for a
+// member who has not polled a feed for weeks.
+func TestGetSubscriptionActivityByMember_OnlyTheActiveSubscribers(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	activeID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+	staleID, err := db.AddTeamMember(ctx, "Bob", "bob@example.com", nil)
+	require.NoError(t, err)
+
+	activeToken, err := db.CreateCalendarSubscription(ctx, activeID)
+	require.NoError(t, err)
+	_, err = db.CreateCalendarSubscription(ctx, staleID)
+	require.NoError(t, err)
+
+	// One feed was polled yesterday; the other never was.
+	_, err = db.ExecContext(ctx,
+		"UPDATE calendar_subscriptions SET last_used_rota_at = ? WHERE token = ?",
+		time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02 15:04:05"), activeToken)
+	require.NoError(t, err)
+
+	activity, err := db.GetSubscriptionActivityByMember(ctx, time.Now().UTC().AddDate(0, 0, -7))
+	require.NoError(t, err)
+
+	require.Contains(t, activity, activeID)
+	assert.True(t, activity[activeID].RotaActive)
+	assert.NotContains(t, activity, staleID,
+		"a member whose feed was never polled is not an active subscriber")
 }

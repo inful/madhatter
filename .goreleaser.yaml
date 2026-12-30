@@ -4,8 +4,13 @@ project_name: madhatter
 
 before:
   hooks:
+    # The dependency set is the committed one. `go mod tidy` ran here
+    # and rewrote go.mod and go.sum during the release build, so the
+    # released binary was not the one the committed dependencies
+    # describe — and a tidy that dropped a dependency changed the
+    # release without a word. Tidy belongs in CI, where a diff is
+    # visible.
     - go mod download
-    - go mod tidy
 
 builds:
   - id: madhatter

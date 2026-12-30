@@ -42,7 +42,13 @@ CREATE TABLE IF NOT EXISTS leave_proposals (
     end_date DATE NOT NULL,
     leave_type TEXT NOT NULL DEFAULT 'leave' CHECK (leave_type IN ('leave', 'conference')),
     status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'approved', 'denied', 'cancelled')),
-    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    -- created_by has no foreign key: migration 000039 added the
+    -- column to an existing table, and SQLite cannot add one to an
+    -- existing column without rebuilding the table. The reference is
+    -- enforced by the application (the writer is the session's own
+    -- user). decided_by was in the table from the start and does have
+    -- one.
+    created_by TEXT,
     decided_by TEXT REFERENCES users(id) ON DELETE SET NULL,
     decided_at DATETIME,
     denial_reason TEXT,
@@ -114,9 +120,13 @@ CREATE TABLE IF NOT EXISTS sessions (
 
 -- Indexes for better query performance
 CREATE INDEX IF NOT EXISTS idx_leave_records_date ON leave_records(start_date, end_date);
+CREATE INDEX IF NOT EXISTS idx_leave_records_member ON leave_records(member_id);
 CREATE INDEX IF NOT EXISTS idx_rota_assignments_date ON rota_assignments(date);
 CREATE INDEX IF NOT EXISTS idx_rota_assignments_member ON rota_assignments(member_id);
 CREATE INDEX IF NOT EXISTS idx_calendar_subscriptions_token ON calendar_subscriptions(token);
+-- The member's own subscriptions are read by member_id; the table
+-- had no index on it, so the read scanned every row.
+CREATE INDEX IF NOT EXISTS idx_calendar_subscriptions_member ON calendar_subscriptions(member_id);
 -- The stale-subscription cleanup ORs last_used_at with created_at, so
 -- neither column's index alone serves it. See migration 000037.
 CREATE INDEX IF NOT EXISTS idx_calendar_subscriptions_last_used

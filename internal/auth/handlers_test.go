@@ -47,7 +47,7 @@ func TestAuthManager_RegisterProvider(t *testing.T) {
 	sessionManager := NewSessionManager(queries, 24*time.Hour)
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 
-	provider := &FakeProvider{config: ProviderConfig{}}
+	provider := &FakeProvider{}
 
 	// Test
 	authManager.RegisterProvider(provider)
@@ -92,7 +92,7 @@ func TestAuthManager_HandleLogin(t *testing.T) {
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 
 	// Register a fake provider
-	fakeProvider := NewFakeProviderWithUserStore(ProviderConfig{}, nil, nil)
+	fakeProvider := NewFakeProviderWithUserStore(nil, nil)
 	authManager.RegisterProvider(fakeProvider)
 
 	// Create request with correct URL pattern and chi route context
@@ -184,7 +184,7 @@ func TestAuthManager_HandleCallback(t *testing.T) {
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 
 	// Register fake provider
-	fakeProvider := NewFakeProviderWithUserStore(ProviderConfig{}, nil, nil)
+	fakeProvider := NewFakeProviderWithUserStore(nil, nil)
 	authManager.RegisterProvider(fakeProvider)
 
 	// Create state cookie
@@ -330,7 +330,7 @@ func TestAuthManager_HandleCallback_MissingCode(t *testing.T) {
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 
 	// Register fake provider
-	fakeProvider := NewFakeProviderWithUserStore(ProviderConfig{}, nil, nil)
+	fakeProvider := NewFakeProviderWithUserStore(nil, nil)
 	authManager.RegisterProvider(fakeProvider)
 
 	// Create request without code

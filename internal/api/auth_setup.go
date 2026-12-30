@@ -37,7 +37,7 @@ func setupDevelopmentAuth(db *database.DB) (*auth.AuthManager, *auth.Middleware,
 	authMiddleware := auth.NewMiddleware(sessionManager)
 
 	store := auth.NewDevelopmentUserStore(db.GetQueries())
-	fakeProvider := auth.NewFakeProviderWithUserStore(fakeConfig, store.Resolve, store.List)
+	fakeProvider := auth.NewFakeProviderWithUserStore(store.Resolve, store.List)
 	authManager.RegisterProvider(fakeProvider)
 
 	return authManager, authMiddleware, sessionManager, nil

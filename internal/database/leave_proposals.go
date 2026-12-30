@@ -226,7 +226,12 @@ func (db *DB) CountLeaveProposalsByStatus(ctx context.Context, status string) (i
 }
 
 // ListLeaveProposalsInRange returns the proposals whose date range
-// overlaps [startDate, endDate]. An empty status matches every status.
+// overlaps [startDate, endDate] and whose status is the given one.
+//
+// The status is matched exactly: an empty status matches no
+// proposal, not every proposal. The only caller asks for the
+// "proposed" ones, so the rule has never bitten — but a caller that
+// passed an empty status would silently get an empty list.
 func (db *DB) ListLeaveProposalsInRange(ctx context.Context, status, startDate, endDate string) ([]LeaveProposal, error) {
 	startTime, endTime, err := parseLeaveDates(startDate, endDate)
 	if err != nil {

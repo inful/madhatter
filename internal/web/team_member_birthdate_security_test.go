@@ -57,7 +57,7 @@ func TestHandleTeamPost_Birthdate_RawHTTPRejectsMissingSession(t *testing.T) {
 	db, h, cleanup := setupLeaveTestDB(t)
 	defer cleanup()
 
-	body := "name=Alice&[email protected]&birthdate=1990-05-15"
+	body := "name=Alice&email=alice0@example.com&birthdate=1990-05-15"
 	req := rawPost("/team", body)
 	rr := httptest.NewRecorder()
 	h.handleTeamPost(rr, req)
@@ -79,7 +79,7 @@ func TestHandleTeamMemberEdit_Birthdate_RawHTTPRejectsEscalation(t *testing.T) {
 	defer cleanup()
 
 	original := time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC)
-	id, err := db.AddTeamMember(t.Context(), "Alice", "[email protected]", &original)
+	id, err := db.AddTeamMember(t.Context(), "Alice", "alice0@example.com", &original)
 	require.NoError(t, err)
 
 	form := url.Values{}
@@ -88,7 +88,7 @@ func TestHandleTeamMemberEdit_Birthdate_RawHTTPRejectsEscalation(t *testing.T) {
 	form.Set("birthdate", "2099-09-09") // attacker wants to escalate to far future
 
 	req := rawPost("/team/"+id+"/edit", form.Encode())
-	req = withUser(req, "[email protected]", "Mallory", false)
+	req = withUser(req, "alice0@example.com", "Mallory", false)
 	rr := httptest.NewRecorder()
 	h.handleTeamMemberEdit(rr, req)
 
@@ -101,7 +101,7 @@ func TestHandleTeamMemberEdit_Birthdate_RawHTTPRejectsEscalation(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Alice", got.Name,
 		"name must NOT have been changed")
-	assert.Equal(t, "[email protected]", got.Email,
+	assert.Equal(t, "alice0@example.com", got.Email,
 		"email must NOT have been changed")
 	require.NotNil(t, got.Birthdate,
 		"the original birthdate must still be in place")
@@ -121,7 +121,7 @@ func TestHandleTeamPost_Birthdate_ValidDateAccepted(t *testing.T) {
 	form.Set("birthdate", "1990-05-15")
 
 	req := rawPost("/team", form.Encode())
-	req = withUser(req, "[email protected]", "Admin", true)
+	req = withUser(req, "alice0@example.com", "Admin", true)
 	rr := httptest.NewRecorder()
 	h.handleTeamPost(rr, req)
 
@@ -149,7 +149,7 @@ func TestHandleTeamPost_Birthdate_MissingFieldAccepted(t *testing.T) {
 	// birthdate intentionally omitted
 
 	req := rawPost("/team", form.Encode())
-	req = withUser(req, "[email protected]", "Admin", true)
+	req = withUser(req, "alice0@example.com", "Admin", true)
 	rr := httptest.NewRecorder()
 	h.handleTeamPost(rr, req)
 
@@ -174,7 +174,7 @@ func TestHandleTeamPost_Birthdate_FutureDateRejected(t *testing.T) {
 	form.Set("birthdate", "2099-01-01")
 
 	req := rawPost("/team", form.Encode())
-	req = withUser(req, "[email protected]", "Admin", true)
+	req = withUser(req, "alice0@example.com", "Admin", true)
 	rr := httptest.NewRecorder()
 	h.handleTeamPost(rr, req)
 
@@ -197,7 +197,7 @@ func TestHandleTeamPost_Birthdate_Pre1900Rejected(t *testing.T) {
 	form.Set("birthdate", "1850-01-01")
 
 	req := rawPost("/team", form.Encode())
-	req = withUser(req, "[email protected]", "Admin", true)
+	req = withUser(req, "alice0@example.com", "Admin", true)
 	rr := httptest.NewRecorder()
 	h.handleTeamPost(rr, req)
 
@@ -230,7 +230,7 @@ func TestHandleTeamPost_Birthdate_MalformedDateRejected(t *testing.T) {
 			form.Set("birthdate", raw)
 
 			req := rawPost("/team", form.Encode())
-			req = withUser(req, "[email protected]", "Admin", true)
+			req = withUser(req, "alice0@example.com", "Admin", true)
 			rr := httptest.NewRecorder()
 			h.handleTeamPost(rr, req)
 
@@ -250,7 +250,7 @@ func TestHandleTeamMemberEdit_Birthdate_UpdatesRow(t *testing.T) {
 	defer cleanup()
 
 	original := time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC)
-	id, err := db.AddTeamMember(t.Context(), "Alice", "[email protected]", &original)
+	id, err := db.AddTeamMember(t.Context(), "Alice", "alice0@example.com", &original)
 	require.NoError(t, err)
 
 	form := url.Values{}
@@ -259,7 +259,7 @@ func TestHandleTeamMemberEdit_Birthdate_UpdatesRow(t *testing.T) {
 	form.Set("birthdate", "1992-09-03")
 
 	req := rawPost("/team/"+id+"/edit", form.Encode())
-	req = withUser(req, "[email protected]", "Admin", true)
+	req = withUser(req, "alice0@example.com", "Admin", true)
 	req = withChiParam(req, id)
 	rr := httptest.NewRecorder()
 	h.handleTeamMemberEdit(rr, req)
@@ -280,7 +280,7 @@ func TestHandleTeamMemberEdit_Birthdate_EmptyClearsRow(t *testing.T) {
 	defer cleanup()
 
 	original := time.Date(1990, 5, 15, 0, 0, 0, 0, time.UTC)
-	id, err := db.AddTeamMember(t.Context(), "Alice", "[email protected]", &original)
+	id, err := db.AddTeamMember(t.Context(), "Alice", "alice0@example.com", &original)
 	require.NoError(t, err)
 
 	form := url.Values{}
@@ -289,7 +289,7 @@ func TestHandleTeamMemberEdit_Birthdate_EmptyClearsRow(t *testing.T) {
 	form.Set("birthdate", "") // admin cleared the field
 
 	req := rawPost("/team/"+id+"/edit", form.Encode())
-	req = withUser(req, "[email protected]", "Admin", true)
+	req = withUser(req, "alice0@example.com", "Admin", true)
 	req = withChiParam(req, id)
 	rr := httptest.NewRecorder()
 	h.handleTeamMemberEdit(rr, req)

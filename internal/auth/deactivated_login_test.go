@@ -60,7 +60,7 @@ func TestAuthManager_HandleCallback_PendingSignUpSeesThePendingPage(t *testing.T
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 	counter := &countingNotifier{}
 	authManager.SetNotifier(counter)
-	authManager.RegisterProvider(NewFakeProviderWithUserStore(ProviderConfig{}, nil, nil))
+	authManager.RegisterProvider(NewFakeProviderWithUserStore(nil, nil))
 
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet,
 		"/auth/callback?code=test-code&state=test-state&provider=fake", nil)
@@ -122,7 +122,7 @@ func TestAuthManager_HandleCallback_DeactivatedAccountIsNotAwaitingApproval(t *t
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 	counter := &countingNotifier{}
 	authManager.SetNotifier(counter)
-	authManager.RegisterProvider(NewFakeProviderWithUserStore(ProviderConfig{}, nil, nil))
+	authManager.RegisterProvider(NewFakeProviderWithUserStore(nil, nil))
 
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet,
 		"/auth/callback?code=test-code&state=test-state&provider=fake", nil)
@@ -152,7 +152,7 @@ func TestAuthManager_HandleCallback_DeactivatedAccountIsNotAwaitingApproval(t *t
 // sign-in shows.
 //
 // The colleague is on the team under one address and signs in through
-// a second provider, which reports another. The adoption refuses —
+// a second provider, which reports another. The sign-in is refused —
 // creating a second member row would put one person on the rota twice
 // — and the callback turns that refusal into this page: the colleague
 // is told why, instead of being told the server is broken.
@@ -162,7 +162,7 @@ func TestRenderPendingApproval_AccountConflict(t *testing.T) {
 	require.NoError(t, err)
 
 	body := buf.String()
-	assert.Contains(t, body, "already has an account",
+	assert.Contains(t, body, "already on the team",
 		"the colleague must be told why")
 	assert.NotContains(t, body, "awaiting approval",
 		"the page must not talk about an approval the colleague does not need")

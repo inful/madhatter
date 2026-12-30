@@ -371,6 +371,9 @@ func (db *DB) AddTeamMember(ctx context.Context, name, email string, birthdate *
 	if err := RejectControlCharacters("name", name); err != nil {
 		return "", err
 	}
+	if err := ValidateEmailAddress(email); err != nil {
+		return "", err
+	}
 
 	id := uuid.New().String()
 	var bday sql.NullTime
@@ -634,6 +637,9 @@ func (db *DB) UpdateTeamMember(ctx context.Context, id, name, email string, birt
 	if err := RejectControlCharacters("name", name); err != nil {
 		return err
 	}
+	if err := ValidateEmailAddress(email); err != nil {
+		return err
+	}
 
 	var bday sql.NullTime
 	if birthdate != nil {
@@ -813,6 +819,27 @@ func (db *DB) CreateCalendarSubscription(ctx context.Context, memberID string) (
 	return token, err
 }
 
+// GetOrCreateCalendarSubscription returns the member's feed token,
+// creating the subscription when the member has none.
+//
+// A subscription row is a live, publicly-readable URL whose token is
+// the only auth, and the daily cleanup reaps the rows nobody polls
+// after 90 days. Minting a new one per call left a member with a feed
+// URL per call — and every earlier token stayed live.
+//
+// Every surface that hands out a feed URL goes through here: the web
+// page, the API and the CLI.
+func (db *DB) GetOrCreateCalendarSubscription(ctx context.Context, memberID string) (string, error) {
+	subs, err := db.GetSubscriptionsByMemberID(ctx, memberID)
+	if err != nil {
+		return "", err
+	}
+	if len(subs) > 0 {
+		return subs[0].Token, nil
+	}
+	return db.CreateCalendarSubscription(ctx, memberID)
+}
+
 func (db *DB) GetMemberByToken(ctx context.Context, token string) (*TeamMember, error) {
 	member, err := db.queries.GetMemberByToken(ctx, token)
 	if err != nil {
@@ -931,9 +958,14 @@ type MemberSubscriptionActivity struct {
 	MeetingsActive bool
 }
 
-// GetSubscriptionActivityByMember returns a map of member ID → subscription
-// activity for all members who have at least one subscription active since
-// the given cutoff time.
+// GetSubscriptionActivityByMember returns a map of member ID →
+// subscription activity for the members whose subscriptions have been
+// used since the given cutoff time.
+//
+// A member whose subscriptions are all stale is not in the map: the
+// cutoff is the point of the map, and a member who has not polled a
+// feed for weeks is not an active subscriber. The map used to hold
+// every member with a subscription row, with both flags false.
 func (db *DB) GetSubscriptionActivityByMember(ctx context.Context, since time.Time) (map[string]MemberSubscriptionActivity, error) {
 	rows, err := db.queries.GetAllSubscriptions(ctx)
 	if err != nil {
@@ -949,6 +981,9 @@ func (db *DB) GetSubscriptionActivityByMember(ctx context.Context, since time.Ti
 		}
 		if r.LastUsedMeetingsAt.Valid && r.LastUsedMeetingsAt.Time.After(since) {
 			act.MeetingsActive = true
+		}
+		if !act.RotaActive && !act.MeetingsActive {
+			continue
 		}
 		result[r.MemberID] = act
 	}
@@ -973,6 +1008,7 @@ func (db *DB) GetUpcomingAssignments(ctx context.Context, memberID string, days 
 			Date:                 a.Date.Format("2006-01-02"),
 			MemberID:             a.MemberID,
 			IsCover:              a.IsCover.Valid && a.IsCover.Int64 == 1,
+			IsSwapped:            a.IsSwapped == 1,
 			OriginalAssignmentID: getNullString(a.OriginalAssignmentID),
 			CreatedAt:            time.Time{},
 		}

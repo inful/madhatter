@@ -15,8 +15,8 @@ import (
 // not get a second rota row.
 //
 // Ann is on the team at ann@corp.example and a Forgejo account already
-// holds that address. Ann signs in through GitLab: the adoption finds
-// Ann by name, but the address belongs to the Forgejo account, so the
+// holds that address. Ann signs in through GitLab: the address on
+// file matches no member, a member carries the sign-in's name, and the
 // sign-in is refused. Before, the refusal fell through to the insert
 // the adoption exists to prevent: a second "Ann" row, and a headcount
 // that counts her twice.
@@ -54,21 +54,18 @@ func TestEnsureTeamMember_AnAddressHeldByAnotherAccountRefusesTheSignIn(t *testi
 	require.Len(t, members, 1, "one person must not be on the rota twice")
 }
 
-// TestEnsureTeamMember_ADifferentDomainIsNotAdopted pins that a
-// sign-in cannot take a team member's account by carrying their
-// display name.
+// TestEnsureTeamMember_ASignInCannotTakeAMemberByDisplayName pins
+// that a display name never moves an address.
 //
 // The name in the provider's profile is text the person sets
-// themselves. An attacker who signs in with the display name "Ann"
+// themselves. A colleague who signed in with the display name "Ann"
 // had their account moved onto ann@corp.example — the real Ann's
 // address — which locked Ann out of the app and, once an admin
-// approved the pending account, handed the attacker Ann's leave, her
+// approved the pending account, handed the colleague Ann's leave, her
 // WFH quota and her duty on the rota.
 //
-// The adoption needs the provider's address to be on the member's
-// domain: a colleague whose mailbox moved stays on the same domain,
-// and an attacker on another one does not.
-func TestEnsureTeamMember_ADifferentDomainIsNotAdopted(t *testing.T) {
+// The sign-in is now refused instead, and nothing on disk moves.
+func TestEnsureTeamMember_ASignInCannotTakeAMemberByDisplayName(t *testing.T) {
 	db := setupTestDB(t)
 	t.Setenv("TOKEN_ENCRYPTION_KEY", "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=")
 
@@ -76,20 +73,35 @@ func TestEnsureTeamMember_ADifferentDomainIsNotAdopted(t *testing.T) {
 	memberID, err := db.AddTeamMember(ctx, "Ann", "ann@corp.example", nil)
 	require.NoError(t, err)
 
+	// The colleague is an ACTIVE account already: the takeover needed
+	// no admin approval, so it was silent.
+	_, err = db.GetQueries().CreateActiveUser(ctx, sqlc.CreateActiveUserParams{
+		ID:         "colleague-1",
+		Email:      "bob@corp.example",
+		Name:       "Bob",
+		Provider:   "forgejo",
+		ProviderID: "forgejo-bob",
+		IsAdmin:    sql.NullInt64{},
+	})
+	require.NoError(t, err)
+
 	userService := NewUserService(db.GetQueries())
-	provider := &UserInfo{ID: "provider-1", Email: "attacker@evil.example", Name: "Ann"}
+	provider := &UserInfo{ID: "forgejo-bob", Email: "bob@corp.example", Name: "Ann"}
 	account, err := userService.GetOrCreateUser(ctx, provider, "forgejo")
 	require.NoError(t, err)
-	require.NoError(t, userService.EnsureTeamMember(ctx, account, provider, true))
+
+	err = userService.EnsureTeamMember(ctx, account, provider, true)
+	require.Error(t, err, "a display name must not take a member")
+	require.ErrorIs(t, err, ErrAccountAddressConflict)
 
 	// The account stays where it was: the member's address is not
-	// the attacker's to take.
-	stored, err := db.GetQueries().GetUserByEmail(ctx, "attacker@evil.example")
+	// the colleague's to take.
+	stored, err := db.GetQueries().GetUserByEmail(ctx, "bob@corp.example")
 	require.NoError(t, err, "the account must not have moved onto a member's address")
 	assert.Equal(t, account.ID, stored.ID)
 
-	// The colleague is not locked out: the member's address is still
-	// free, so her own sign-in finds no account on it.
+	// And the member's address is still free, so the real Ann is not
+	// locked out.
 	annProvider := &UserInfo{ID: "provider-2", Email: "ann@corp.example", Name: "Ann"}
 	annAccount, err := userService.GetOrCreateUser(ctx, annProvider, "forgejo")
 	require.NoError(t, err, "the colleague must still be able to sign in")
@@ -102,51 +114,46 @@ func TestEnsureTeamMember_ADifferentDomainIsNotAdopted(t *testing.T) {
 	assert.Equal(t, memberID, member.ID)
 }
 
-// TestEnsureTeamMember_FirstSignInAdoptsTheMemberOnFile pins that a
-// first sign-in does not put one person on the rota twice.
+// TestEnsureTeamMember_AnotherDomainIsRefusedToo pins that the
+// refusal does not depend on the address' domain.
 //
-// The admin added Ann with the address the team uses. The identity
-// provider reports another one, so the account was created with the
-// provider's address, the member lookup by that address found
-// nothing, and a SECOND member row was inserted: the rota carried two
-// rows for one person, the headcount was wrong, and the member's
-// leave and WFH stayed on the row nobody recognized.
-//
-// The member on file is the identity: the account moves onto its
-// address and the member row is kept.
-func TestEnsureTeamMember_FirstSignInAdoptsTheMemberOnFile(t *testing.T) {
+// The old rule only refused a sign-in from another domain, because
+// the adoption was there to carry a colleague whose mailbox had moved.
+// The adoption is gone: no domain check decides who a member is, so
+// the sign-in from another domain is refused the same way.
+func TestEnsureTeamMember_AnotherDomainIsRefusedToo(t *testing.T) {
 	db := setupTestDB(t)
 	t.Setenv("TOKEN_ENCRYPTION_KEY", "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=")
 
 	ctx := context.Background()
-	memberID, err := db.AddTeamMember(ctx, "Ann", "ann@corp.example", nil)
+	_, err := db.AddTeamMember(ctx, "Ann", "ann@corp.example", nil)
 	require.NoError(t, err)
 
 	userService := NewUserService(db.GetQueries())
-	provider := &UserInfo{ID: "provider-1", Email: "ann.smith@corp.example", Name: "Ann"}
+	provider := &UserInfo{ID: "provider-1", Email: "attacker@evil.example", Name: "Ann"}
 	account, err := userService.GetOrCreateUser(ctx, provider, "forgejo")
 	require.NoError(t, err)
-	require.NoError(t, userService.EnsureTeamMember(ctx, account, provider, true))
 
-	// One person, one row.
+	err = userService.EnsureTeamMember(ctx, account, provider, true)
+	require.ErrorIs(t, err, ErrAccountAddressConflict)
+
+	// The account stays where it was.
+	stored, err := db.GetQueries().GetUserByEmail(ctx, "attacker@evil.example")
+	require.NoError(t, err, "the account must not have moved onto a member's address")
+	assert.Equal(t, account.ID, stored.ID)
+
 	members, err := db.GetActiveTeamMembers(ctx)
 	require.NoError(t, err)
-	require.Len(t, members, 1, "one person must not be on the rota twice")
-	assert.Equal(t, memberID, members[0].ID)
-
-	// The account follows the member: the two share the address.
-	stored, err := db.GetQueries().GetUserByEmail(ctx, "ann@corp.example")
-	require.NoError(t, err, "the account must have moved onto the member's address")
-	assert.Equal(t, account.ID, stored.ID)
+	require.Len(t, members, 1, "the sign-in must not put a second Ann on the rota")
 }
 
-// TestEnsureTeamMember_TwoMembersWithTheSameNameAreNotAdopted pins
-// that a name is not enough to link two people.
+// TestEnsureTeamMember_TwoMembersWithTheSameNameAreRefused pins that
+// an ambiguous name is refused too.
 //
-// Two colleagues carry the same display name. A sign-in that matches
-// that name must not move the account onto one of their rows: the
-// new sign-up gets a row of its own, and the headcount stays right.
-func TestEnsureTeamMember_TwoMembersWithTheSameNameAreNotAdopted(t *testing.T) {
+// Two colleagues carry the same display name, so the name says
+// nothing about which of them is signing in. The sign-in is refused:
+// an admin puts the address on the team page.
+func TestEnsureTeamMember_TwoMembersWithTheSameNameAreRefused(t *testing.T) {
 	db := setupTestDB(t)
 	t.Setenv("TOKEN_ENCRYPTION_KEY", "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=")
 
@@ -160,7 +167,9 @@ func TestEnsureTeamMember_TwoMembersWithTheSameNameAreNotAdopted(t *testing.T) {
 	provider := &UserInfo{ID: "provider-1", Email: "alex.three@corp.example", Name: "Alex"}
 	account, err := userService.GetOrCreateUser(ctx, provider, "forgejo")
 	require.NoError(t, err)
-	require.NoError(t, userService.EnsureTeamMember(ctx, account, provider, true))
+
+	err = userService.EnsureTeamMember(ctx, account, provider, true)
+	require.ErrorIs(t, err, ErrAccountAddressConflict)
 
 	// The account stays where it was, and the two members keep their
 	// own rows.
@@ -170,13 +179,12 @@ func TestEnsureTeamMember_TwoMembersWithTheSameNameAreNotAdopted(t *testing.T) {
 
 	members, err := db.GetActiveTeamMembers(ctx)
 	require.NoError(t, err)
-	require.Len(t, members, 3, "the sign-up gets a row of its own")
+	require.Len(t, members, 2, "the sign-in must not add a third row")
 }
 
-// TestEnsureTeamMember_DifferentNameIsNotAdopted pins that the
-// adoption needs the name: a sign-in whose name matches nothing on
-// file gets a row of its own.
-func TestEnsureTeamMember_DifferentNameIsNotAdopted(t *testing.T) {
+// TestEnsureTeamMember_ADifferentNameGetsItsOwnRow pins that a
+// sign-in whose name matches nothing on file gets a row of its own.
+func TestEnsureTeamMember_ADifferentNameGetsItsOwnRow(t *testing.T) {
 	db := setupTestDB(t)
 	t.Setenv("TOKEN_ENCRYPTION_KEY", "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=")
 

@@ -306,3 +306,52 @@ func mustFirstOutboxID(t *testing.T, db *database.DB) string {
 	require.NotEmpty(t, rows, "expected at least one outbox row")
 	return rows[0]
 }
+
+// TestWorker_Run_DrainsOnEntryAndOnEveryTick pins the polling loop.
+//
+// The loop is what decides that a queued notification ever leaves the
+// database. drain() is tested on its own; the loop around it — the
+// eager first drain, the ticker, the cancellation — was not, so a
+// missed tick or a shutdown that dropped the last row would have gone
+// unnoticed.
+func TestWorker_Run_DrainsOnEntryAndOnEveryTick(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db, cleanup := setupNotifyDB(t)
+		defer cleanup()
+
+		enqueueSampleOutbox(t, db)
+
+		ch := &workerFakeChannel{name: "test"}
+		worker := NewWorker(db, NewStaticResolver(ch), OutboxConfig{
+			PollInterval: 50 * time.Millisecond,
+			MaxAttempts:  3,
+			BackoffBase:  100 * time.Millisecond,
+		}, nil)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			worker.Run(ctx)
+		}()
+
+		// The first drain happens on entry, before any tick.
+		synctest.Wait()
+		assert.Equal(t, 1, ch.Calls(), "the worker drains on entry")
+
+		// A row queued after that is picked up on the next tick.
+		enqueueSampleOutbox(t, db)
+		time.Sleep(50 * time.Millisecond)
+		synctest.Wait()
+		assert.Equal(t, 2, ch.Calls(), "the worker drains on every tick")
+
+		// Canceling stops the loop.
+		cancel()
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			t.Fatal("the worker must stop when its context is cancelled")
+		}
+	})
+}

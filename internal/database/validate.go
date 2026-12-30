@@ -1,6 +1,26 @@
 package database
 
-import "fmt"
+import (
+	"fmt"
+	"net/mail"
+)
+
+// ValidateEmailAddress refuses an address that is not an address.
+//
+// The web form and the API validate before they get to the storage
+// layer; the CLI's `team add` did not, so a typo wrote a member row
+// with an address nobody can receive on: the person can never sign in
+// and no notification ever reaches them. The check lives here so
+// every write path refuses the same values.
+//
+// The rule is net/mail's, the same one the web form and the
+// notification channel use.
+func ValidateEmailAddress(address string) error {
+	if _, err := mail.ParseAddress(address); err != nil {
+		return fmt.Errorf("%q is not an email address", address)
+	}
+	return nil
+}
 
 // RejectControlCharacters returns an error if value contains any C0
 // (0x00-0x1F) or C1 (0x80-0x9F) control code point.

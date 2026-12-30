@@ -25,7 +25,6 @@ const (
 // FakeProvider implements OAuth2 provider for development mode.
 // It bypasses real OAuth and creates fake users automatically.
 type FakeProvider struct {
-	config      ProviderConfig
 	resolveUser FakeUserResolver
 	listUsers   FakeUserLister
 }
@@ -50,9 +49,12 @@ type FakeUserResolver func(ctx context.Context, key string) (*UserInfo, error)
 type FakeUserLister func(ctx context.Context) ([]DevelopmentLoginUser, error)
 
 // NewFakeProviderWithUserStore creates a fake provider that can list and resolve users.
-func NewFakeProviderWithUserStore(config ProviderConfig, resolver FakeUserResolver, lister FakeUserLister) *FakeProvider {
+//
+// The provider takes no OAuth config: the development login page
+// bypasses the standard OAuth fields and reads the user's selection
+// directly, so there is nothing for a config to configure.
+func NewFakeProviderWithUserStore(resolver FakeUserResolver, lister FakeUserLister) *FakeProvider {
 	return &FakeProvider{
-		config:      config,
 		resolveUser: resolver,
 		listUsers:   lister,
 	}
@@ -127,20 +129,6 @@ func (f *FakeProvider) ListDevelopmentUsers(ctx context.Context) ([]DevelopmentL
 	}
 
 	return users, nil
-}
-
-// GetOAuthConfig returns the OAuth2 configuration.
-func (f *FakeProvider) GetOAuthConfig() *oauth2.Config {
-	return &oauth2.Config{
-		ClientID:     f.config.ClientID,
-		ClientSecret: f.config.ClientSecret,
-		RedirectURL:  f.config.RedirectURL,
-		Endpoint: oauth2.Endpoint{
-			AuthURL:  f.config.AuthURL,
-			TokenURL: f.config.TokenURL,
-		},
-		Scopes: strings.Split(f.config.Scope, " "),
-	}
 }
 
 // FakeCallbackHandler handles the fake OAuth callback flow.

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 
 	"github.com/google/uuid"
@@ -86,15 +85,19 @@ func (us *UserService) GetOrCreateUser(ctx context.Context, userInfo *UserInfo, 
 	return &newUser, nil
 }
 
-// ErrAccountAddressConflict says the person is on the team, but the
-// address on file belongs to another login account: the same person
-// signing in through a second provider, or the provider's user id
-// changing.
+// ErrAccountAddressConflict says a team member is already on file
+// under a different address: the same person signing in through a
+// second provider, or the provider's user id changing.
 //
 // The sign-in is refused. The account that already holds the member is
 // the one that works, and creating a second member row for the same
 // person would put them on the rota twice.
-var ErrAccountAddressConflict = errors.New("this person already has an account with another address")
+//
+// The sign-in is refused here too when the address on file is nobody's
+// and a member carries the sign-in's display name: a display name is
+// text the identity provider lets a person set, so it cannot identify
+// a member. An admin puts the address on the team page instead.
+var ErrAccountAddressConflict = errors.New("a team member with this name is already on file under another address")
 
 // EnsureTeamMember ensures a corresponding team member exists for an
 // authenticated user.
@@ -140,16 +143,23 @@ func (us *UserService) EnsureTeamMember(ctx context.Context, account *sqlc.User,
 
 	// The address on file matches no member. The person may already
 	// be on the team under another address: the admin typed one and
-	// the identity provider reports another. Adopting that member
-	// keeps one person on one row — a second row would put them on
-	// the rota twice, and the headcount, the on-site floor and the
-	// seat-cap picker would count them twice.
-	adopted, err := us.resolveAdoption(ctx, account, name, isActive)
+	// the identity provider reports another.
+	//
+	// A display name is not an identity — it is text the identity
+	// provider lets a person set, so anyone can carry a colleague's.
+	// The old code adopted the member whose name matched, which moved
+	// the account's address onto the member's: a colleague who set
+	// their display name to "Ann" signed in as Ann, took her rota,
+	// her leave and her WFH quota, and locked the real Ann out of
+	// the app for good. The name is therefore never allowed to move
+	// an address. It only tells the sign-in that an admin has to
+	// sort the team page out first.
+	collides, err := us.nameTakenOnTeam(ctx, name)
 	if err != nil {
 		return err
 	}
-	if adopted {
-		return nil
+	if collides {
+		return ErrAccountAddressConflict
 	}
 
 	if err := us.insertOrSync(ctx, name, email, isActive); err != nil {
@@ -158,31 +168,19 @@ func (us *UserService) EnsureTeamMember(ctx context.Context, account *sqlc.User,
 	return nil
 }
 
-// resolveAdoption tries to link the account to the member already on
-// file. It reports whether the account now shares that member's
-// address, and refuses the sign-in when the address belongs to
-// another login account: inserting a member row then would put one
-// person on the rota twice, which is what the adoption exists to
-// prevent.
-func (us *UserService) resolveAdoption(ctx context.Context, account *sqlc.User, name string, isActive bool) (bool, error) {
-	adoption, err := us.adoptMemberByName(ctx, account, name, isActive)
+// nameTakenOnTeam reports whether an active member already carries
+// the given display name.
+//
+// The name is compared the way the team page compares it: case
+// insensitive, otherwise exact. It is not an identity — it only says
+// "there is somebody on the team with this name", which is enough to
+// send the sign-in to an admin and refuse it.
+func (us *UserService) nameTakenOnTeam(ctx context.Context, name string) (bool, error) {
+	members, err := us.db.GetActiveMembersByName(ctx, name)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("failed to look up team member by name: %w", err)
 	}
-	switch adoption {
-	case adoptionDone:
-		return true, nil
-	case adoptionConflict:
-		// The member is on file and the address belongs to another
-		// login account — the same person signing in through a second
-		// provider, or the provider's user id changing. The account
-		// that already holds the member is the one that works.
-		return false, ErrAccountAddressConflict
-	case adoptionNone:
-		// No member carries the name: the caller creates one.
-		return false, nil
-	}
-	return false, nil
+	return len(members) > 0, nil
 }
 
 // insertOrSync creates the member row for a sign-in that matches no
@@ -202,115 +200,6 @@ func (us *UserService) insertOrSync(ctx context.Context, name, email string, isA
 	} else {
 		return fmt.Errorf("failed to create team member: %w", err)
 	}
-}
-
-// adoptMemberByName links the account to the member whose display
-// name matches the identity provider's, when exactly one active
-// member carries that name.
-//
-// The account follows the member: the address on file is the
-// identity, and the account row moves onto it. Two members with the
-// same name are not the same person, and an address another account
-// already holds is not this person's, so nothing is adopted and the
-// caller falls back to inserting a member row.
-// adoptionResult says what the adoption did.
-type adoptionResult int
-
-const (
-	// adoptionNone: no member carries the sign-in's name, so the
-	// caller creates a member row.
-	adoptionNone adoptionResult = iota
-	// adoptionDone: the account now shares the member's address.
-	adoptionDone
-	// adoptionConflict: the member is on file, but the address belongs
-	// to another login account. The sign-in is refused: creating a
-	// member row here would put one person on the rota twice.
-	adoptionConflict
-)
-
-// adoptMemberByName links the account to the member whose display
-// name matches the identity provider's, when exactly one active
-// member carries that name.
-//
-// The account follows the member: the address on file is the
-// identity, and the account row moves onto it. Two members with the
-// same name are not the same person, so nothing is adopted and the
-// caller falls back to inserting a member row.
-//
-// The name alone is not enough: it is text the person sets in their
-// provider profile, so anyone can carry a colleague's. The adoption
-// therefore also needs the provider's address to be on the member's
-// domain — the colleague whose mailbox moved stays on the domain,
-// and an attacker on another one does not. Without this, a sign-in
-// with the display name "Ann" moved the account onto ann@corp.example:
-// the real Ann was locked out of the app, and once an admin approved
-// the pending account the attacker was Ann on the rota.
-func (us *UserService) adoptMemberByName(ctx context.Context, account *sqlc.User, name string, isActive bool) (adoptionResult, error) {
-	members, err := us.db.GetActiveMembersByName(ctx, name)
-	if err != nil {
-		return adoptionNone, fmt.Errorf("failed to look up team member by name: %w", err)
-	}
-	if len(members) != 1 {
-		return adoptionNone, nil
-	}
-	member := members[0]
-	if member.Email == account.Email {
-		return adoptionNone, nil
-	}
-
-	// The address the provider reported is on another domain than the
-	// member's: this is a different person who happens to carry the
-	// same display name. Nothing is adopted, so the caller gives the
-	// sign-up a row of its own and the colleague keeps hers.
-	if !sameEmailDomain(account.Email, member.Email) {
-		slog.WarnContext(ctx, "sign-in name matches a team member but the address is on another domain",
-			"provider_name", name, "provider_domain", emailDomain(account.Email),
-			"member_domain", emailDomain(member.Email))
-		return adoptionNone, nil
-	}
-
-	// The address belongs to another login account: that account
-	// resolves to this member, so it is not this person's to take.
-	// The sign-in is refused rather than answered with a second
-	// member row.
-	if _, err := us.db.GetUserByEmail(ctx, member.Email); err == nil {
-		return adoptionConflict, nil
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return adoptionNone, fmt.Errorf("failed to look up the account on the member's address: %w", err)
-	}
-
-	if err := us.db.MoveAccountToAddress(ctx, sqlc.MoveAccountToAddressParams{
-		NewEmail: member.Email,
-		OldEmail: account.Email,
-	}); err != nil {
-		return adoptionNone, fmt.Errorf("failed to link the login account to the team member: %w", err)
-	}
-	if err := us.syncTeamMember(ctx, member, isActive); err != nil {
-		return adoptionNone, err
-	}
-	return adoptionDone, nil
-}
-
-// emailDomain returns the domain part of an address, lower-cased.
-// It returns the empty string for an address that has no domain.
-func emailDomain(address string) string {
-	_, domain, ok := strings.Cut(strings.TrimSpace(address), "@")
-	if !ok {
-		return ""
-	}
-	return strings.ToLower(domain)
-}
-
-// sameEmailDomain reports whether two addresses sit on the same
-// domain, ignoring case.
-//
-// The rule the adoption uses: a colleague whose mailbox moved stays
-// on the company's domain, and a stranger who carries a colleague's
-// display name does not.
-func sameEmailDomain(a, b string) bool {
-	aDomain := emailDomain(a)
-	bDomain := emailDomain(b)
-	return aDomain != "" && aDomain == bDomain
 }
 
 func normalizeUserIdentity(userInfo *UserInfo) (string, string, error) {

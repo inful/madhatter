@@ -48,21 +48,22 @@
             Contact your rota administrator if you believe this is a mistake.
         </p>
         {{- else if eq .State "account_conflict"}}
-        <h1>This person already has an account</h1>
+        <h1>This person is already on the team</h1>
         <p>
             You just signed in to MadHatter via <strong>{{.Provider}}</strong>
             with the email <span class="email">{{.Email}}</span>.
         </p>
         <p>
-            The team member with this name is already on file under another
-            address, and that address belongs to another login account. The
-            sign-in was refused rather than put a second row on the rota for
-            one person.
+            A team member with this name is already on file under another
+            address. The sign-in was refused rather than put a second row
+            on the rota for one person &mdash; and rather than move your
+            address onto that member's row, because a display name is
+            text you set yourself and cannot identify a person.
         </p>
         <p>
-            Sign in with the address the team member is already on file. If
-            you believe this is a mistake, please contact your rota
-            administrator and reference the email above.
+            Ask your rota administrator to correct the address on the team
+            page, or sign in with the address the team member is already
+            on file.
         </p>
         {{- else}}
         <h1>Your account is awaiting approval</h1>

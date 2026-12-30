@@ -524,8 +524,16 @@ func (s *Service) CheckQuota(ctx context.Context, memberID, date string) (bool, 
 		return false, database.ErrWFHInvalidDate
 	}
 
-	// Holidays are not valid WFH days. Mirror the DB-layer guard so forms
-	// can disable the date picker and surface a clear error to the user.
+	// Weekends and holidays are not valid WFH days. Mirror the DB-layer
+	// guard so forms can disable the date picker and surface a clear
+	// error to the user.
+	//
+	// The weekend comes first: the holiday checker is the holiday
+	// service's ShouldSkipDate, and that answers true for weekends too
+	// — so a Saturday was refused here as a holiday.
+	if dates.IsWeekend(wfhDate) {
+		return false, database.ErrWFHOnWeekend
+	}
 	if s.db.IsHoliday(wfhDate) {
 		return false, database.ErrWFHOnHoliday
 	}
@@ -1467,15 +1475,21 @@ func parseWFHRange(from, to string) (time.Time, time.Time, error) {
 }
 
 // reportTodayValidate returns today's date string after the feature-
-// enabled and holiday gates pass. Pulled out of ReportToday so the
+// enabled and working-day gates pass. Pulled out of ReportToday so the
 // orchestration function stays below the cyclop budget; the policy
-// sequence (feature on → valid date → not a holiday) is short enough
+// sequence (feature on → valid date → working day) is short enough
 // that one helper covers it.
 func (s *Service) reportTodayValidate(_ context.Context) (string, error) {
 	today := dates.Today().Format("2006-01-02")
 	wfhDate, err := time.Parse("2006-01-02", today)
 	if err != nil {
 		return "", database.ErrWFHInvalidDate
+	}
+	// The weekend first, for the same reason as everywhere else: the
+	// holiday checker answers true for weekends too, so a Saturday
+	// was refused as a holiday.
+	if dates.IsWeekend(wfhDate) {
+		return "", database.ErrWFHOnWeekend
 	}
 	if s.db.IsHoliday(wfhDate) {
 		return "", database.ErrWFHOnHoliday

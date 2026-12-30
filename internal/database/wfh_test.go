@@ -568,6 +568,37 @@ func TestCreateWFHRequest_WeekendIsRefused(t *testing.T) {
 	}
 }
 
+// TestCreateWFHRequest_AWeekendIsNotAHoliday pins the reason a
+// weekend request is refused.
+//
+// The server installs the holiday service's ShouldSkipDate as the
+// database's holiday checker, and that answers true for weekends too.
+// The holiday check ran first, so a Saturday came back as "WFH
+// requests cannot be made for holidays" — a day that is simply not a
+// working day, told off as a public holiday.
+func TestCreateWFHRequest_AWeekendIsNotAHoliday(t *testing.T) {
+	ctx := context.Background()
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	aliceID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
+	require.NoError(t, err)
+
+	// The checker the server installs: weekends are skipped days too.
+	db.SetHolidayChecker(func(t time.Time) bool { return dates.IsWeekend(t) })
+	t.Cleanup(func() { db.SetHolidayChecker(nil) })
+
+	now := time.Now().UTC()
+	saturday := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	for saturday.Weekday() != time.Saturday {
+		saturday = saturday.AddDate(0, 0, 1)
+	}
+
+	_, err = db.CreateWFHRequest(ctx, aliceID, saturday.Format("2006-01-02"))
+	require.ErrorIs(t, err, ErrWFHOnWeekend,
+		"a Saturday must be refused as a weekend, not as a holiday")
+}
+
 // TestCreateWFHRequest_ContractualDayIsRefused pins the
 // contractual-day guard: a member cannot submit an ad-hoc request
 // for a weekday their contract already covers. The ad-hoc row would

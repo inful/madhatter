@@ -256,12 +256,18 @@ func TestCheckQuota_UsesCurrentPeriodLimit(t *testing.T) {
 	db, cleanup := setupWFHTestDB(t)
 	defer cleanup()
 
-	svc := NewService(db, testConfig())
+	// The period is anchored on today, so the three business days the
+	// test picks are inside one period whatever the calendar says.
+	// With the production anchor (2026-01-05, Monday-to-Sunday
+	// periods) three consecutive business days can straddle a period
+	// end — a Friday, a Monday and a Tuesday are not one period — and
+	// the test failed on the days that put them there.
+	svc := NewService(db, quotaTestConfig())
 	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
 	// Three business days in the same period: the data layer refuses a
-	// weekend request, and a period is fourteen days long, so three
+	// weekend request, and the period is anchored on today, so three
 	// consecutive business days always share one.
 	today := testutil.NextBusinessDay(time.Now().UTC())
 	quotaDays := testutil.NextBusinessDays(today, 3)

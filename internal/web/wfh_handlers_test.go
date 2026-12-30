@@ -1307,10 +1307,13 @@ func TestRenderWFHRequestForm_HolidaySelectDisablesSubmit(t *testing.T) {
 	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	// Pick a date 3 days out (still in the horizon, still in the
+	// Pick a weekday 3 days out (still in the horizon, still in the
 	// current period with default anchors) and register it as a
-	// holiday via the install hook.
-	holiday := time.Now().UTC().AddDate(0, 0, 3).Format("2006-01-02")
+	// holiday via the install hook. A weekday, not a weekend: the
+	// weekend is refused before the holiday is even looked at, so a
+	// weekend date would test the wrong thing — and which weekday
+	// "three days out" is depends on the calendar.
+	holiday := testutil.NextBusinessDay(time.Now().UTC().AddDate(0, 0, 3)).Format("2006-01-02")
 	db.SetHolidayChecker(func(t time.Time) bool {
 		return t.Format("2006-01-02") == holiday
 	})
@@ -1401,7 +1404,12 @@ func TestHandleWFHRequestPost_HolidayShowsTheHolidayMessage(t *testing.T) {
 	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	holiday := time.Now().UTC().AddDate(0, 0, 3).Format("2006-01-02")
+	// A weekday three days out. The date must not be a weekend: the
+	// weekend is refused first (a weekend is not a public holiday, and
+	// the message says so), so a weekend date would test the wrong
+	// thing — and which weekday "three days out" is depends on the
+	// calendar.
+	holiday := testutil.NextBusinessDay(time.Now().UTC().AddDate(0, 0, 3)).Format("2006-01-02")
 	db.SetHolidayChecker(func(t time.Time) bool {
 		return t.Format("2006-01-02") == holiday
 	})

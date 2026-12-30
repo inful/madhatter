@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/inful/madhatter/internal/database/sqlc"
 	"github.com/inful/madhatter/internal/notify"
+	"github.com/inful/madhatter/internal/ratelimit"
 )
 
 const (
@@ -418,13 +419,21 @@ func safeProviderErrorCode(code string) string {
 // baseURL derives the request's base URL (scheme + host) for use
 // in the pending-approval page and notification emails. The scheme
 // comes from the shared rule (RequestScheme), so a link names the
-// origin the user is on; the host is taken from the
-// X-Forwarded-Host header when a proxy sets it.
+// origin the user is on.
+//
+// The host is the request's own host, unless the request came from a
+// peer the deployment trusts as a proxy: the forwarded host is a
+// claim, and a client that reaches the app directly can send one.
+// The rule is the rate limiter's — TRUSTED_PROXY_CIDRS, and by default
+// the loopback and the private network — so the app answers the same
+// question the same way everywhere.
 func (am *AuthManager) baseURL(r *http.Request) string {
 	scheme := RequestScheme(r)
-	host := r.Header.Get("X-Forwarded-Host")
-	if host == "" {
-		host = r.Host
+	host := r.Host
+	if ratelimit.TrustedProxyPeer(r.RemoteAddr) {
+		if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); forwarded != "" {
+			host = forwarded
+		}
 	}
 	return scheme + "://" + host
 }

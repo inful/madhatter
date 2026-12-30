@@ -200,6 +200,16 @@ func csrfMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
+		// A static asset needs no token. The cookie is set on every
+		// response, so every stylesheet and script the browser fetched
+		// set one — the reader carried a CSRF cookie they never used,
+		// and the header went out on every asset request.
+		if strings.HasPrefix(r.URL.Path, staticPathPrefix) {
+			w = &requestWriter{ResponseWriter: w, r: r}
+			next.ServeHTTP(w, r)
+			return
+		}
+
 		// Set the cookie on every response if the request
 		// doesn't already have one. The token is also the
 		// session identifier for the CSRF check, so once

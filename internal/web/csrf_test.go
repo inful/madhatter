@@ -39,6 +39,25 @@ func TestCSRF_GeneratesTokenOnFirstRequest(t *testing.T) {
 	assert.NotEmpty(t, cookie.Value, "the CSRF cookie must carry a non-empty value")
 }
 
+// TestCSRF_StaticAssetsCarryNoCookie pins that a vendored asset
+// response carries no CSRF cookie.
+//
+// The cookie was set on every response, so every stylesheet and
+// script the browser fetched set one: the reader carried a CSRF
+// cookie they never used, and the header went out on every asset
+// request.
+func TestCSRF_StaticAssetsCarryNoCookie(t *testing.T) {
+	t.Setenv("CSRF_ENABLED", "true")
+	h := newCSRFTestHandler()
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/static/htmx/htmx.min.js", nil)
+	h.ServeHTTP(rec, req)
+
+	assert.Nil(t, findCookie(rec, csrfCookieName),
+		"a static asset must not mint a CSRF cookie")
+}
+
 // TestCSRF_PostWithoutToken_Rejected is the headline assertion:
 // a POST that lacks a csrf_token form field must be rejected
 // with 403, regardless of whether the cookie is present. This

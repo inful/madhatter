@@ -30,6 +30,11 @@ import (
 //go:embed assets
 var assetsFS embed.FS
 
+// staticPathPrefix is the path the vendored assets are served under.
+// The CSRF middleware skips it: an asset needs no token, and the
+// cookie was set on every one of them.
+const staticPathPrefix = "/static/"
+
 // staticHandler serves /static/* from the embedded assets. The
 // wrapper layer overrides the Content-Type for the file extensions
 // Go's mime package doesn't recognize (font/woff2, font/ttf) and

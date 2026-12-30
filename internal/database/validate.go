@@ -13,11 +13,19 @@ import (
 // and no notification ever reaches them. The check lives here so
 // every write path refuses the same values.
 //
-// The rule is net/mail's, the same one the web form and the
-// notification channel use.
+// The rule is net/mail's, the same one the notification channel uses,
+// with one addition: the address must be the bare address. net/mail
+// accepts "Bob <bob@example.com>" and parses the address out of it,
+// but the row would store the whole string — and the sign-in looks
+// the member up by the bare address, so the member could never be
+// found again.
 func ValidateEmailAddress(address string) error {
-	if _, err := mail.ParseAddress(address); err != nil {
+	parsed, err := mail.ParseAddress(address)
+	if err != nil {
 		return fmt.Errorf("%q is not an email address", address)
+	}
+	if parsed.Address != address {
+		return fmt.Errorf("%q is not a plain email address — write it without the name", address)
 	}
 	return nil
 }

@@ -177,6 +177,19 @@ func TestValidateTeamMemberInput_RejectsInvalidEmailFormat(t *testing.T) {
 	assert.Contains(t, err.Error(), "invalid email format")
 }
 
+// TestValidateTeamMemberInput_RejectsAnAddressWithAName pins that
+// the address must be the bare address.
+//
+// net/mail accepts "Bob <bob@example.com>" and parses the address out
+// of it, but the row would store the whole string — and the sign-in
+// looks the member up by the bare address, so the member could never
+// be found again.
+func TestValidateTeamMemberInput_RejectsAnAddressWithAName(t *testing.T) {
+	err := ValidateTeamMemberInput("Alice", "Alice <alice@example.com>")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid email format")
+}
+
 func TestValidateTeamMemberInput_AcceptsValidInput(t *testing.T) {
 	err := ValidateTeamMemberInput("Alice", "alice@example.com")
 	require.NoError(t, err)

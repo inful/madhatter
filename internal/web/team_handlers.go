@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/mail"
 	"strings"
 	"time"
 
@@ -18,20 +17,13 @@ import (
 )
 
 type teamUserView struct {
-	ID    string
-	Name  string
-	Email string
-	// OriginalEmail is the address the account had before it was moved
-	// onto the member's address -- the one the identity provider
-	// reported. The pending list shows it, so an admin can see that a
-	// sign-up is not the colleague it looks like: the adoption makes
-	// the account and the member share an address, and without this
-	// the pending card is a verbatim copy of the member above it.
-	OriginalEmail string
-	IsAdmin       bool
-	IsActive      bool
-	Deactivated   bool
-	CreatedAt     string
+	ID          string
+	Name        string
+	Email       string
+	IsAdmin     bool
+	IsActive    bool
+	Deactivated bool
+	CreatedAt   string
 }
 
 func (h *Handler) handleTeamPost(w http.ResponseWriter, r *http.Request) {
@@ -244,14 +236,13 @@ func buildUserViews(rows []sqlc.User) []teamUserView {
 	for i := range rows {
 		u := rows[i]
 		views = append(views, teamUserView{
-			ID:            u.ID,
-			Name:          u.Name,
-			Email:         u.Email,
-			OriginalEmail: u.OriginalEmail.String,
-			IsAdmin:       auth.IsAdmin(u.IsAdmin),
-			IsActive:      u.IsActive.Valid && u.IsActive.Int64 == 1,
-			Deactivated:   u.DeactivatedAt.Valid,
-			CreatedAt:     formatUserCreatedAt(u.CreatedAt),
+			ID:          u.ID,
+			Name:        u.Name,
+			Email:       u.Email,
+			IsAdmin:     auth.IsAdmin(u.IsAdmin),
+			IsActive:    u.IsActive.Valid && u.IsActive.Int64 == 1,
+			Deactivated: u.DeactivatedAt.Valid,
+			CreatedAt:   formatUserCreatedAt(u.CreatedAt),
 		})
 	}
 	return views
@@ -312,8 +303,11 @@ func ValidateTeamMemberInput(name, email string) error {
 	if len(email) > maxStringLength {
 		return errors.New("email is too long (max 255 characters)")
 	}
-	// Validate email format.
-	if _, err := mail.ParseAddress(email); err != nil {
+	// Validate email format. The rule is the storage layer's, so the
+	// form, the API and the CLI refuse the same addresses — and the
+	// form answers 400 for a bad one instead of letting the write
+	// fail later.
+	if err := database.ValidateEmailAddress(email); err != nil {
 		return errors.New("invalid email format")
 	}
 	// Security review finding #7: reject C0/C1 control characters

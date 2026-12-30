@@ -631,7 +631,7 @@ is an error ("unknown flag --port").
 ./support-rota team list
 ```
 
-`team add` refuses an address that is not an address: a typo wrote a member row nobody can receive on, and the person could never sign in. Every command except `serve` also refuses a database that is not there — the CLI's default path is relative, so a command run in the wrong folder used to create an empty database in that folder and work on that.
+`team add` refuses an address that is not an address: a typo wrote a member row nobody can receive on, and the person could never sign in. The address must be the bare address — `alice@example.com`, not `Alice <alice@example.com>` — because the sign-in looks the member up by the address. Every command except `serve` also refuses a database that is not there — the CLI's default path is relative, so a command run in the wrong folder used to create an empty database in that folder and work on that.
 
 ### Leave Management
 ```bash

@@ -165,7 +165,12 @@ func (s *Server) handleRequestWFH(ctx context.Context, input *CreateWFHInput) (*
 	// Enforce quota before creating the request.
 	hasQuota, quotaErr := s.wfhService.CheckQuota(ctx, memberID, input.Body.Date)
 	if quotaErr != nil {
-		if errors.Is(quotaErr, database.ErrWFHInvalidDate) || errors.Is(quotaErr, database.ErrWFHOnHoliday) {
+		// Every sentinel the shared table knows is a client error: the
+		// table carries the status and the wording. The old check
+		// named two of them by hand, and the weekend one — which the
+		// quota check returns for a Saturday — fell through to the
+		// branch below and answered 500.
+		if _, known := database.WFHErrorFor(quotaErr); known {
 			return nil, wfhDomainToHumaError(ctx, quotaErr)
 		}
 

@@ -31,6 +31,39 @@ func TestWFHAPI_RequestInvalidDate_Returns422(t *testing.T) {
 	assert.Equal(t, http.StatusUnprocessableEntity, resp.Code)
 }
 
+// TestWFHAPI_RequestOnAWeekend_Returns422 pins that a weekend request
+// is a client error, not a server fault.
+//
+// The quota check returns ErrWFHOnWeekend for a Saturday, and the
+// handler named two sentinels by hand: the weekend one fell through
+// to the generic branch and answered 500 — with the error tracker
+// reporting every Saturday request as a server bug.
+func TestWFHAPI_RequestOnAWeekend_Returns422(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	sessionToken, err := server.createTestSession(ctx)
+	require.NoError(t, err)
+
+	_, err = server.db.AddTeamMember(ctx, "Test User", "test@example.com", nil)
+	require.NoError(t, err)
+
+	// The next Saturday.
+	now := time.Now().UTC()
+	saturday := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	for saturday.Weekday() != time.Saturday {
+		saturday = saturday.AddDate(0, 0, 1)
+	}
+
+	api := humatest.Wrap(t, server.api)
+	resp := api.Post("/api/v1/wfh", map[string]string{"date": saturday.Format("2006-01-02")}, "Cookie: session_token="+sessionToken)
+
+	assert.Equal(t, http.StatusUnprocessableEntity, resp.Code)
+	assert.Contains(t, resp.Body.String(), "weekends",
+		"the answer must name the weekend, not a server fault")
+}
+
 func TestWFHAPI_GetByDateInvalidDate_Returns422(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()

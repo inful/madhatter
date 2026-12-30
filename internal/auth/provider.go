@@ -20,9 +20,6 @@ type Provider interface {
 
 	// GetUserInfo retrieves user information from the provider
 	GetUserInfo(ctx context.Context, token *oauth2.Token) (*UserInfo, error)
-
-	// GetOAuthConfig returns the OAuth2 configuration
-	GetOAuthConfig() *oauth2.Config
 }
 
 // UserInfo represents user information from an OAuth provider.

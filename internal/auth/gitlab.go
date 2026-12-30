@@ -121,11 +121,6 @@ func (p *GitLabProvider) GetUserInfo(ctx context.Context, token *oauth2.Token) (
 	}, nil
 }
 
-// GetOAuthConfig returns the OAuth2 configuration.
-func (p *GitLabProvider) GetOAuthConfig() *oauth2.Config {
-	return p.oauth
-}
-
 // checkGroupMembership verifies if a user is a member of the specified GitLab group.
 // The groupPath should be in the format "group" or "parent/subgroup".
 func (p *GitLabProvider) checkGroupMembership(ctx context.Context, client *http.Client, groupPath string) (bool, error) {

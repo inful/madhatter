@@ -20,9 +20,13 @@ type AuthConfig struct {
 }
 
 // SessionConfig represents session-related settings.
+//
+// The session secret is not here: the session manager reads
+// SESSION_SECRET itself (it has to, or a server without a secret
+// would start), and a field that nothing reads only suggests where
+// the secret comes from.
 type SessionConfig struct {
 	DurationHours int
-	SecretKey     string
 }
 
 // ProviderConfig represents OAuth provider configuration.
@@ -44,7 +48,6 @@ func LoadConfigFromEnv() *AuthConfig {
 		Providers: make(map[string]ProviderConfig),
 		Sessions: SessionConfig{
 			DurationHours: defaultSessionDuration,
-			SecretKey:     os.Getenv("SESSION_SECRET"),
 		},
 	}
 

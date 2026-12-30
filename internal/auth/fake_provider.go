@@ -129,20 +129,6 @@ func (f *FakeProvider) ListDevelopmentUsers(ctx context.Context) ([]DevelopmentL
 	return users, nil
 }
 
-// GetOAuthConfig returns the OAuth2 configuration.
-func (f *FakeProvider) GetOAuthConfig() *oauth2.Config {
-	return &oauth2.Config{
-		ClientID:     f.config.ClientID,
-		ClientSecret: f.config.ClientSecret,
-		RedirectURL:  f.config.RedirectURL,
-		Endpoint: oauth2.Endpoint{
-			AuthURL:  f.config.AuthURL,
-			TokenURL: f.config.TokenURL,
-		},
-		Scopes: strings.Split(f.config.Scope, " "),
-	}
-}
-
 // FakeCallbackHandler handles the fake OAuth callback flow.
 // This bypasses the real OAuth flow and creates a session directly.
 type FakeCallbackHandler struct {

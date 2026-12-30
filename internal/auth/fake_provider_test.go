@@ -103,30 +103,6 @@ func TestFakeProvider_GetUserInfo(t *testing.T) {
 	assert.Equal(t, "devuser", userInfo.Username)
 }
 
-// TestFakeProvider_GetOAuthConfig tests that the fake provider returns valid OAuth config.
-func TestFakeProvider_GetOAuthConfig(t *testing.T) {
-	config := ProviderConfig{
-		ClientID:     "test-client",
-		ClientSecret: "test-secret", // #nosec G101 -- test-only fake OAuth secret.
-		RedirectURL:  "http://localhost:8080/auth/callback",
-		AuthURL:      "/auth/fake/login",
-		TokenURL:     "/auth/fake/token",
-		UserInfoURL:  "/auth/fake/userinfo",
-		Scope:        "read:user",
-	}
-
-	provider := NewFakeProviderWithUserStore(config, nil, nil)
-	oauthConfig := provider.GetOAuthConfig()
-
-	assert.NotNil(t, oauthConfig)
-	assert.Equal(t, "test-client", oauthConfig.ClientID)
-	assert.Equal(t, "test-secret", oauthConfig.ClientSecret)
-	assert.Equal(t, "http://localhost:8080/auth/callback", oauthConfig.RedirectURL)
-	assert.Equal(t, "/auth/fake/login", oauthConfig.Endpoint.AuthURL)
-	assert.Equal(t, "/auth/fake/token", oauthConfig.Endpoint.TokenURL)
-	assert.Contains(t, oauthConfig.Scopes, "read:user")
-}
-
 // TestFakeCallbackHandler_HandleLogin tests the fake login flow.
 func TestFakeCallbackHandler_HandleLogin(t *testing.T) {
 	handler := NewFakeCallbackHandler()

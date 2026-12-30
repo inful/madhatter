@@ -345,7 +345,7 @@ func TestWorker_Run_DrainsOnEntryAndOnEveryTick(t *testing.T) {
 		synctest.Wait()
 		assert.Equal(t, 2, ch.Calls(), "the worker drains on every tick")
 
-		// Cancelling stops the loop.
+		// Canceling stops the loop.
 		cancel()
 		synctest.Wait()
 		select {

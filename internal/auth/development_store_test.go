@@ -65,7 +65,7 @@ func TestDevelopmentUserStore_ResolveDefaultUser_IsIdempotent(t *testing.T) {
 func TestDevelopmentUserStore_ListAndResolveAgree(t *testing.T) {
 	db := setupTestDB(t)
 	store := NewDevelopmentUserStore(db.GetQueries())
-	provider := NewFakeProviderWithUserStore(ProviderConfig{}, store.Resolve, store.List)
+	provider := NewFakeProviderWithUserStore(store.Resolve, store.List)
 	ctx := context.Background()
 
 	offered, err := provider.ListDevelopmentUsers(ctx)

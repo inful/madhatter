@@ -60,7 +60,7 @@ func TestAuthManager_HandleCallback_PendingSignUpSeesThePendingPage(t *testing.T
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 	counter := &countingNotifier{}
 	authManager.SetNotifier(counter)
-	authManager.RegisterProvider(NewFakeProviderWithUserStore(ProviderConfig{}, nil, nil))
+	authManager.RegisterProvider(NewFakeProviderWithUserStore(nil, nil))
 
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet,
 		"/auth/callback?code=test-code&state=test-state&provider=fake", nil)
@@ -122,7 +122,7 @@ func TestAuthManager_HandleCallback_DeactivatedAccountIsNotAwaitingApproval(t *t
 	authManager := NewAuthManager(providerFactory, userService, sessionManager)
 	counter := &countingNotifier{}
 	authManager.SetNotifier(counter)
-	authManager.RegisterProvider(NewFakeProviderWithUserStore(ProviderConfig{}, nil, nil))
+	authManager.RegisterProvider(NewFakeProviderWithUserStore(nil, nil))
 
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet,
 		"/auth/callback?code=test-code&state=test-state&provider=fake", nil)

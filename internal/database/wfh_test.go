@@ -585,7 +585,7 @@ func TestCreateWFHRequest_AWeekendIsNotAHoliday(t *testing.T) {
 	require.NoError(t, err)
 
 	// The checker the server installs: weekends are skipped days too.
-	db.SetHolidayChecker(func(t time.Time) bool { return dates.IsWeekend(t) })
+	db.SetHolidayChecker(dates.IsWeekend)
 	t.Cleanup(func() { db.SetHolidayChecker(nil) })
 
 	now := time.Now().UTC()

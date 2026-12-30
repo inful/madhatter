@@ -19,14 +19,14 @@ func TestAuthManager_BaseURLReadsTheForwardedHostOnlyFromATrustedProxy(t *testin
 	am := &AuthManager{}
 
 	// A client that reached the app directly. Its claim is ignored.
-	client := httptest.NewRequest(http.MethodGet, "http://app.internal/login", nil)
+	client := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://app.internal/login", nil)
 	client.RemoteAddr = "203.0.113.7:1234"
 	client.Header.Set("X-Forwarded-Host", "evil.example")
 	assert.Equal(t, "http://app.internal", am.baseURL(client),
 		"a forged forwarded host must not name the origin the reader is sent to")
 
 	// A proxy on the loopback: the deployment's own proxy.
-	proxy := httptest.NewRequest(http.MethodGet, "http://app.internal/login", nil)
+	proxy := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://app.internal/login", nil)
 	proxy.RemoteAddr = "127.0.0.1:1234"
 	proxy.Header.Set("X-Forwarded-Host", "rota.example.com")
 	assert.Equal(t, "http://rota.example.com", am.baseURL(proxy),

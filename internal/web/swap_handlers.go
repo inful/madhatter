@@ -400,6 +400,12 @@ const swapsWindowMonths = 12
 //
 // A bad ?from= is ignored rather than refused: the page still works,
 // it just shows the default window.
+//
+// The window is not clamped: ?from= moves it, and the older history
+// is the reason the parameter exists. The rows behind it are bounded
+// anyway — a swap row dies with the rota assignment it references,
+// and the assignments are pruned after the retention window — so
+// there is no history for an unbounded window to fetch.
 func swapsWindowStart(r *http.Request) string {
 	if raw := strings.TrimSpace(r.URL.Query().Get("from")); raw != "" {
 		if _, err := time.Parse("2006-01-02", raw); err == nil {

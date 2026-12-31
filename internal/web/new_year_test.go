@@ -11,7 +11,8 @@ import (
 // fires on 31 December and nowhere else.
 //
 // The window is the night itself, by the operator's choice — no
-// countdown before it, no run into the new year.
+// countdown before it and no run into the new year. The gate is the
+// shared seasonal one, the same the year's other markers use.
 func TestFireworksFor_TheWindowIsNewYearsEve(t *testing.T) {
 	cases := []struct {
 		name string
@@ -27,7 +28,7 @@ func TestFireworksFor_TheWindowIsNewYearsEve(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, fireworksFor(tc.day, true),
+			assert.Equal(t, tc.want, seasonalMarkerFor(tc.day, time.December, newYearEveDay, true),
 				"the show must fire on 31 December and nowhere else")
 		})
 	}
@@ -38,6 +39,6 @@ func TestFireworksFor_TheWindowIsNewYearsEve(t *testing.T) {
 // with one environment variable.
 func TestFireworksFor_TheOperatorSwitch(t *testing.T) {
 	eve := time.Date(2026, 12, 31, 20, 0, 0, 0, time.UTC)
-	assert.False(t, fireworksFor(eve, false),
+	assert.False(t, seasonalMarkerFor(eve, time.December, newYearEveDay, false),
 		"FIREWORKS_ENABLED=false must silence the show on New Year's Eve")
 }

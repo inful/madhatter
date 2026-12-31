@@ -477,16 +477,6 @@ func todayNoOneWFH(data map[string]any) bool {
 	return false
 }
 
-// autumnalEquinoxDay is the calendar day the dashboard treats as
-// the first day of autumn in the Northern Hemisphere. The exact
-// astronomical equinox drifts between September 22 and 23 year to
-// year; September 23 is the conventional "first day of autumn"
-// date in the user-facing calendar and is fixed here so the
-// effect is reproducible rather than ephemeris-driven. Users in
-// the Southern Hemisphere get the wrong season but the effect
-// still fires — a deliberate scope cut documented in the README.
-const autumnalEquinoxDay = 23
-
 // funEffectsFor resolves the trigger flags for the dashboard's
 // optional fun effects. Returns (confetti, snow, leaves) booleans
 // that drive the vendored canvas-confetti bundle:
@@ -621,7 +611,7 @@ func (h *Handler) loadTodayContext(now time.Time, data map[string]any) {
 	// apart from funEffectsFor because the other four gates read the
 	// day's context — the team, the business day, the birthday — and
 	// this one reads none.
-	data["FunEffectsFireworks"] = fireworksFor(now, h.fireworksEnabled)
+	data["FunEffectsFireworks"] = seasonalMarkerFor(now, time.December, newYearEveDay, h.fireworksEnabled)
 
 	if isHoliday && h.holidayLookup != nil {
 		if name, ok := h.holidayLookup.GetHoliday(now.Format("2006-01-02")); ok {

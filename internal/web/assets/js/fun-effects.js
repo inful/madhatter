@@ -38,13 +38,14 @@
         var wantSnow = cfg.getAttribute('data-snow') === 'true';
         var wantLeaves = cfg.getAttribute('data-leaves') === 'true';
         var wantBirthday = cfg.getAttribute('data-birthday-confetti') === 'true';
+        var wantFireworks = cfg.getAttribute('data-fireworks') === 'true';
 
         if (typeof window.confetti !== 'function') {
             // The vendored bundle failed to load (offline deploy,
             // blocked by an upstream CSP mistake, etc.). Fail
             // closed: the dashboard still renders, just without
             // the celebration. Logged so an operator notices.
-            if (wantConfetti || wantSnow || wantLeaves || wantBirthday) {
+            if (wantConfetti || wantSnow || wantLeaves || wantBirthday || wantFireworks) {
                 console.warn('fun-effects: canvas-confetti global not available; effects skipped');
             }
             return;
@@ -61,6 +62,9 @@
         }
         if (wantBirthday) {
             fireBirthdayBurst();
+        }
+        if (wantFireworks && !prefersReducedMotion()) {
+            fireNewYearFireworks();
         }
     }
 
@@ -232,6 +236,43 @@
                 origin: { x: 1, y: 0.65 }
             }));
         }, 250);
+    }
+
+    // The New Year's Eve fireworks: a burst every FIREWORK_INTERVAL_MS
+    // for FIREWORK_SHOW_MS, each from a random point in the upper half
+    // of the viewport. The colours are New Year's Eve — gold, red,
+    // green, blue, white — and not the birthday's pink and gold, so a
+    // user watching both can tell them apart.
+    //
+    // The show is a loop rather than a fixed schedule like the
+    // birthday burst: a fireworks display is a run of bangs, not five
+    // waves. The loop stops after FIREWORK_SHOW_MS, so a tab left
+    // open over the night does not keep bursting.
+    var FIREWORK_INTERVAL_MS = 400;
+    var FIREWORK_SHOW_MS = 8000;
+
+    function fireNewYearFireworks() {
+        var animationEnd = Date.now() + FIREWORK_SHOW_MS;
+        var colors = ['#ffd166', '#ef476f', '#06d6a0', '#118ab2', '#ffffff'];
+
+        function burst() {
+            window.confetti({
+                particleCount: 40,
+                startVelocity: 30,
+                spread: 360,
+                ticks: 60,
+                scalar: 0.8,
+                colors: colors,
+                origin: { x: Math.random(), y: Math.random() * 0.5 }
+            });
+        }
+
+        (function frame() {
+            burst();
+            if (Date.now() < animationEnd) {
+                setTimeout(frame, FIREWORK_INTERVAL_MS);
+            }
+        }());
     }
 
     // startDecemberSnow fires the upstream snow() recipe — a single

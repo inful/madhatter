@@ -120,8 +120,13 @@ data-fireworks="{{if .FunEffectsFireworks}}true{{else}}false{{end}}"
   distracting sets `FIREWORKS_ENABLED=false` — the same escape hatch every other effect
   has.
 - The app's day is the UTC day, so the show is off from 00:00 UTC on 1 January. In a
-  UTC+2 deployment that is 02:00 local on New Year's Day; the show still covers the
-  whole of New Year's Eve local time, which is the night people mean.
+  deployment east of UTC (Europe/Oslo) that is 02:00 local on New Year's Day, so the
+  whole of New Year's *Eve* local time is covered — the night people mean. A deployment
+  **west** of UTC sees it the other way round: the UTC day 31 December runs from 19:00
+  local on the 31st to 19:00 local on the 1st, so a user opening the dashboard in the
+  evening of New Year's Eve sees nothing and one opening it in the morning of the 1st
+  does. That is the app's UTC-day rule working as designed, not a bug in the window —
+  but the show does not follow the local night everywhere.
 - The effect reaches the dashboard only. Someone who wants the whole app to sparkle on
   New Year's Eve would want the Christmas theme's shape instead — that is a separate
   request, and it is not what this builds.

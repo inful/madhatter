@@ -263,7 +263,14 @@
                 ticks: 60,
                 scalar: 0.8,
                 colors: colors,
-                origin: { x: Math.random(), y: Math.random() * 0.5 }
+                origin: { x: Math.random(), y: Math.random() * 0.5 },
+                // The library's own escape hatch, like the two
+                // sibling bursts carry: the show is a run of
+                // individual confetti() calls, which is exactly what
+                // this option covers. The call site checks the OS
+                // preference too, but that guard is one line — this
+                // one travels with the recipe.
+                disableForReducedMotion: true
             });
         }
 

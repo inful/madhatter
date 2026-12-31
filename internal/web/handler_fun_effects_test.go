@@ -86,6 +86,29 @@ func TestNewHandler_LeavesEnabledFalseExplicit(t *testing.T) {
 	assert.False(t, h.leavesEnabled, "LEAVES_ENABLED=false must reach h.leavesEnabled")
 }
 
+// TestNewHandler_FireworksEnabledDefaultsTrue pins the fireworks
+// default: FIREWORKS_ENABLED unset leaves the flag true so New Year's
+// Eve fires the show as the operator asked for.
+func TestNewHandler_FireworksEnabledDefaultsTrue(t *testing.T) {
+	t.Setenv("FIREWORKS_ENABLED", "")
+
+	h, err := NewHandler(nil, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
+	require.NoError(t, err)
+	assert.True(t, h.fireworksEnabled, "FIREWORKS_ENABLED unset must default to true")
+}
+
+// TestNewHandler_FireworksEnabledFalseExplicit pins the
+// FIREWORKS_ENABLED=false opt-out: the show is one night a year, and
+// an operator who finds it distracting must have a single flag to
+// disable it without touching the other effects.
+func TestNewHandler_FireworksEnabledFalseExplicit(t *testing.T) {
+	t.Setenv("FIREWORKS_ENABLED", "false")
+
+	h, err := NewHandler(nil, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
+	require.NoError(t, err)
+	assert.False(t, h.fireworksEnabled, "FIREWORKS_ENABLED=false must reach h.fireworksEnabled")
+}
+
 // TestNewHandler_FunEffectsGatesIndependent pins that the three
 // flags are wired independently: setting CONFETTI_ENABLED=false
 // must not affect h.snowEnabled or h.leavesEnabled, and vice

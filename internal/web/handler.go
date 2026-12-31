@@ -75,16 +75,18 @@ type Handler struct {
 
 	// Fun-effects toggles. Resolved once at construction from the
 	// CONFETTI_ENABLED / SNOW_ENABLED / LEAVES_ENABLED /
-	// BIRTHDAY_CONFETTI_ENABLED env vars (default true) so a
-	// per-request read isn't needed. The dashboard template renders
-	// these into the FunEffectsConfetti / FunEffectsSnow /
-	// FunEffectsLeaves / FunEffectsBirthday data map values, which
-	// the dashboard_scripts block turns into a hidden <div>
+	// BIRTHDAY_CONFETTI_ENABLED / FIREWORKS_ENABLED env vars (default
+	// true) so a per-request read isn't needed. The dashboard
+	// template renders these into the FunEffectsConfetti /
+	// FunEffectsSnow / FunEffectsLeaves / FunEffectsBirthday /
+	// FunEffectsFireworks data map values, which the
+	// dashboard_scripts block turns into a hidden <div>
 	// attribute that fun-effects.js reads.
 	confettiEnabled         bool
 	snowEnabled             bool
 	leavesEnabled           bool
 	birthdayConfettiEnabled bool
+	fireworksEnabled        bool
 
 	// leavePlanningMonths is how far ahead leave may be proposed.
 	// Resolved at construction from LEAVE_PLANNING_MONTHS; zero
@@ -363,6 +365,7 @@ func NewHandler(db *database.DB, authManager *auth.AuthManager, authMiddleware *
 		snowEnabled:             envutil.Bool("SNOW_ENABLED", true),
 		leavesEnabled:           envutil.Bool("LEAVES_ENABLED", true),
 		birthdayConfettiEnabled: envutil.Bool("BIRTHDAY_CONFETTI_ENABLED", true),
+		fireworksEnabled:        envutil.Bool("FIREWORKS_ENABLED", true),
 	}
 
 	// The rota engine's cover event goes to the handler's notifier.

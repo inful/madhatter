@@ -1,8 +1,10 @@
 // Fun effects for the dashboard — celebratory confetti when the
 // entire team is on-site, gently falling snow through the
-// month of December, autumnal-equinox falling leaves, and a
+// month of December, autumnal-equinox falling leaves, a
 // dedicated birthday blast on the day a member has a birthday
-// (#60 follow-up). The trigger flags are rendered into a
+// (#60 follow-up), New Year's Eve fireworks, and the year's
+// turning points: the vernal equinox, the summer solstice and
+// the winter solstice. The trigger flags are rendered into a
 // hidden <div id="fun-effects-config"> by the dashboard
 // template; this file reads them once on DOMContentLoaded and
 // fires the configured effect exactly once per page load.
@@ -39,13 +41,17 @@
         var wantLeaves = cfg.getAttribute('data-leaves') === 'true';
         var wantBirthday = cfg.getAttribute('data-birthday-confetti') === 'true';
         var wantFireworks = cfg.getAttribute('data-fireworks') === 'true';
+        var wantVernalEquinox = cfg.getAttribute('data-vernal-equinox') === 'true';
+        var wantSummerSolstice = cfg.getAttribute('data-summer-solstice') === 'true';
+        var wantWinterSolstice = cfg.getAttribute('data-winter-solstice') === 'true';
 
         if (typeof window.confetti !== 'function') {
             // The vendored bundle failed to load (offline deploy,
             // blocked by an upstream CSP mistake, etc.). Fail
             // closed: the dashboard still renders, just without
             // the celebration. Logged so an operator notices.
-            if (wantConfetti || wantSnow || wantLeaves || wantBirthday || wantFireworks) {
+            if (wantConfetti || wantSnow || wantLeaves || wantBirthday || wantFireworks ||
+                wantVernalEquinox || wantSummerSolstice || wantWinterSolstice) {
                 console.warn('fun-effects: canvas-confetti global not available; effects skipped');
             }
             return;
@@ -65,6 +71,15 @@
         }
         if (wantFireworks && !prefersReducedMotion()) {
             fireNewYearFireworks();
+        }
+        if (wantVernalEquinox && !prefersReducedMotion()) {
+            startVernalEquinox();
+        }
+        if (wantSummerSolstice && !prefersReducedMotion()) {
+            startSummerSolstice();
+        }
+        if (wantWinterSolstice && !prefersReducedMotion()) {
+            startWinterSolstice();
         }
     }
 
@@ -396,6 +411,141 @@
                 requestAnimationFrame(frame);
             }
         }());
+    }
+
+    // The seasonal markers: the year's turning points. Each is a
+    // storm of emoji particles — one per animation frame, a random
+    // shape from the set, and a gravity that decides whether they
+    // fall or rise.
+    //
+    // The vernal equinox and the summer solstice RISE: the library
+    // takes a negative gravity and the particles start at the bottom
+    // of the page, so the year turns up. The winter solstice falls,
+    // like the leaves and the snow.
+    //
+    // The autumnal equinox keeps its own recipe: it is a working
+    // feature and nothing pins its parameters, so folding it in here
+    // would be an unmeasured change.
+    //
+    // The storms run for twenty seconds — long enough to read as a
+    // seasonal moment, short enough not to fight the December snow
+    // storm, which runs for forty-five and shares the night of the
+    // winter solstice.
+    var SEASONAL_STORM_MS = 20000;
+
+    // bakeEmojiShapes rasterises the emoji into confetti shapes once,
+    // so the storm can pick from them per frame. A shape whose emoji
+    // font is missing is dropped (safeShapeFromText), so the storm
+    // still runs with whatever survived.
+    function bakeEmojiShapes(texts, scalar) {
+        var shapes = [];
+        texts.forEach(function (text) {
+            var shape = safeShapeFromText({ text: text, scalar: scalar });
+            if (shape) {
+                shapes.push(shape);
+            }
+        });
+        return shapes;
+    }
+
+    // stormEmojiParticles fires a storm of emoji particles: one per
+    // animation frame, a random shape from the set, and a gravity
+    // that decides whether they fall or rise.
+    //
+    // The three seasonal markers share it, so the recipes differ only
+    // in their shapes, their colours and the direction they travel.
+    // The plain circle and square shapes carry the colour palette;
+    // the emoji keep their own colours, the way the emoji renders
+    // them.
+    function stormEmojiParticles(shapes, colors, opts) {
+        var duration = opts.durationMs;
+        var animationEnd = Date.now() + duration;
+
+        function randomInRange(min, max) {
+            return Math.random() * (max - min) + min;
+        }
+
+        function pickShape() {
+            return shapes[Math.floor(Math.random() * shapes.length)];
+        }
+
+        function pickColor() {
+            return colors[Math.floor(Math.random() * colors.length)];
+        }
+
+        (function frame() {
+            var timeLeft = animationEnd - Date.now();
+            var ticks = Math.max(200, 500 * (timeLeft / duration));
+
+            window.confetti({
+                particleCount: 1,
+                startVelocity: 0,
+                ticks: ticks,
+                origin: {
+                    x: Math.random(),
+                    // The rising storms start at the bottom of the
+                    // page; the falling one above the viewport, so it
+                    // falls through rather than appearing mid-air.
+                    y: opts.originY
+                },
+                shapes: [pickShape()],
+                // One colour per particle: the library takes the first
+                // entry of the array, and a storm is one particle per
+                // frame, so the palette is sampled here.
+                colors: [pickColor()],
+                gravity: randomInRange(opts.gravity[0], opts.gravity[1]),
+                scalar: randomInRange(0.7, 1.3),
+                drift: randomInRange(opts.drift[0], opts.drift[1]),
+                // The library's own escape hatch. Every particle is an
+                // individual confetti() call, so the option covers the
+                // whole storm; the call site checks the OS preference
+                // too, but that guard is one line — this one travels
+                // with the recipe.
+                disableForReducedMotion: true
+            });
+
+            if (timeLeft > 0) {
+                requestAnimationFrame(frame);
+            }
+        }());
+    }
+
+    // startVernalEquinox — the year turning up. Green shoots and a
+    // blossom rise from the bottom of the page: the opposite motion
+    // to the leaves and the snow, which is the point.
+    function startVernalEquinox() {
+        var shapes = ['circle', 'square'].concat(bakeEmojiShapes(['🌷', '🌱', '🌿'], 1.6));
+        stormEmojiParticles(shapes, ['#86efac', '#4ade80', '#22c55e', '#15803d', '#f9a8d4'], {
+            durationMs: SEASONAL_STORM_MS,
+            gravity: [-0.6, -0.3],
+            drift: [-0.4, 0.4],
+            originY: 0.9
+        });
+    }
+
+    // startSummerSolstice — the longest day. The sun and its rays
+    // rise from the bottom of the page in gold and amber.
+    function startSummerSolstice() {
+        var shapes = ['circle', 'square'].concat(bakeEmojiShapes(['☀️', '🌞'], 1.6));
+        stormEmojiParticles(shapes, ['#fbbf24', '#f59e0b', '#fcd34d', '#fde68a', '#fff7ed'], {
+            durationMs: SEASONAL_STORM_MS,
+            gravity: [-0.6, -0.3],
+            drift: [-0.3, 0.3],
+            originY: 0.9
+        });
+    }
+
+    // startWinterSolstice — the shortest day. Snowflakes fall through
+    // the page in pale blue and silver: like the leaves, but slower
+    // and lighter, and with a snowman in the mix.
+    function startWinterSolstice() {
+        var shapes = ['circle', 'square'].concat(bakeEmojiShapes(['❄️', '⛄'], 1.6));
+        stormEmojiParticles(shapes, ['#e0f2fe', '#bae6fd', '#7dd3fc', '#cbd5e1', '#ffffff'], {
+            durationMs: SEASONAL_STORM_MS,
+            gravity: [0.4, 0.7],
+            drift: [-0.5, 0.5],
+            originY: -0.1
+        });
     }
 
     // prefersReducedMotion reports whether the OS-level

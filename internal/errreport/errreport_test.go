@@ -143,6 +143,42 @@ func TestMiddleware_SuccessIsNotReported(t *testing.T) {
 	assert.Empty(t, tracker.Received(), "a successful request must not be reported")
 }
 
+// TestMiddleware_SkipReport_KeepsAnExpectedFailureOutOfTheTracker
+// pins the exemption, in both directions against the same tracker: a
+// 5xx is reported when nothing asked otherwise, and the same 5xx is
+// silent when the handler marked it as expected.
+//
+// The readiness probe is the caller: it answers 503 while the
+// database is unreachable, and one event per probe tick would bury
+// the failures that matter.
+func TestMiddleware_SkipReport_KeepsAnExpectedFailureOutOfTheTracker(t *testing.T) {
+	tracker, dsn := testutil.NewFakeTracker(t)
+	initReporting(t, dsn)
+
+	plain := Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+
+	recorder := httptest.NewRecorder()
+	plain.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/readyz", nil))
+
+	assert.Equal(t, http.StatusServiceUnavailable, recorder.Code)
+	tracker.Flush()
+	require.NotEmpty(t, tracker.Received(), "a 5xx must be reported without the exemption")
+
+	marked := Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		SkipReport(r.Context())
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+
+	recorder = httptest.NewRecorder()
+	marked.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/readyz", nil))
+
+	assert.Equal(t, http.StatusServiceUnavailable, recorder.Code)
+	tracker.Flush()
+	assert.Len(t, tracker.Received(), 1, "an expected failure must not be reported")
+}
+
 // TestMiddleware_DisabledReportingIsInert pins that with reporting
 // off the middleware still does its other job — turning a panic
 // into a 500 — but sends nothing anywhere.

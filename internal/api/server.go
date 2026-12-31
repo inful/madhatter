@@ -230,6 +230,11 @@ func NewServer(db *database.DB, development bool) (*Server, error) {
 	// limit exists to bound could be done twice as fast.
 	s.feedLimiter = ratelimit.New(apiFeedRateBurst, apiFeedRatePerSecond)
 
+	// The orchestrator's probes. They are registered on the app's own
+	// router, above the web UI's mount below, so the web router's
+	// catch-all route cannot swallow them.
+	s.registerHealthRoutes()
+
 	// Register all operations
 	s.registerOperations(development)
 	if err := s.registerWebRoutes(development); err != nil {

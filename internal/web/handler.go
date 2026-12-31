@@ -81,12 +81,21 @@ type Handler struct {
 	// FunEffectsSnow / FunEffectsLeaves / FunEffectsBirthday /
 	// FunEffectsFireworks data map values, which the
 	// dashboard_scripts block turns into a hidden <div>
-	// attribute that fun-effects.js reads.
+	// attribute that fun-effects.js reads. The three seasonal
+	// markers below follow the same rule.
 	confettiEnabled         bool
 	snowEnabled             bool
 	leavesEnabled           bool
 	birthdayConfettiEnabled bool
 	fireworksEnabled        bool
+
+	// The three calendar-only seasonal markers: the vernal equinox,
+	// the summer solstice and the winter solstice. Same house rule as
+	// the switches above — one env var per effect, default on, read
+	// once at construction.
+	vernalEquinoxEnabled  bool
+	summerSolsticeEnabled bool
+	winterSolsticeEnabled bool
 
 	// leavePlanningMonths is how far ahead leave may be proposed.
 	// Resolved at construction from LEAVE_PLANNING_MONTHS; zero
@@ -366,6 +375,9 @@ func NewHandler(db *database.DB, authManager *auth.AuthManager, authMiddleware *
 		leavesEnabled:           envutil.Bool("LEAVES_ENABLED", true),
 		birthdayConfettiEnabled: envutil.Bool("BIRTHDAY_CONFETTI_ENABLED", true),
 		fireworksEnabled:        envutil.Bool("FIREWORKS_ENABLED", true),
+		vernalEquinoxEnabled:    envutil.Bool("VERNAL_EQUINOX_ENABLED", true),
+		summerSolsticeEnabled:   envutil.Bool("SUMMER_SOLSTICE_ENABLED", true),
+		winterSolsticeEnabled:   envutil.Bool("WINTER_SOLSTICE_ENABLED", true),
 	}
 
 	// The rota engine's cover event goes to the handler's notifier.

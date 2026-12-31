@@ -176,3 +176,40 @@ func TestNewHandler_FunEffectsGatesIndependent(t *testing.T) {
 		assert.False(t, h.leavesEnabled)
 	})
 }
+
+// TestNewHandler_SeasonalMarkerSwitches pins the three seasonal
+// markers' switches: each defaults on, and each reaches its own field
+// when it is set to false.
+//
+// The markers are independent of each other and of the older gates —
+// an operator who silences the winter solstice keeps the December
+// snow, the leaves and the fireworks.
+func TestNewHandler_SeasonalMarkerSwitches(t *testing.T) {
+	cases := []struct {
+		name  string
+		env   string
+		field func(*Handler) bool
+	}{
+		{"VernalEquinox", "VERNAL_EQUINOX_ENABLED", func(h *Handler) bool { return h.vernalEquinoxEnabled }},
+		{"SummerSolstice", "SUMMER_SOLSTICE_ENABLED", func(h *Handler) bool { return h.summerSolsticeEnabled }},
+		{"WinterSolstice", "WINTER_SOLSTICE_ENABLED", func(h *Handler) bool { return h.winterSolsticeEnabled }},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name+"DefaultsTrue", func(t *testing.T) {
+			t.Setenv(tc.env, "")
+
+			h, err := NewHandler(nil, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
+			require.NoError(t, err)
+			assert.True(t, tc.field(h), tc.env+" unset must default to true")
+		})
+
+		t.Run(tc.name+"FalseExplicit", func(t *testing.T) {
+			t.Setenv(tc.env, "false")
+
+			h, err := NewHandler(nil, &auth.AuthManager{}, &auth.Middleware{}, false, nil)
+			require.NoError(t, err)
+			assert.False(t, tc.field(h), tc.env+"=false must reach the handler")
+		})
+	}
+}

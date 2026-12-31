@@ -228,6 +228,16 @@ func (db *DB) Close() error {
 	return db.db.Close()
 }
 
+// Ping checks that the database is reachable.
+//
+// It is what the readiness probe asks: the answer says the file is
+// there and the connection works. It does not check the schema — the
+// server migrates the schema before it starts listening, so a server
+// that answers is a server with the schema it was built for.
+func (db *DB) Ping(ctx context.Context) error {
+	return db.db.PingContext(ctx)
+}
+
 // GetQueries returns the underlying sqlc.Queries instance.
 // This is needed for auth components that require direct SQLC access.
 func (db *DB) GetQueries() *sqlc.Queries {

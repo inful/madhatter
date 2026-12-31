@@ -214,6 +214,24 @@ func Capture(ctx context.Context, err error) {
 	report(ctx, err, flag)
 }
 
+// SkipReport marks the request's response as an expected failure, so
+// the middleware does not report it.
+//
+// A readiness probe that answers 503 because the database is
+// unreachable is the probe working, not an incident. Without this, the
+// tracker would get one event per probe tick — thirty a minute — for
+// as long as the database was down, and the failures that matter
+// would be buried under them.
+//
+// The exemption covers the status check only. A panic is still
+// reported: it is a bug, not an expected answer.
+func SkipReport(ctx context.Context) {
+	flag, _ := ctx.Value(flagKey{}).(*reportFlag)
+	if flag != nil {
+		flag.reported.Store(true)
+	}
+}
+
 // ReportPanic reports a panic and re-panics, so a worker still takes
 // the process down — the crash is the louder failure — but the tracker
 // also sees it. Use it as the first defer in a worker goroutine.

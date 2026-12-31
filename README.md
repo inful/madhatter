@@ -976,6 +976,53 @@ the binary.
 docker build -t madhatter:local .
 ```
 
+### Kubernetes
+
+The image is the one the release pipeline builds, and the server is
+its entry point, so the container needs no command. Two probe endpoints
+are served on the app's own port, for the orchestrator's liveness and
+readiness probes:
+
+| Endpoint | Answers | Checks |
+|---|---|---|
+| `GET /healthz` | `200 ok` | nothing — the process answered |
+| `GET /readyz` | `200 ready` / `503 not ready` | the database answers |
+
+The liveness probe deliberately does not touch the database: a broken
+database is not fixed by restarting the pod (the database is a file on
+a volume), so a liveness probe that failed on it would restart a pod
+in a loop. The readiness probe is where the database check belongs.
+
+```yaml
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: 8080
+  initialDelaySeconds: 5
+  periodSeconds: 10
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: 8080
+  initialDelaySeconds: 2
+  periodSeconds: 5
+```
+
+Neither endpoint needs a session or a token — the probes are the one
+caller that has no credentials. A failing readiness probe answers
+`not ready` and nothing more: the reason is in the pod's log, not in
+the response, because the endpoint is as public as the web UI.
+
+The database lives on a volume. `DATABASE_PATH` points at the file,
+and the file has to exist before the container starts — the app
+refuses to create an empty database at a named path — and it has to be
+writable by the container's unprivileged user (uid 100, gid 101 in the
+published image).
+
+One replica, one writer: the running server holds a `<db>.lock` file
+next to the database, so a second pod on the same volume cannot serve
+the same rota.
+
 ### Systemd Service
 ```ini
 [Unit]

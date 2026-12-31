@@ -537,6 +537,10 @@ const autumnalEquinoxDay = 23
 // JS-effect site, not here — the data map only carries the
 // intent; the vendored canvas-confetti and our snow/leaves
 // storms opt out at runtime.
+//
+// The fifth effect, the New Year's Eve fireworks, is not here:
+// its gate reads no day context at all (the operator switch and
+// the date), so it is computed apart — see fireworksFor.
 func funEffectsFor(
 	now time.Time,
 	fullTeamOnSite, isBusinessDay, birthdayToday bool,
@@ -611,6 +615,13 @@ func (h *Handler) loadTodayContext(now time.Time, data map[string]any) {
 	data["FunEffectsSnow"] = snow
 	data["FunEffectsLeaves"] = leaves
 	data["FunEffectsBirthday"] = birthday
+
+	// The New Year's Eve fireworks are a pure calendar window: the
+	// operator gate and the date, and nothing else. They are computed
+	// apart from funEffectsFor because the other four gates read the
+	// day's context — the team, the business day, the birthday — and
+	// this one reads none.
+	data["FunEffectsFireworks"] = fireworksFor(now, h.fireworksEnabled)
 
 	if isHoliday && h.holidayLookup != nil {
 		if name, ok := h.holidayLookup.GetHoliday(now.Format("2006-01-02")); ok {

@@ -30,9 +30,15 @@ func TestGetPendingForSettlement_SkipsDaysThatHavePassed(t *testing.T) {
 	memberID, err := db.AddTeamMember(ctx, "Alice", "alice@example.com", nil)
 	require.NoError(t, err)
 
-	past := testutil.NextBusinessDay(time.Now().UTC()).AddDate(0, 0, -7)
+	// The future day has to be a business day on every day of the
+	// week: the data layer refuses a weekend request, so a date that
+	// landed on one made the request below fail instead of the
+	// settlement being tested. Two days on from the next business day
+	// lands on a weekend on Thursdays and Fridays.
+	today := testutil.NextBusinessDay(time.Now().UTC())
+	past := today.AddDate(0, 0, -7)
 	pastDate := past.Format("2006-01-02")
-	future := testutil.NextBusinessDay(time.Now().UTC()).AddDate(0, 0, 2)
+	future := testutil.NextBusinessDays(today, 3)[2]
 	futureDate := future.Format("2006-01-02")
 
 	// The row for the past day is created for a future day and then

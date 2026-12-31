@@ -52,6 +52,13 @@ func TestAddTeamMember_RejectsAnAddressThatIsNotOne(t *testing.T) {
 	require.Error(t, err, "an address that is not an address must be refused")
 	assert.Contains(t, err.Error(), "not an email address")
 
+	// An address with a display name in it: net/mail parses the
+	// address out of it, but the row would store the whole string —
+	// and the sign-in looks the member up by the bare address.
+	_, err = db.AddTeamMember(ctx, "Bob", "Bob <bob@example.com>", nil)
+	require.Error(t, err, "an address with a name in it must be refused")
+	assert.Contains(t, err.Error(), "plain email address")
+
 	// The ordinary addresses still go in.
 	id, err := db.AddTeamMember(ctx, "Carol Smith", "carol@example.com", nil)
 	require.NoError(t, err)

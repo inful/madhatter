@@ -606,12 +606,16 @@ func (h *Handler) loadTodayContext(now time.Time, data map[string]any) {
 	data["FunEffectsLeaves"] = leaves
 	data["FunEffectsBirthday"] = birthday
 
-	// The New Year's Eve fireworks are a pure calendar window: the
+	// The calendar-only effects: the New Year's Eve fireworks and the
+	// three seasonal markers. Each is a pure calendar window — the
 	// operator gate and the date, and nothing else. They are computed
 	// apart from funEffectsFor because the other four gates read the
 	// day's context — the team, the business day, the birthday — and
-	// this one reads none.
+	// these read none.
 	data["FunEffectsFireworks"] = seasonalMarkerFor(now, time.December, newYearEveDay, h.fireworksEnabled)
+	data["FunEffectsVernalEquinox"] = seasonalMarkerFor(now, time.March, vernalEquinoxDay, h.vernalEquinoxEnabled)
+	data["FunEffectsSummerSolstice"] = seasonalMarkerFor(now, time.June, summerSolsticeDay, h.summerSolsticeEnabled)
+	data["FunEffectsWinterSolstice"] = seasonalMarkerFor(now, time.December, winterSolsticeDay, h.winterSolsticeEnabled)
 
 	if isHoliday && h.holidayLookup != nil {
 		if name, ok := h.holidayLookup.GetHoliday(now.Format("2006-01-02")); ok {

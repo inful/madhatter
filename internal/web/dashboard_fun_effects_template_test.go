@@ -10,13 +10,27 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// renderDashboardForFunEffects executes the dashboard template
-// with a minimal data map that includes only the fields the
-// fun-effects config div reads. The other dashboard sections
-// gracefully degrade to "no data" when their inputs are missing,
-// which is exactly what we want for an isolated test of the
-// fun-effects plumbing.
-func renderDashboardForFunEffects(t *testing.T, funEffectsConfetti, funEffectsSnow, funEffectsLeaves, funEffectsBirthday, funEffectsFireworks bool) string {
+// funEffectsFlags are the dashboard's fun-effects data-map keys — the
+// flags the hidden config div renders as data-* attributes.
+var funEffectsFlags = []string{
+	"FunEffectsConfetti",
+	"FunEffectsSnow",
+	"FunEffectsLeaves",
+	"FunEffectsBirthday",
+	"FunEffectsFireworks",
+	"FunEffectsVernalEquinox",
+	"FunEffectsSummerSolstice",
+	"FunEffectsWinterSolstice",
+}
+
+// renderDashboardForFunEffects executes the dashboard template with
+// the fun-effects flags set from the map: a key that is present and
+// true renders "true", every other flag renders "false".
+//
+// The other dashboard sections gracefully degrade to "no data" when
+// their inputs are missing, which is exactly what we want for an
+// isolated test of the fun-effects plumbing.
+func renderDashboardForFunEffects(t *testing.T, flags map[string]bool) string {
 	t.Helper()
 
 	mockDB := &database.DB{}
@@ -24,14 +38,12 @@ func renderDashboardForFunEffects(t *testing.T, funEffectsConfetti, funEffectsSn
 	require.NoError(t, err)
 
 	data := map[string]any{
-		"User":                map[string]any{"Email": "alice@example.com", "Name": "Alice"},
-		"IsAdmin":             false,
-		"Template":            "dashboard",
-		"FunEffectsConfetti":  funEffectsConfetti,
-		"FunEffectsSnow":      funEffectsSnow,
-		"FunEffectsLeaves":    funEffectsLeaves,
-		"FunEffectsBirthday":  funEffectsBirthday,
-		"FunEffectsFireworks": funEffectsFireworks,
+		"User":     map[string]any{"Email": "alice@example.com", "Name": "Alice"},
+		"IsAdmin":  false,
+		"Template": "dashboard",
+	}
+	for _, key := range funEffectsFlags {
+		data[key] = flags[key]
 	}
 
 	w := httptest.NewRecorder()
@@ -51,7 +63,11 @@ func renderDashboardForFunEffects(t *testing.T, funEffectsConfetti, funEffectsSn
 // This is the contract fun-effects.js reads at runtime; if any
 // of these go missing, the effect silently no-ops in the browser.
 func TestDashboard_FunEffects_ConfigDivAndScripts(t *testing.T) {
-	body := renderDashboardForFunEffects(t, true, true, true, false, false)
+	body := renderDashboardForFunEffects(t, map[string]bool{
+		"FunEffectsConfetti": true,
+		"FunEffectsSnow":     true,
+		"FunEffectsLeaves":   true,
+	})
 
 	assert.Contains(t, body, `src="/static/js/canvas-confetti.browser.min.js"`,
 		"the vendored canvas-confetti bundle must be loaded on the dashboard when fun effects are enabled")
@@ -74,7 +90,7 @@ func TestDashboard_FunEffects_ConfigDivAndScripts(t *testing.T) {
 // not script-loading-driven — saves a round-trip and keeps the
 // CSP simple.
 func TestDashboard_FunEffects_FalseFlagsRenderFalse(t *testing.T) {
-	body := renderDashboardForFunEffects(t, false, false, false, false, false)
+	body := renderDashboardForFunEffects(t, map[string]bool{})
 
 	assert.Contains(t, body, `data-confetti="false"`,
 		"data-confetti must be false when FunEffectsConfetti=false")
@@ -99,7 +115,7 @@ func TestDashboard_FunEffects_FalseFlagsRenderFalse(t *testing.T) {
 // not December and not the equinox, so only data-confetti is
 // true. The other attributes stay false.
 func TestDashboard_FunEffects_OnlyConfettiTrue(t *testing.T) {
-	body := renderDashboardForFunEffects(t, true, false, false, false, false)
+	body := renderDashboardForFunEffects(t, map[string]bool{"FunEffectsConfetti": true})
 
 	assert.Contains(t, body, `data-confetti="true"`)
 	assert.Contains(t, body, `data-snow="false"`)
@@ -111,7 +127,7 @@ func TestDashboard_FunEffects_OnlyConfettiTrue(t *testing.T) {
 // data-snow is true. fun-effects.js will run the snow storm but
 // skip the confetti burst.
 func TestDashboard_FunEffects_OnlySnowTrue(t *testing.T) {
-	body := renderDashboardForFunEffects(t, false, true, false, false, false)
+	body := renderDashboardForFunEffects(t, map[string]bool{"FunEffectsSnow": true})
 
 	assert.Contains(t, body, `data-confetti="false"`)
 	assert.Contains(t, body, `data-snow="true"`)
@@ -123,7 +139,7 @@ func TestDashboard_FunEffects_OnlySnowTrue(t *testing.T) {
 // gates aren't all true (the test renders only one flag at a
 // time). The leaves attribute is the one under test.
 func TestDashboard_FunEffects_OnlyLeavesTrue(t *testing.T) {
-	body := renderDashboardForFunEffects(t, false, false, true, false, false)
+	body := renderDashboardForFunEffects(t, map[string]bool{"FunEffectsLeaves": true})
 
 	assert.Contains(t, body, `data-confetti="false"`)
 	assert.Contains(t, body, `data-snow="false"`)
@@ -137,7 +153,7 @@ func TestDashboard_FunEffects_OnlyLeavesTrue(t *testing.T) {
 // it's not the equinox — so only the birthday blast should
 // fire. The other three attributes stay false.
 func TestDashboard_FunEffects_OnlyBirthdayTrue(t *testing.T) {
-	body := renderDashboardForFunEffects(t, false, false, false, true, false)
+	body := renderDashboardForFunEffects(t, map[string]bool{"FunEffectsBirthday": true})
 
 	assert.Contains(t, body, `data-confetti="false"`)
 	assert.Contains(t, body, `data-snow="false"`)
@@ -154,7 +170,10 @@ func TestDashboard_FunEffects_OnlyBirthdayTrue(t *testing.T) {
 // The two recipes use different origins, so visually they
 // don't overlap.
 func TestDashboard_FunEffects_BirthdayAndFullTeamTrue(t *testing.T) {
-	body := renderDashboardForFunEffects(t, true, false, false, true, false)
+	body := renderDashboardForFunEffects(t, map[string]bool{
+		"FunEffectsConfetti": true,
+		"FunEffectsBirthday": true,
+	})
 
 	assert.Contains(t, body, `data-confetti="true"`)
 	assert.Contains(t, body, `data-birthday-confetti="true"`)
@@ -164,7 +183,7 @@ func TestDashboard_FunEffects_BirthdayAndFullTeamTrue(t *testing.T) {
 // JS reads: the attribute is on the config div, and it is true when
 // the dashboard says so.
 func TestDashboard_FunEffects_FireworksOnNewYearsEve(t *testing.T) {
-	body := renderDashboardForFunEffects(t, false, false, false, false, true)
+	body := renderDashboardForFunEffects(t, map[string]bool{"FunEffectsFireworks": true})
 
 	assert.Contains(t, body, `data-fireworks="true"`,
 		"data-fireworks must be true when FunEffectsFireworks=true")
@@ -174,10 +193,45 @@ func TestDashboard_FunEffects_FireworksOnNewYearsEve(t *testing.T) {
 // attribute is always on the div, so the JS reads a flag rather than
 // a missing attribute.
 func TestDashboard_FunEffects_FireworksOff(t *testing.T) {
-	body := renderDashboardForFunEffects(t, false, false, false, false, false)
+	body := renderDashboardForFunEffects(t, map[string]bool{})
 
 	assert.Contains(t, body, `data-fireworks="false"`,
 		"data-fireworks must be false when FunEffectsFireworks=false")
+}
+
+// TestDashboard_FunEffects_SeasonalMarkers pins the three seasonal
+// markers' attributes: each is on the config div, and each is true
+// when the dashboard says so.
+//
+// The three markers are independent, so a day can fire one of them
+// and no other.
+func TestDashboard_FunEffects_SeasonalMarkers(t *testing.T) {
+	body := renderDashboardForFunEffects(t, map[string]bool{
+		"FunEffectsVernalEquinox":  true,
+		"FunEffectsSummerSolstice": true,
+		"FunEffectsWinterSolstice": true,
+	})
+
+	assert.Contains(t, body, `data-vernal-equinox="true"`,
+		"data-vernal-equinox must be true when FunEffectsVernalEquinox=true")
+	assert.Contains(t, body, `data-summer-solstice="true"`,
+		"data-summer-solstice must be true when FunEffectsSummerSolstice=true")
+	assert.Contains(t, body, `data-winter-solstice="true"`,
+		"data-winter-solstice must be true when FunEffectsWinterSolstice=true")
+}
+
+// TestDashboard_FunEffects_SeasonalMarkersOff pins the negative case:
+// the attributes are always on the div, so the JS reads a flag rather
+// than a missing attribute.
+func TestDashboard_FunEffects_SeasonalMarkersOff(t *testing.T) {
+	body := renderDashboardForFunEffects(t, map[string]bool{})
+
+	assert.Contains(t, body, `data-vernal-equinox="false"`,
+		"data-vernal-equinox must be false when FunEffectsVernalEquinox=false")
+	assert.Contains(t, body, `data-summer-solstice="false"`,
+		"data-summer-solstice must be false when FunEffectsSummerSolstice=false")
+	assert.Contains(t, body, `data-winter-solstice="false"`,
+		"data-winter-solstice must be false when FunEffectsWinterSolstice=false")
 }
 
 // TestDashboard_FunEffects_HiddenDivIsAriaHidden pins the
@@ -186,7 +240,11 @@ func TestDashboard_FunEffects_FireworksOff(t *testing.T) {
 // data attributes consumed by JS. A screen reader should never
 // announce it.
 func TestDashboard_FunEffects_HiddenDivIsAriaHidden(t *testing.T) {
-	body := renderDashboardForFunEffects(t, true, true, true, false, false)
+	body := renderDashboardForFunEffects(t, map[string]bool{
+		"FunEffectsConfetti": true,
+		"FunEffectsSnow":     true,
+		"FunEffectsLeaves":   true,
+	})
 
 	assert.Contains(t, body, `aria-hidden="true"`,
 		"the fun-effects config div must be hidden from screen readers")
